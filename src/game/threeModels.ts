@@ -915,10 +915,28 @@ export function createCharacterModel(
     return t;
   };
 
+  // Team-coordinated tactical gear colors (Blue Team: Navy-Slate gear + bright Cobalt-Cyan IFF; Red Team: Matte Black/Charcoal gear + bright Crimson-Red IFF)
+  const teamVestHex =
+    team === 'blue'
+      ? variantIndex % 2 === 0
+        ? '#263C57'
+        : '#324B6B'
+      : variantIndex % 2 === 0
+        ? '#221E20'
+        : '#3A2322';
+  const teamHelmetHex =
+    team === 'blue'
+      ? variantIndex % 2 === 0
+        ? '#1C3554'
+        : '#274870'
+      : variantIndex % 2 === 0
+        ? '#1E1A1C'
+        : '#3B1C1B';
+
   // Procedural PBR textures
   const shirtTex = trackTex(createTacticalCamoTexture(variant.camo, 4, false, team));
   const pantsTex = trackTex(createTacticalCamoTexture(variant.camo, 4, true, team));
-  const vestTex = trackTex(createPlateCarrierTexture(variant.vestHex, 4));
+  const vestTex = trackTex(createPlateCarrierTexture(teamVestHex, 4));
   const bootTex = trackTex(createCombatBootTexture(variant.bootHex, 4));
   const faceTex = trackTex(
     createOperatorFaceTexture(
@@ -975,7 +993,7 @@ export function createCharacterModel(
   );
   const darkGearMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1c1f24,
+      color: team === 'blue' ? 0x192330 : 0x1c181a,
       bumpMap: fabricBump,
       bumpScale: 0.012,
       roughness: 0.72,
@@ -984,7 +1002,7 @@ export function createCharacterModel(
   );
   const helmetMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(variant.helmetHex),
+      color: new THREE.Color(teamHelmetHex),
       bumpMap: fabricBump,
       bumpScale: 0.006,
       roughness: 0.54,
@@ -1009,24 +1027,24 @@ export function createCharacterModel(
   );
   const teamIffMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(team === 'blue' ? '#1E74EB' : '#D92B2B'),
-      emissive: new THREE.Color(team === 'blue' ? '#0C3D8A' : '#7A1212'),
-      emissiveIntensity: 0.25,
-      roughness: 0.55,
-      metalness: 0.08,
+      color: new THREE.Color(team === 'blue' ? '#00C8FF' : '#FF3426'),
+      emissive: new THREE.Color(team === 'blue' ? '#0077CC' : '#B81810'),
+      emissiveIntensity: 0.45,
+      roughness: 0.48,
+      metalness: 0.1,
     })
   );
   const visorMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: variant.reflectiveVisor
-        ? new THREE.Color(team === 'blue' ? '#1E70F0' : '#D93B26')
-        : new THREE.Color('#10151C'),
+        ? new THREE.Color(team === 'blue' ? '#00B8FF' : '#FF3D1F')
+        : new THREE.Color(team === 'blue' ? '#132B4A' : '#361514'),
       emissive: variant.reflectiveVisor
-        ? new THREE.Color(team === 'blue' ? '#1246A6' : '#7A1A10')
+        ? new THREE.Color(team === 'blue' ? '#0068C8' : '#A61E0C')
         : new THREE.Color('#000000'),
-      emissiveIntensity: variant.reflectiveVisor ? 0.42 : 0,
+      emissiveIntensity: variant.reflectiveVisor ? 0.48 : 0,
       roughness: 0.12,
-      metalness: variant.reflectiveVisor ? 0.72 : 0.45,
+      metalness: variant.reflectiveVisor ? 0.74 : 0.46,
       side: THREE.DoubleSide,
     })
   );

@@ -58,7 +58,7 @@ import {
 } from './types';
 
 const PLAYER_RADIUS_2D = 16.5;
-const BASE_MOVE_SPEED_2D = 122; // ~4.9 m/s realistic tactical walking speed (eliminates dizzying hyper-speed)
+const BASE_MOVE_SPEED_2D = 172; // ~6.9 m/s brisk athletic paintball pace (smooth & responsive without dizziness)
 const RESPAWN_SECONDS = 4.0;
 const ELIM_GOLD_REWARD = 18;
 const EYE_HEIGHT_STAND = 1.62;
@@ -1684,20 +1684,20 @@ export class PaintballEngine {
       BASE_MOVE_SPEED_2D *
       weapon.moveSpeedMult *
       getUpgradedMoveSpeedMult(this.profile.upgrades);
-    if (this.isSprinting) speed *= 1.28;
-    if (p.speedBoostTimer > 0) speed *= 1.2;
-    if (p.crouching) speed *= 0.62;
-    if (this.isPlayerAiming()) speed *= 0.72;
+    if (this.isSprinting) speed *= 1.34;
+    if (p.speedBoostTimer > 0) speed *= 1.24;
+    if (p.crouching) speed *= 0.66;
+    if (this.isPlayerAiming()) speed *= 0.76;
 
     if (p.slideTimer > 0) {
       p.slideTimer = Math.max(0, p.slideTimer - dt);
-      p.vx = p.slideDirX * speed * 1.45;
-      p.vy = p.slideDirY * speed * 1.45;
+      p.vx = p.slideDirX * speed * 1.5;
+      p.vy = p.slideDirY * speed * 1.5;
     } else {
       const targetVx = (fwdX * forwardIn + rightX * strafeIn) * speed;
       const targetVy = (fwdY * forwardIn + rightY * strafeIn) * speed;
-      // Smooth grounded acceleration & braking (no jerky back-and-forth snap)
-      const blend = 1 - Math.exp(-9.5 * dt);
+      // Crisp, grounded athletic acceleration without jarring snaps
+      const blend = 1 - Math.exp(-12.5 * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
     }
@@ -1711,8 +1711,8 @@ export class PaintballEngine {
 
   private updateBotAI(p: PlayerEntity, dt: number): void {
     const weapon = WEAPONS[p.weaponId];
-    const speedBase = BASE_MOVE_SPEED_2D * 1.15 * weapon.moveSpeedMult * this.arena.aiSpeedMult;
-    const speed = p.speedBoostTimer > 0 ? speedBase * 1.22 : speedBase;
+    const speedBase = BASE_MOVE_SPEED_2D * 1.18 * weapon.moveSpeedMult * this.arena.aiSpeedMult;
+    const speed = p.speedBoostTimer > 0 ? speedBase * 1.24 : speedBase;
 
     // Locate closest living enemy
     let enemy: PlayerEntity | null = null;

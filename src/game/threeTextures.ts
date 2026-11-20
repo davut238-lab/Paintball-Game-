@@ -1515,28 +1515,45 @@ export function createTacticalCamoTexture(
     (teamTint === 'red' ? 47 : teamTint === 'blue' ? 93 : 0);
   const rand = makeSeededRandom(seed);
 
-  const palettes: Record<TacticalCamoStyle, [string, string, string, string]> = {
+  const bluePalettes: Record<TacticalCamoStyle, [string, string, string, string]> = {
+    coyote: ['#234E82', '#17345C', '#3469A6', '#5D92CC'],
+    urban: ['#1D416E', '#122A4A', '#2B5B94', '#4B82BE'],
+    multicam: ['#27578F', '#193B66', '#3A73B5', '#6AA2DB'],
+    ranger: ['#1F4878', '#153154', '#2F629E', '#528BC9'],
+  };
+  const redPalettes: Record<TacticalCamoStyle, [string, string, string, string]> = {
+    coyote: ['#9E2622', '#6E1715', '#BF3830', '#D95D4E'],
+    urban: ['#8A1F1E', '#591212', '#AD2E2B', '#C94D44'],
+    multicam: ['#A62B20', '#731A14', '#C73F2E', '#E06852'],
+    ranger: ['#8F2121', '#5E1314', '#B5302E', '#CF524A'],
+  };
+  const neutralPalettes: Record<TacticalCamoStyle, [string, string, string, string]> = {
     coyote: ['#9E8C72', '#7B6950', '#4A4338', '#BDB099'],
     urban: ['#474C52', '#2D3136', '#676E76', '#1F2328'],
     multicam: ['#9B7A54', '#6E5233', '#494230', '#C3A47B'],
     ranger: ['#4F5644', '#394030', '#272C22', '#6B725D'],
   };
 
-  const [baseCol, blotchA, blotchB, highlightCol] = palettes[style];
+  const paletteSet =
+    teamTint === 'blue'
+      ? bluePalettes
+      : teamTint === 'red'
+        ? redPalettes
+        : neutralPalettes;
+  const [baseCol, blotchA, blotchB, highlightCol] = paletteSet[style];
   ctx.fillStyle = baseCol;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle team undertone tint on combat shirt so friend vs foe reads effortlessly without looking cartoonish
-  if (teamTint && !isPants) {
-    ctx.fillStyle =
-      teamTint === 'red' ? 'rgba(135, 36, 30, 0.22)' : 'rgba(28, 72, 128, 0.22)';
+  // Subtle dark tactical contrast on pants so shirt & trousers read with natural military layering
+  if (isPants && teamTint) {
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.16)';
     ctx.fillRect(0, 0, size, size);
   }
 
   // Organic multi-scale military camouflage blotches
   for (let i = 0; i < 48; i++) {
     ctx.fillStyle = i % 3 === 0 ? blotchA : i % 3 === 1 ? blotchB : highlightCol;
-    ctx.globalAlpha = i % 3 === 2 ? 0.32 : 0.48;
+    ctx.globalAlpha = i % 3 === 2 ? 0.28 : 0.48;
     ctx.beginPath();
     const cx = rand() * size;
     const cy = rand() * size;
