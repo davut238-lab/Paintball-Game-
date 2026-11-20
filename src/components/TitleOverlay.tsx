@@ -1,0 +1,504 @@
+import React, { useState } from 'react';
+import { ArrowLeft, Check, Coins, Map, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
+import {
+  ARENA_LIST,
+  MAX_UPGRADE_LEVEL,
+  PAINT_SKIN_LIST,
+  WEAPONS,
+  WEAPON_LIST,
+  getUpgradeCost,
+  getUpgradedHopper,
+} from '../game/arenas';
+import { ArenaId, PaintSkinId, PlayerProfile, UpgradeLevels, WeaponId } from '../game/types';
+
+export type MenuView = 'main' | 'levels' | 'shop';
+
+interface TitleOverlayProps {
+  initialView: MenuView;
+  arenaId: ArenaId;
+  profile: PlayerProfile;
+  muted: boolean;
+  onSelectArena: (id: ArenaId) => void;
+  onStartMatch: (id?: ArenaId) => void;
+  onBuyUpgrade: (key: keyof UpgradeLevels) => void;
+  onSelectOrBuySkin: (id: PaintSkinId) => void;
+  onSelectOrBuyWeapon: (id: WeaponId) => void;
+  onToggleMute: () => void;
+}
+
+export const TitleOverlay: React.FC<TitleOverlayProps> = ({
+  initialView,
+  arenaId,
+  profile,
+  muted,
+  onSelectArena,
+  onStartMatch,
+  onBuyUpgrade,
+  onSelectOrBuySkin,
+  onSelectOrBuyWeapon,
+  onToggleMute,
+}) => {
+  const [view, setView] = useState<MenuView>(initialView);
+  const [shopTab, setShopTab] = useState<'upgrades' | 'skins' | 'weapons'>('upgrades');
+
+  const activeArena = ARENA_LIST.find((a) => a.id === arenaId) ?? ARENA_LIST[0];
+  const equippedWeapon = WEAPONS[profile.equippedWeapon] ?? WEAPONS.standard;
+  const hopperSize = getUpgradedHopper(profile.upgrades);
+
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-r from-[#070E0A]/94 via-[#070E0A]/80 to-[#070E0A]/30">
+      {/* Top Bar: Gold Balance + Sound Mute */}
+      <div className="flex items-center justify-between px-4 pt-4 sm:px-8 sm:pt-6">
+        <div className="flex items-center gap-3">
+          {view !== 'main' && (
+            <button
+              type="button"
+              onClick={() => setView('main')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0F1B14]/92 px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-white/30 hover:text-white cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Geri</span>
+            </button>
+          )}
+          <div className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-400/25 bg-[#0F1B14]/92 px-4 py-2">
+            <Coins className="h-4 w-4 text-amber-400" />
+            <span className="font-mono-num text-sm font-bold text-amber-300">
+              {profile.gold}
+            </span>
+            <span className="text-xs text-slate-400">Altın</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-[#0F1B14]/92 px-3.5 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-white/30 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {muted ? (
+            <VolumeX className="h-4 w-4 text-slate-400" />
+          ) : (
+            <Volume2 className="h-4 w-4 text-sky-400" />
+          )}
+          <span>{muted ? 'Ses Kapalı' : 'Ses Açık'}</span>
+        </button>
+      </div>
+
+      {/* Main Content Area */}
+      {view === 'main' && (
+        <div className="px-5 sm:px-14 max-w-xl my-auto">
+          {/* Bespoke inline SVG Title Lockup: PAINTBALL ARENA */}
+          <div className="mb-4 sm:mb-5">
+            <svg
+              viewBox="0 0 490 116"
+              className="w-full max-w-[430px] h-auto overflow-visible"
+              role="img"
+              aria-label="Paintball Arena"
+            >
+              <g opacity="0.95">
+                <path
+                  d="M28 52 C14 38, 22 14, 44 18 C54 6, 78 10, 76 28 C94 30, 96 54, 80 62 C86 80, 62 92, 48 78 C32 88, 12 74, 28 52 Z"
+                  fill="#0EA5E9"
+                />
+                <circle cx="14" cy="24" r="5" fill="#7DD3FC" />
+                <circle cx="96" cy="20" r="4" fill="#38BDF8" />
+                <path
+                  d="M72 64 C84 54, 102 64, 96 80 C108 88, 98 104, 82 98 C72 108, 54 96, 62 82 C54 74, 62 62, 72 64 Z"
+                  fill="#EF4444"
+                />
+                <circle cx="110" cy="70" r="3.5" fill="#FCA5A5" />
+                {/* Paintball Mask Crest */}
+                <path d="M42 40 Q56 30 70 40 L67 60 Q56 68 45 60 Z" fill="#070E0A" />
+                <path d="M46 44 Q56 39 66 44 L64 52 Q56 54 48 52 Z" fill="#E0F2FE" />
+              </g>
+
+              <text
+                x="116"
+                y="62"
+                fill="#F8FAFC"
+                fontFamily="Barlow Condensed, sans-serif"
+                fontWeight="800"
+                fontSize="58"
+                letterSpacing="1.2"
+              >
+                PAINTBALL ARENA
+              </text>
+              <rect x="118" y="74" width="54" height="4" rx="2" fill="#0EA5E9" />
+              <rect x="178" y="74" width="24" height="4" rx="2" fill="#EF4444" />
+              <text
+                x="212"
+                y="81"
+                fill="#94A3B8"
+                fontFamily="Plus Jakarta Sans, sans-serif"
+                fontWeight="600"
+                fontSize="13"
+                letterSpacing="0.6"
+              >
+                3D BİRİNCİ ŞAHIS · 4v4 TAKIM SAVAŞI
+              </text>
+            </svg>
+          </div>
+
+          <p className="mb-5 text-sm leading-relaxed text-slate-300 max-w-md">
+            Silahını kuşan, şişme siperlerin arkasına eğilip refleks nişangahla nişan al, Kırmızı
+            Takımı boya toplarıyla ele ve ekipmanını güçlendir.
+          </p>
+
+          {/* Quiet Current Loadout Summary (zero-pill clean metadata) */}
+          <div className="mb-6 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
+            <span className="font-semibold text-white">{activeArena.name}</span>
+            <span className="text-slate-500" aria-hidden="true">·</span>
+            <span>{activeArena.difficultyLabel}</span>
+            <span className="text-slate-500" aria-hidden="true">·</span>
+            <span>{equippedWeapon.name}</span>
+            <span className="text-slate-500" aria-hidden="true">·</span>
+            <span className="font-mono-num">{hopperSize} Mermi</span>
+          </div>
+
+          {/* Primary Action Stack */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-md">
+            <button
+              type="button"
+              onClick={() => onStartMatch(arenaId)}
+              className="min-h-[54px] flex-1 rounded-xl bg-sky-500 px-8 py-3.5 font-display text-3xl font-extrabold tracking-wide text-slate-950 transition-transform duration-150 hover:bg-sky-400 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+            >
+              OYNA
+            </button>
+          </div>
+
+          {/* Secondary Menu Navigation: Bölüm Seç & Mağaza */}
+          <div className="mt-3 grid grid-cols-2 gap-3 max-w-md">
+            <button
+              type="button"
+              onClick={() => setView('levels')}
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#0F1B14]/90 px-4 py-3 text-sm font-semibold text-slate-100 transition-colors hover:border-white/30 hover:bg-[#15261D] whitespace-nowrap cursor-pointer"
+            >
+              <Map className="h-4 w-4 text-sky-400" />
+              <span>Bölüm Seç</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setView('shop')}
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-400/25 bg-[#0F1B14]/90 px-4 py-3 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400/50 hover:bg-amber-950/35 whitespace-nowrap cursor-pointer"
+            >
+              <ShoppingBag className="h-4 w-4 text-amber-400" />
+              <span>Mağaza</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Level Selector View (5 Progressive Arenas) */}
+      {view === 'levels' && (
+        <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
+          <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[78vh] flex flex-col">
+            <div className="flex items-baseline justify-between mb-4">
+              <div>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
+                  BÖLÜM SEÇ
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Zorluk arttıkça maç sonu altın ödülü büyür
+                </p>
+              </div>
+              <span className="text-xs font-mono-num text-slate-400">
+                {profile.completedArenas.length}/5 Tamamlandı
+              </span>
+            </div>
+
+            <div className="scroll-panel overflow-y-auto space-y-2.5 pr-1">
+              {ARENA_LIST.map((arena) => {
+                const selected = arena.id === arenaId;
+                const done = profile.completedArenas.includes(arena.id);
+                return (
+                  <div
+                    key={arena.id}
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                      selected
+                        ? 'border-sky-400/60 bg-sky-950/30'
+                        : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm sm:text-base font-bold text-white truncate">
+                          {arena.name}
+                        </span>
+                        {done && (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                            <Check className="h-3.5 w-3.5" />
+                            Kazanıldı
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-slate-400">
+                        {arena.difficultyLabel} · Hedef {arena.targetScore} Eleme · Zafer +{arena.winGoldBonus} Altın
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{arena.subtitle}</div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onSelectArena(arena.id)}
+                        className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          selected
+                            ? 'bg-white/10 text-sky-300'
+                            : 'border border-white/15 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {selected ? 'Seçili' : 'Seç'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectArena(arena.id);
+                          onStartMatch(arena.id);
+                        }}
+                        className="min-h-[44px] rounded-lg bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 transition-colors hover:bg-sky-400 whitespace-nowrap cursor-pointer"
+                      >
+                        Oyna
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upgrade & Skins Shop View */}
+      {view === 'shop' && (
+        <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
+          <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[80vh] flex flex-col">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
+                  MAĞAZA
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Yükseltmeler, boya renkleri ve özel silahlar otomatik kaydedilir
+                </p>
+              </div>
+
+              {/* Shop Category Tabs */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1 border border-white/10">
+                {(
+                  [
+                    ['upgrades', 'Yükseltmeler'],
+                    ['skins', 'Boya Renkleri'],
+                    ['weapons', 'Silahlar'],
+                  ] as const
+                ).map(([tabKey, label]) => (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setShopTab(tabKey)}
+                    className={`min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      shopTab === tabKey
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="scroll-panel overflow-y-auto space-y-2.5 pr-1">
+              {shopTab === 'upgrades' && (
+                <>
+                  {(
+                    [
+                      {
+                        key: 'fireRate' as const,
+                        title: 'Ateş Hızı',
+                        desc: 'Her seviyede +%10 daha seri paintball atışı',
+                        valueLabel: `+%${profile.upgrades.fireRate * 10}`,
+                      },
+                      {
+                        key: 'moveSpeed' as const,
+                        title: 'Koşu Hızı',
+                        desc: 'Siperler arası daha hızlı hareket ve kaçış',
+                        valueLabel: `+%${Math.round(profile.upgrades.moveSpeed * 6.5)}`,
+                      },
+                      {
+                        key: 'ammoCap' as const,
+                        title: 'Mermi Kapasitesi',
+                        desc: 'Boya haznesine her seviyede +25 mermi ekler',
+                        valueLabel: `${getUpgradedHopper(profile.upgrades)} Mermi`,
+                      },
+                    ]
+                  ).map((item) => {
+                    const lvl = profile.upgrades[item.key];
+                    const isMax = lvl >= MAX_UPGRADE_LEVEL;
+                    const cost = getUpgradeCost(lvl);
+                    const canAfford = profile.gold >= cost;
+
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between sm:justify-start gap-3">
+                            <span className="text-sm sm:text-base font-bold text-white">
+                              {item.title}
+                            </span>
+                            <span className="font-mono-num text-xs font-semibold text-sky-400">
+                              {item.valueLabel} · Sv. {lvl}/{MAX_UPGRADE_LEVEL}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-400">{item.desc}</p>
+                          {/* Level progress bars */}
+                          <div className="mt-2.5 flex gap-1.5 max-w-[200px]">
+                            {Array.from({ length: MAX_UPGRADE_LEVEL }).map((_, idx) => (
+                              <div
+                                key={idx}
+                                className={`h-2 flex-1 rounded-xs ${
+                                  idx < lvl ? 'bg-sky-400' : 'bg-slate-700/70'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isMax || !canAfford}
+                          onClick={() => onBuyUpgrade(item.key)}
+                          className={`min-h-[44px] min-w-[126px] rounded-xl px-4 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                            isMax
+                              ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 cursor-default'
+                              : canAfford
+                                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
+                                : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                          }`}
+                        >
+                          {isMax ? 'Maksimum' : `Yükselt · ${cost} Altın`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+
+              {shopTab === 'skins' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {PAINT_SKIN_LIST.map((skin) => {
+                    const unlocked = profile.unlockedSkins.includes(skin.id);
+                    const equipped = profile.equippedSkin === skin.id;
+                    const canAfford = profile.gold >= skin.cost;
+
+                    return (
+                      <div
+                        key={skin.id}
+                        className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                          equipped
+                            ? 'border-sky-400/60 bg-sky-950/25'
+                            : 'border-white/10 bg-white/[0.03]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="h-10 w-10 rounded-full shrink-0 border-2 border-white/25"
+                            style={{ backgroundColor: skin.paint }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">{skin.name}</div>
+                            <div className="text-xs text-slate-400">
+                              {unlocked ? 'Açık' : `${skin.cost} Altın`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!unlocked && !canAfford}
+                          onClick={() => onSelectOrBuySkin(skin.id)}
+                          className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                            equipped
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-default'
+                              : unlocked
+                                ? 'bg-white/10 text-white hover:bg-white/20 cursor-pointer'
+                                : canAfford
+                                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
+                                  : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                          }`}
+                        >
+                          {equipped ? 'Seçili' : unlocked ? 'Kullan' : `Satın Al`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {shopTab === 'weapons' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {WEAPON_LIST.map((weapon) => {
+                    const unlocked = profile.unlockedWeapons.includes(weapon.id);
+                    const equipped = profile.equippedWeapon === weapon.id;
+                    const canAfford = profile.gold >= weapon.cost;
+
+                    return (
+                      <div
+                        key={weapon.id}
+                        className={`flex flex-col justify-between gap-3 rounded-xl border p-4 ${
+                          equipped
+                            ? 'border-sky-400/60 bg-sky-950/25'
+                            : 'border-white/10 bg-white/[0.03]'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm sm:text-base font-bold text-white">
+                              {weapon.name}
+                            </span>
+                            {!unlocked && (
+                              <span className="font-mono-num text-xs font-bold text-amber-400">
+                                {weapon.cost} Altın
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-slate-400">{weapon.shortDesc}</p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!unlocked && !canAfford}
+                          onClick={() => onSelectOrBuyWeapon(weapon.id)}
+                          className={`min-h-[44px] w-full rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                            equipped
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-default'
+                              : unlocked
+                                ? 'bg-white/10 text-white hover:bg-white/20 cursor-pointer'
+                                : canAfford
+                                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
+                                  : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                          }`}
+                        >
+                          {equipped ? 'Kuşanıldı' : unlocked ? 'Kuşan' : `Aç · ${weapon.cost} Altın`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Single flat control-hint line at bottom */}
+      <div className="px-5 sm:px-14 pb-4 pt-2">
+        <p className="text-[11px] sm:text-xs text-slate-400 tracking-wide">
+          WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · Sol Tık: Ateş · Sağ Tık: Nişan · R: Doldur
+        </p>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "Boya Arenası",
+  "description": "Hızlı tempolu 3v3 taktiksel paintball speedball arena oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
