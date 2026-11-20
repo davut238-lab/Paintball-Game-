@@ -1490,6 +1490,325 @@ export function createSunbeamTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export type TacticalCamoStyle = 'coyote' | 'urban' | 'multicam' | 'ranger';
 
+/**
+ * Procedural photorealistic military/tactical combat fatigue fabric texture
+ * modeled after modern tactical operators (coyote tan, urban charcoal grey,
+ * desert multicam, ranger olive) with deep realistic cloth drape folds,
+ * ripstop micro-grid, stitched seams, and dusty lower field weathering.
+ */
+export function createTacticalCamoTexture(
+  style: TacticalCamoStyle,
+  anisotropy: number,
+  isPants = false,
+  teamTint?: 'blue' | 'red'
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const seed =
+    style.charCodeAt(0) * 131 +
+    (isPants ? 719 : 211) +
+    (teamTint === 'red' ? 47 : teamTint === 'blue' ? 93 : 0);
+  const rand = makeSeededRandom(seed);
 
+  const palettes: Record<TacticalCamoStyle, [string, string, string, string]> = {
+    coyote: ['#9E8C72', '#7B6950', '#4A4338', '#BDB099'],
+    urban: ['#474C52', '#2D3136', '#676E76', '#1F2328'],
+    multicam: ['#9B7A54', '#6E5233', '#494230', '#C3A47B'],
+    ranger: ['#4F5644', '#394030', '#272C22', '#6B725D'],
+  };
 
+  const [baseCol, blotchA, blotchB, highlightCol] = palettes[style];
+  ctx.fillStyle = baseCol;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle team undertone tint on combat shirt so friend vs foe reads effortlessly without looking cartoonish
+  if (teamTint && !isPants) {
+    ctx.fillStyle =
+      teamTint === 'red' ? 'rgba(135, 36, 30, 0.22)' : 'rgba(28, 72, 128, 0.22)';
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  // Organic multi-scale military camouflage blotches
+  for (let i = 0; i < 48; i++) {
+    ctx.fillStyle = i % 3 === 0 ? blotchA : i % 3 === 1 ? blotchB : highlightCol;
+    ctx.globalAlpha = i % 3 === 2 ? 0.32 : 0.48;
+    ctx.beginPath();
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const rx = 14 + rand() * 34;
+    const ry = 8 + rand() * 22;
+    ctx.ellipse(cx, cy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Fine tactical ripstop crosshatch weave
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+  for (let i = 0; i < size; i += 4) {
+    ctx.fillRect(i, 0, 1, size);
+    ctx.fillRect(0, i, size, 1);
+  }
+
+  // Prominent realistic cloth drape folds & compression wrinkles (essential for authentic human clothing!)
+  const foldCount = isPants ? 28 : 22;
+  for (let i = 0; i < foldCount; i++) {
+    const fy = rand() * size;
+    const fx = rand() * size * 0.4;
+    const fw = size * (0.45 + rand() * 0.65);
+    const fh = 8 + rand() * 18;
+    const ang = (rand() - 0.5) * 0.36;
+    ctx.save();
+    ctx.translate(fx + fw * 0.5, fy);
+    ctx.rotate(ang);
+    const fg = ctx.createLinearGradient(0, -fh * 0.5, 0, fh * 0.5);
+    fg.addColorStop(0, 'rgba(0,0,0,0)');
+    fg.addColorStop(0.42, 'rgba(8,10,12,0.34)');
+    fg.addColorStop(0.68, 'rgba(255,250,242,0.12)');
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(-fw * 0.5, -fh * 0.5, fw, fh);
+    ctx.restore();
+  }
+
+  // Double-stitched combat uniform seams & thigh cargo pocket outlines
+  ctx.strokeStyle = 'rgba(14, 16, 18, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(size * 0.25, 0);
+  ctx.lineTo(size * 0.25, size);
+  ctx.moveTo(size * 0.75, 0);
+  ctx.lineTo(size * 0.75, size);
+  ctx.stroke();
+
+  if (isPants) {
+    ctx.strokeStyle = 'rgba(16, 18, 20, 0.52)';
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(22, 30, size - 44, 78);
+    ctx.strokeRect(22, 134, size - 44, 86);
+
+    // Subtle field dust near combat boot cuffs
+    const dust = ctx.createLinearGradient(0, size * 0.72, 0, size);
+    dust.addColorStop(0, 'rgba(116, 98, 74, 0)');
+    dust.addColorStop(1, 'rgba(112, 96, 72, 0.46)');
+    ctx.fillStyle = dust;
+    ctx.fillRect(0, size * 0.72, size, size * 0.28);
+  }
+
+  // Micro textile fiber grain
+  for (let i = 0; i < 1800; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.14)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural 1000D Cordura tactical plate carrier & MOLLE/PALS webbing texture
+ * with horizontal webbing straps, vertical bar-tack stitching, and pouch seam AO.
+ */
+export function createPlateCarrierTexture(
+  vestHex: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(vestHex.charCodeAt(1) * 239 + 55);
+
+  ctx.fillStyle = vestHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Heavy 1000D Cordura nylon basket weave
+  for (let y = 0; y < size; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, y, size, 1.5);
+  }
+  for (let x = 0; x < size; x += 3) {
+    ctx.fillStyle = x % 6 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.07)';
+    ctx.fillRect(x, 0, 1.5, size);
+  }
+
+  // Horizontal MOLLE/PALS nylon webbing channels with crisp drop shadows
+  const rowStep = 32;
+  for (let y = 14; y < size - 10; y += rowStep) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.fillRect(0, y + 14, size, 4);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.fillRect(0, y, size, 13);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(0, y, size, 2);
+
+    // Vertical stitched bar-tacks dividing MOLLE loops
+    ctx.fillStyle = 'rgba(12, 14, 16, 0.52)';
+    for (let x = 22; x < size; x += 32) {
+      ctx.fillRect(x, y - 1, 3, 16);
+    }
+  }
+
+  // Subtle field dust & edge wear
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(220,208,186,0.045)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural rugged nubuck/leather lace-up tactical combat boot texture
+ * with front lacing ladder, padded collar, stitched panels, and dusty sole edge.
+ */
+export function createCombatBootTexture(
+  bootHex: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(bootHex.charCodeAt(1) * 89 + 412);
+
+  ctx.fillStyle = bootHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Suede / rugged leather scuffing & tonal depth
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(rand() * size, rand() * size, 2.5, 2.5);
+  }
+
+  // Stitched heel counter & side reinforcement seams
+  ctx.strokeStyle = 'rgba(225, 215, 198, 0.25)';
+  ctx.setLineDash([4, 3]);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 24, size - 36, size - 80);
+  ctx.setLineDash([]);
+
+  // Front lace-up eyelets & crossed bootlaces down the center band
+  const cx = size * 0.5;
+  ctx.fillStyle = 'rgba(10, 12, 14, 0.45)';
+  ctx.fillRect(cx - 24, 18, 48, size * 0.62);
+  ctx.strokeStyle = 'rgba(18, 20, 22, 0.85)';
+  ctx.lineWidth = 4;
+  for (let ly = 30; ly < size * 0.72; ly += 20) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 18, ly);
+    ctx.lineTo(cx + 18, ly + 10);
+    ctx.moveTo(cx + 18, ly);
+    ctx.lineTo(cx - 18, ly + 10);
+    ctx.stroke();
+
+    ctx.fillStyle = '#4B525C';
+    ctx.beginPath();
+    ctx.arc(cx - 20, ly, 3.2, 0, Math.PI * 2);
+    ctx.arc(cx + 20, ly, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Thick dark treaded rubber outsole along bottom edge
+  ctx.fillStyle = '#141618';
+  ctx.fillRect(0, size * 0.82, size, size * 0.18);
+  ctx.fillStyle = 'rgba(130, 114, 88, 0.32)';
+  ctx.fillRect(0, size * 0.76, size, size * 0.08);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+export type OperatorFaceMode = 'open' | 'halfmask' | 'balaclava';
+
+/**
+ * High-detail procedural human operator head/face texture supporting:
+ * - 'open': Exposed realistic human face (skin shading, eyebrows, irises, nose, lips, stubble)
+ * - 'halfmask': Realistic human eyes/forehead + vented matte tactical lower half-face mask
+ * - 'balaclava': Tactical knit balaclava hood with realistic eye opening & contoured breath vents
+ */
+export function createOperatorFaceTexture(
+  skinHex: string,
+  hairHex: string,
+  faceMode: OperatorFaceMode,
+  balaclavaHex: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  // Start from the lifelike human face canvas so skin, eyes, brow, hairline & ears are authentic
+  const baseTex = createHumanFaceTexture(skinHex, hairHex, anisotropy, faceMode !== 'balaclava');
+  if (faceMode === 'open') return baseTex;
+
+  const canvas = baseTex.image as HTMLCanvasElement;
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(balaclavaHex.charCodeAt(1) * 53 + faceMode.length * 19);
+
+  if (faceMode === 'halfmask') {
+    // Contoured tactical lower half-face ballistic mesh / neoprene mask from nose bridge down to neck
+    ctx.fillStyle = balaclavaHex;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.56);
+    ctx.quadraticCurveTo(w * 0.34, h * 0.55, w * 0.5, h * 0.51);
+    ctx.quadraticCurveTo(w * 0.66, h * 0.55, w, h * 0.56);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle molded nose-bridge ridge & matte micro-perforated mouth vent grid
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    for (let y = Math.floor(h * 0.61); y < h * 0.84; y += 5) {
+      for (let x = Math.floor(w * 0.36); x < w * 0.64; x += 5) {
+        ctx.fillRect(x, y, 2.4, 2.4);
+      }
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.34, h * 0.58);
+    ctx.quadraticCurveTo(w * 0.5, h * 0.53, w * 0.66, h * 0.58);
+    ctx.stroke();
+  } else {
+    // Full tactical knit balaclava covering skull, jaw & neck with realistic oval eye slot showing human eyes!
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    // Cut out oval eye opening around eyeY = h * 0.49
+    ctx.ellipse(w * 0.5, h * 0.49, w * 0.165, h * 0.068, 0, 0, Math.PI * 2, true);
+    ctx.fillStyle = balaclavaHex;
+    ctx.fill('evenodd');
+    ctx.restore();
+
+    // Knit balaclava fabric micro-rib texture & stitched eye-slot hem
+    ctx.strokeStyle = 'rgba(12, 14, 16, 0.65)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, h * 0.49, w * 0.165, h * 0.068, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Molded breathing slits over mouth/nose
+    ctx.fillStyle = 'rgba(8, 10, 12, 0.48)';
+    for (let s = -2; s <= 2; s++) {
+      ctx.fillRect(w * 0.5 + s * 9 - 2, h * 0.65, 4, 18);
+    }
+
+    for (let i = 0; i < 900; i++) {
+      const rx = rand() * w;
+      const ry = rand() * h;
+      // Avoid painting over eye slot
+      const dx = (rx - w * 0.5) / (w * 0.17);
+      const dy = (ry - h * 0.49) / (h * 0.072);
+      if (dx * dx + dy * dy < 1) continue;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.16)';
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+  }
+
+  baseTex.needsUpdate = true;
+  return baseTex;
+}
