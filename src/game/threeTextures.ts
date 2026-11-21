@@ -47,22 +47,22 @@ export function createArenaFloorTexture(
   ctx.fillRect(0, 0, size, size);
 
   if (surfaceType === 'turf') {
-    // Rich photorealistic alpine meadow clearing: layered clover grass, damp soil patches, compacted footpaths
-    for (let i = 0; i < 140; i++) {
+    // Authentic sunlit pine-grove floor (Photo 3): warm brown pine needles interleaved with sunlit clover grass patches!
+    for (let i = 0; i < 180; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const rad = 36 + rand() * 124;
+      const rad = 38 + rand() * 140;
       const grad = ctx.createRadialGradient(x, y, 4, x, y, rad);
       const tone =
         i % 5 === 0
-          ? 'rgba(104, 82, 50, 0.34)'
+          ? 'rgba(116, 82, 52, 0.44)' // fallen russet pine needles
           : i % 5 === 1
-            ? 'rgba(78, 114, 46, 0.3)'
+            ? 'rgba(84, 114, 44, 0.42)' // sunlit grove grass patch
             : i % 5 === 2
-              ? 'rgba(38, 68, 30, 0.28)'
+              ? 'rgba(62, 46, 30, 0.36)' // damp shaded forest humus
               : i % 5 === 3
-                ? 'rgba(118, 138, 62, 0.22)'
-                : 'rgba(64, 96, 40, 0.26)';
+                ? 'rgba(122, 136, 56, 0.3)' // warm olive grass
+                : 'rgba(98, 70, 44, 0.36)'; // reddish pine duff
       grad.addColorStop(0, tone);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
@@ -71,45 +71,48 @@ export function createArenaFloorTexture(
       ctx.fill();
     }
 
-    // Crisp individual grass blades, soil clods, tiny pebbles, dried thatch & occasional clover blossoms
-    for (let i = 0; i < 26000; i++) {
+    // Crisp individual pine needles, grass blades, soil clods & tiny fallen yellow paintball shells
+    for (let i = 0; i < 28000; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const r = rand();
-      if (r < 0.18) {
-        ctx.fillStyle = 'rgba(34, 26, 16, 0.28)';
-        ctx.fillRect(x, y, 2.5, 2.5);
-      } else if (r < 0.32) {
-        ctx.fillStyle = 'rgba(146, 122, 82, 0.24)';
-        ctx.fillRect(x, y, 3, 2.4);
+      if (r < 0.34) {
+        // Crisscrossed fallen brown pine needles
+        ctx.fillStyle = r < 0.17 ? 'rgba(138, 94, 58, 0.34)' : 'rgba(96, 66, 40, 0.34)';
+        if (i % 2 === 0) ctx.fillRect(x, y, 6.5, 1.4);
+        else ctx.fillRect(x, y, 1.4, 6.5);
       } else if (r < 0.72) {
-        ctx.fillStyle = r < 0.52 ? 'rgba(126, 170, 78, 0.22)' : 'rgba(92, 132, 54, 0.24)';
-        ctx.fillRect(x, y, 1.8, 5.5);
-      } else if (r < 0.988) {
-        ctx.fillStyle = 'rgba(26, 52, 22, 0.26)';
-        ctx.fillRect(x, y, 2.0, 4.5);
+        ctx.fillStyle = r < 0.52 ? 'rgba(104, 138, 52, 0.28)' : 'rgba(68, 98, 36, 0.28)';
+        ctx.fillRect(x, y, 1.8, 5.2);
+      } else if (r < 0.985) {
+        ctx.fillStyle = 'rgba(42, 30, 20, 0.3)';
+        ctx.fillRect(x, y, 2.8, 2.4);
       } else {
-        ctx.fillStyle = rand() > 0.5 ? 'rgba(246, 242, 212, 0.45)' : 'rgba(238, 204, 88, 0.42)';
-        ctx.fillRect(x, y, 2.8, 2.8);
+        // Tiny fallen dried yellow/lime paintballs scattered on forest ground (like Photo 2!)
+        ctx.fillStyle = rand() > 0.35 ? 'rgba(212, 224, 92, 0.62)' : 'rgba(182, 174, 152, 0.45)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   } else if (surfaceType === 'woodland') {
-    // Ultra-detailed natural woodland paintball clearing: organic ochre dirt trails, patchy trampled grass, pine duff & gravel
+    // Photorealistic Turkish Pine-Forest Paintball Floor (Photos 1 & 2):
+    // Deep warm russet-brown fallen pine-needle carpet, dark damp loam humus, scattered pine cones & tiny paintball shells!
     for (let i = 0; i < 240; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const rad = 32 + rand() * 135;
+      const rad = 34 + rand() * 145;
       const grad = ctx.createRadialGradient(x, y, 4, x, y, rad);
       const tone =
         i % 5 === 0
-          ? 'rgba(76, 102, 44, 0.44)' // rich patchy woodland grass
+          ? 'rgba(128, 86, 52, 0.46)' // warm reddish-brown pine needle mat
           : i % 5 === 1
-            ? 'rgba(166, 140, 100, 0.42)' // sunlit compacted sand-loam dirt
+            ? 'rgba(72, 48, 32, 0.44)' // dark damp forest earth
             : i % 5 === 2
-              ? 'rgba(84, 68, 46, 0.38)' // damp darker forest soil & footprints
+              ? 'rgba(148, 108, 70, 0.34)' // sunlit dry pine needles
               : i % 5 === 3
-                ? 'rgba(116, 124, 62, 0.3)' // olive wild grass & moss
-                : 'rgba(128, 96, 62, 0.26)'; // warm pine-needle duff
+                ? 'rgba(54, 38, 26, 0.38)' // deep shadow humus under pines
+                : 'rgba(84, 78, 46, 0.22)'; // sparse woodland moss speckles
       grad.addColorStop(0, tone);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
@@ -118,10 +121,10 @@ export function createArenaFloorTexture(
       ctx.fill();
     }
 
-    // Subtle organic boot-scuffed dirt trail streaks
-    ctx.strokeStyle = 'rgba(74, 58, 38, 0.14)';
-    for (let t = 0; t < 28; t++) {
-      ctx.lineWidth = 6 + rand() * 16;
+    // Subtle organic foot-worn forest paths between bunkers
+    ctx.strokeStyle = 'rgba(56, 38, 24, 0.16)';
+    for (let t = 0; t < 24; t++) {
+      ctx.lineWidth = 8 + rand() * 18;
       ctx.beginPath();
       const sx = rand() * size;
       const sy = rand() * size;
@@ -135,28 +138,36 @@ export function createArenaFloorTexture(
       ctx.stroke();
     }
 
-    // Crisp micro-detail: fine gravel pebbles, fallen pine needles, grass tufts, dry twigs & autumn leaf litter
-    for (let i = 0; i < 24000; i++) {
+    // Dense micro-carpet of crisscrossed brown pine needles, pine cones, twigs & scattered yellow paintball specks
+    for (let i = 0; i < 32000; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const r = rand();
-      if (r < 0.24) {
-        ctx.fillStyle = 'rgba(196, 174, 134, 0.28)';
-        ctx.fillRect(x, y, 3.2, 2.4);
-      } else if (r < 0.48) {
-        ctx.fillStyle = 'rgba(52, 42, 28, 0.28)';
-        ctx.fillRect(x, y, 3.0, 2.6);
-      } else if (r < 0.78) {
-        ctx.fillStyle = r < 0.64 ? 'rgba(92, 124, 48, 0.28)' : 'rgba(64, 92, 36, 0.26)';
-        ctx.fillRect(x, y, 2.0, 5.2);
-      } else if (r < 0.94) {
-        // Pine needles & thin twigs
-        ctx.fillStyle = 'rgba(134, 104, 66, 0.32)';
-        ctx.fillRect(x, y, 6.0, 1.4);
+      if (r < 0.42) {
+        // Warm russet fallen pine needles
+        ctx.fillStyle = r < 0.21 ? 'rgba(154, 106, 66, 0.36)' : 'rgba(118, 78, 46, 0.36)';
+        const horiz = i % 3 !== 0;
+        ctx.fillRect(x, y, horiz ? 6.5 : 1.5, horiz ? 1.5 : 6.5);
+      } else if (r < 0.76) {
+        // Darker decomposing pine duff & humus
+        ctx.fillStyle = r < 0.58 ? 'rgba(52, 34, 22, 0.34)' : 'rgba(82, 56, 36, 0.32)';
+        ctx.fillRect(x, y, 4.2, 2.2);
+      } else if (r < 0.92) {
+        // Dry pale twigs & pine bark chips
+        ctx.fillStyle = 'rgba(176, 146, 112, 0.28)';
+        ctx.fillRect(x, y, 5.5, 1.8);
+      } else if (r < 0.982) {
+        // Fallen dark pine cones & forest pebbles
+        ctx.fillStyle = 'rgba(44, 28, 18, 0.52)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3.6, 2.2, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
       } else {
-        // Fallen oak leaves & pebbles
-        ctx.fillStyle = rand() > 0.4 ? 'rgba(148, 96, 46, 0.32)' : 'rgba(156, 154, 144, 0.36)';
-        ctx.fillRect(x, y, 4.4, 3.2);
+        // Authentic tiny yellow-green paintball shells & splats speckling the pine floor (exact detail from Photo 2!)
+        ctx.fillStyle = rand() > 0.3 ? 'rgba(218, 228, 96, 0.72)' : 'rgba(232, 236, 218, 0.55)';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.3 + rand() * 1.4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   } else {
@@ -903,6 +914,25 @@ export function createRustyBarrelTexture(
     ctx.fillRect(0, size * ry, size, 7);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
     ctx.fillRect(0, size * ry + 7, size, 3);
+  }
+
+  // Dried yellow-green paintball impact splatters & grime streaks on field barrels (like Photo 2!)
+  for (let i = 0; i < 22; i++) {
+    const px = rand() * size;
+    const py = 28 + rand() * (size - 56);
+    const pr = 6 + rand() * 18;
+    const pg = ctx.createRadialGradient(px, py, 1, px, py, pr);
+    pg.addColorStop(0, 'rgba(194, 210, 106, 0.56)');
+    pg.addColorStop(0.6, 'rgba(164, 184, 88, 0.28)');
+    pg.addColorStop(1, 'rgba(164, 184, 88, 0)');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+    if (rand() > 0.55) {
+      ctx.fillStyle = 'rgba(182, 198, 96, 0.34)';
+      ctx.fillRect(px - 2, py, 3.5, 22 + rand() * 52);
+    }
   }
 
   // Fine pitted rust & chipped paint speckles
@@ -2787,4 +2817,287 @@ export function createParkBannerTexture(anisotropy: number): THREE.CanvasTexture
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);
 }
+
+/**
+ * Photorealistic weathered rough wooden planks/logs heavily layered with dried yellow-green paintball splatters
+ * (signature look of the wooden shields & gabled log huts in Photos 1 & 2!).
+ */
+export function createPaintSplatteredWoodTexture(
+  anisotropy: number,
+  isLogWall = false
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(isLogWall ? 6113 : 4871);
+
+  ctx.fillStyle = '#8F876F';
+  ctx.fillRect(0, 0, size, size);
+
+  const planks = isLogWall ? 8 : 6;
+  const plankH = size / planks;
+  for (let p = 0; p < planks; p++) {
+    const py = p * plankH;
+    const toneShift = (rand() - 0.5) * 22;
+
+    if (isLogWall) {
+      // Rounded horizontal half-log cylindrical shading
+      const lg = ctx.createLinearGradient(0, py, 0, py + plankH);
+      lg.addColorStop(0.0, `rgb(${78 + toneShift}, ${74 + toneShift}, ${56 + toneShift})`);
+      lg.addColorStop(0.28, `rgb(${156 + toneShift}, ${158 + toneShift}, ${118 + toneShift})`);
+      lg.addColorStop(0.55, `rgb(${146 + toneShift}, ${152 + toneShift}, ${106 + toneShift})`);
+      lg.addColorStop(0.88, `rgb(${84 + toneShift}, ${80 + toneShift}, ${60 + toneShift})`);
+      lg.addColorStop(1.0, 'rgb(34, 30, 22)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, py, size, plankH);
+    } else {
+      ctx.fillStyle = `rgb(${146 + toneShift}, ${142 + toneShift}, ${108 + toneShift})`;
+      ctx.fillRect(0, py, size, plankH - 3);
+      ctx.fillStyle = '#2B241B';
+      ctx.fillRect(0, py + plankH - 3, size, 3);
+    }
+
+    // Rough sawed wood grain lines & weathering cracks
+    for (let g = 0; g < 54; g++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(50, 42, 28, 0.2)' : 'rgba(218, 212, 184, 0.14)';
+      ctx.fillRect(0, py + rand() * (plankH - 3), size, 1.2 + rand() * 2.5);
+    }
+  }
+
+  // Heavy battle-worn pale yellow-green paintball residue wash & overlapping dried splatters (Photos 1 & 2!)
+  for (let i = 0; i < 62; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const sr = 16 + rand() * 54;
+    const sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    const col =
+      i % 3 === 0
+        ? 'rgba(196, 216, 114, 0.55)'
+        : i % 3 === 1
+          ? 'rgba(176, 200, 102, 0.45)'
+          : 'rgba(222, 232, 144, 0.42)';
+    sg.addColorStop(0, col);
+    sg.addColorStop(0.65, 'rgba(174, 194, 98, 0.18)');
+    sg.addColorStop(1, 'rgba(174, 194, 98, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Distinct bright yellow/lime paintball impact bursts & vertical gravity drips
+  for (let i = 0; i < 28; i++) {
+    const bx = 18 + rand() * (size - 36);
+    const by = 18 + rand() * (size - 48);
+    const br = 5 + rand() * 11;
+    ctx.fillStyle = rand() > 0.3 ? 'rgba(208, 224, 94, 0.68)' : 'rgba(154, 186, 78, 0.62)';
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+    if (rand() > 0.4) {
+      ctx.fillRect(bx - 2.2, by, 3.8, 18 + rand() * 44);
+    }
+  }
+
+  // Lower damp pine-soil splash grime near ground base
+  const grime = ctx.createLinearGradient(0, size * 0.78, 0, size);
+  grime.addColorStop(0, 'rgba(62, 44, 28, 0)');
+  grime.addColorStop(1, 'rgba(54, 38, 24, 0.52)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, size * 0.78, size, size * 0.22);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Photorealistic weathered circular wooden industrial cable spool / reel flange texture
+ * (exact match to foreground cable spools in Photo 2: weathered silver-grey boards, axle hole, bolt cutouts & paint drips!).
+ */
+export function createCableSpoolTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(3917);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  ctx.fillStyle = '#8C887E';
+  ctx.fillRect(0, 0, size, size);
+
+  // Parallel weathered grey-silver wooden flange planks
+  const boardCount = 7;
+  const bw = size / boardCount;
+  for (let b = 0; b < boardCount; b++) {
+    const bx = b * bw;
+    const shift = (rand() - 0.5) * 24;
+    ctx.fillStyle = `rgb(${138 + shift}, ${134 + shift * 0.92}, ${122 + shift * 0.85})`;
+    ctx.fillRect(bx, 0, bw - 2.5, size);
+
+    // Longitudinal weathered wood grain
+    for (let g = 0; g < 65; g++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(54, 48, 38, 0.22)' : 'rgba(218, 214, 204, 0.14)';
+      ctx.fillRect(bx + rand() * (bw - 3), 0, 1.4 + rand() * 2.2, size);
+    }
+
+    // Dark plank seam crack
+    ctx.fillStyle = '#2E2A24';
+    ctx.fillRect(bx + bw - 2.5, 0, 2.5, size);
+  }
+
+  // Outer rim weathering bevel ring & inner bolted core circle
+  ctx.strokeStyle = 'rgba(38, 34, 28, 0.42)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.485, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(54, 48, 38, 0.34)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.26, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Dark recessed center steel-lined cable axle hole + 4 tie-rod bolt holes around it (exact Photo 2 detail!)
+  ctx.fillStyle = '#181614';
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.088, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#52493D';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  for (let k = 0; k < 4; k++) {
+    const ang = (k / 4) * Math.PI * 2 + 0.42;
+    const hx = cx + Math.cos(ang) * size * 0.21;
+    const hy = cy + Math.sin(ang) * size * 0.21;
+    ctx.fillStyle = '#24201B';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(130, 82, 46, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Faded black industrial wood stencil letters along upper curve
+  ctx.save();
+  ctx.fillStyle = 'rgba(28, 28, 26, 0.46)';
+  ctx.font = '700 32px "Barlow Condensed", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ÖZ-KABLO 120', cx, cy - size * 0.32);
+  ctx.restore();
+
+  // Vivid yellow-green paintball splatter & gravity drips running across the weathered reel face (Photo 2!)
+  for (let i = 0; i < 18; i++) {
+    const sx = cx + (rand() - 0.5) * size * 0.65;
+    const sy = cy + (rand() - 0.5) * size * 0.65;
+    const sr = 6 + rand() * 14;
+    ctx.fillStyle = rand() > 0.35 ? 'rgba(182, 206, 78, 0.74)' : 'rgba(128, 174, 72, 0.66)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+    if (rand() > 0.45) {
+      ctx.fillRect(sx - 2.5, sy, 4.2, 24 + rand() * 68);
+    }
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Classic Turkish woodland park pine bark texture with authentic chalky whitewashed lower trunk
+ * ("badanalı çam gövdesi" — exact iconic detail from Photos 1 & 3!).
+ */
+export function createWhitewashedPineBarkTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(8849);
+
+  // Base rough grey-brown Turkish black pine bark
+  ctx.fillStyle = '#584B40';
+  ctx.fillRect(0, 0, w, h);
+
+  // Deep vertical bark plates & fissures
+  for (let x = 0; x < w; x += 6) {
+    const shade = (rand() - 0.5) * 32;
+    ctx.fillStyle = `rgb(${84 + shade}, ${72 + shade * 0.9}, ${62 + shade * 0.85})`;
+    ctx.fillRect(x, 0, 5, h);
+  }
+  for (let i = 0; i < 140; i++) {
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(28, 22, 18, 0.55)' : 'rgba(148, 134, 118, 0.22)';
+    ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 4, 24 + rand() * 96);
+  }
+
+  // Authentic weathered chalky whitewash lime coat across lower 32% of trunk (y = 0.68..1.0 in canvas -> base of cylinder!)
+  const washStart = h * 0.67;
+  const washGrad = ctx.createLinearGradient(0, washStart - 22, 0, washStart + 26);
+  washGrad.addColorStop(0, 'rgba(218, 214, 204, 0)');
+  washGrad.addColorStop(0.5, 'rgba(218, 214, 204, 0.55)');
+  washGrad.addColorStop(1, 'rgba(216, 212, 202, 0.82)');
+  ctx.fillStyle = washGrad;
+  ctx.fillRect(0, washStart - 22, w, 48);
+
+  ctx.fillStyle = 'rgba(214, 210, 200, 0.82)';
+  ctx.fillRect(0, washStart + 24, w, h - (washStart + 24));
+
+  // Bark crevices poking darkly through the chalky lime wash + muddy root base
+  for (let i = 0; i < 110; i++) {
+    ctx.fillStyle = 'rgba(62, 54, 46, 0.48)';
+    ctx.fillRect(rand() * w, washStart + rand() * (h - washStart), 2 + rand() * 3.5, 16 + rand() * 52);
+  }
+  const rootMud = ctx.createLinearGradient(0, h * 0.92, 0, h);
+  rootMud.addColorStop(0, 'rgba(72, 50, 32, 0)');
+  rootMud.addColorStop(1, 'rgba(68, 46, 28, 0.68)');
+  ctx.fillStyle = rootMud;
+  ctx.fillRect(0, h * 0.92, w, h * 0.08);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Dry tangled pine brushwood & woodland camo texture draped over cable spool barricades (Photos 1 & 2).
+ */
+export function createBrushwoodCamoTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(5527);
+
+  ctx.fillStyle = '#52402C';
+  ctx.fillRect(0, 0, size, size);
+
+  // Tangled dry twigs, pine needles & weathered olive camo burlap fibers
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 14 + rand() * 44;
+    const ang = rand() * Math.PI * 2;
+    ctx.strokeStyle =
+      i % 4 === 0
+        ? 'rgba(132, 102, 66, 0.65)'
+        : i % 4 === 1
+          ? 'rgba(76, 58, 36, 0.72)'
+          : i % 4 === 2
+            ? 'rgba(92, 96, 54, 0.55)'
+            : 'rgba(38, 28, 18, 0.65)';
+    ctx.lineWidth = 1.4 + rand() * 2.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  return finalizeTexture(canvas, anisotropy, 2, 2, true);
+}
+
 

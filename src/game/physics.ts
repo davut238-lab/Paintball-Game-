@@ -54,7 +54,12 @@ export function resolveCircleBunkerCollision(
   radius: number,
   bunker: BunkerDef
 ): CollisionResult {
-  if (bunker.kind === 'circle' || bunker.kind === 'barrel' || bunker.kind === 'rock') {
+  if (
+    bunker.kind === 'circle' ||
+    bunker.kind === 'barrel' ||
+    bunker.kind === 'rock' ||
+    bunker.kind === 'tree'
+  ) {
     const br = bunker.w * 0.5;
     const dx = cx - bunker.x;
     const dy = cy - bunker.y;
@@ -250,11 +255,20 @@ export function findCoverPosition(
     const idealDist = aggression > 0.65 ? 270 : 420;
     const distPenalty = Math.abs(distToThreat - idealDist) * 0.25;
 
+    const bunkerCoverBonus =
+      b.kind === 'tree'
+        ? -45
+        : b.kind === 'hut' || b.kind === 'shield' || b.kind === 'tires'
+          ? 48
+          : b.tall
+            ? 32
+            : 12;
+
     const score =
-      forwardProgress * (230 + aggression * 210) -
-      distFromBot * 0.44 -
+      forwardProgress * (210 + aggression * 190) -
+      distFromBot * 0.48 -
       distPenalty +
-      (b.tall ? 35 : 0);
+      bunkerCoverBonus;
 
     if (score > bestScore) {
       bestScore = score;

@@ -57,7 +57,12 @@ export type BunkerKind =
   | 'barrel'
   | 'concrete'
   | 'rock'
-  | 'log';
+  | 'log'
+  | 'hut'
+  | 'spool'
+  | 'shield'
+  | 'tires'
+  | 'tree';
 
 export interface BunkerDef {
   id: string;
@@ -182,6 +187,8 @@ export interface PlayerEntity {
   aiBurstRemaining: number;
   aiReactionTimer: number;
   aiPeekSign: number;
+  aiDodgeCooldown: number;
+  aiPeekCount: number;
   spawnX: number;
   spawnY: number;
 }

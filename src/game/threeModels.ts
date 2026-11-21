@@ -10,6 +10,8 @@ import {
 import {
   createArenaFloorTexture,
   createBirchBarkTexture,
+  createBrushwoodCamoTexture,
+  createCableSpoolTexture,
   createCarbonFiberTexture,
   createConcreteBlockTexture,
   createCorrugatedMetalTexture,
@@ -29,6 +31,7 @@ import {
   createPaintballArmPadTexture,
   createPaintballJerseyTexture,
   createPaintballPantsTexture,
+  createPaintSplatteredWoodTexture,
   createParkBannerTexture,
   createPineBoughTexture,
   createRockBumpMap,
@@ -38,6 +41,7 @@ import {
   createTreeBarkBumpMap,
   createTreeBarkTexture,
   createVinylBunkerTexture,
+  createWhitewashedPineBarkTexture,
   createWoodCrateTexture,
 } from './threeTextures';
 import { ArenaDef, BunkerDef, PowerUpKind, TeamId, WeaponId } from './types';
@@ -61,6 +65,11 @@ export function to2DY(wz: number): number {
 }
 
 export function getBunker3DHeight(b: BunkerDef): number {
+  if (b.kind === 'hut') return 2.58;
+  if (b.kind === 'shield') return 1.78;
+  if (b.kind === 'spool') return 1.18;
+  if (b.kind === 'tires') return 1.18;
+  if (b.kind === 'tree') return 6.0;
   if (b.kind === 'snake') return 1.12;
   if (b.kind === 'barrel') return 1.24;
   if (b.kind === 'concrete') return 1.46;
@@ -1889,6 +1898,84 @@ export function createArenaEnvironment(
     })
   );
 
+  // Authentic Turkish pine-forest paintball park PBR materials (shared across outer grove & in-field bunkers)
+  const whitewashedBarkTex = trackTex(createWhitewashedPineBarkTexture(anisotropy));
+  const whitewashedBarkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: whitewashedBarkTex,
+      bumpMap: barkBump,
+      bumpScale: 0.065,
+      roughness: 0.93,
+      metalness: 0.01,
+    })
+  );
+  const splatWoodTex = trackTex(createPaintSplatteredWoodTexture(anisotropy, false));
+  const splatWoodMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: splatWoodTex,
+      bumpMap: barkBump,
+      bumpScale: 0.042,
+      roughness: 0.88,
+      metalness: 0.02,
+    })
+  );
+  const logWallTex = trackTex(createPaintSplatteredWoodTexture(anisotropy, true));
+  const logWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: logWallTex,
+      bumpMap: barkBump,
+      bumpScale: 0.055,
+      roughness: 0.9,
+      metalness: 0.02,
+    })
+  );
+  const cableSpoolTex = trackTex(createCableSpoolTexture(anisotropy));
+  const cableSpoolMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: cableSpoolTex,
+      bumpMap: barkBump,
+      bumpScale: 0.045,
+      roughness: 0.9,
+      metalness: 0.03,
+    })
+  );
+  const brushwoodTex = trackTex(createBrushwoodCamoTexture(anisotropy));
+  const brushwoodMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: brushwoodTex,
+      bumpMap: floorBump,
+      bumpScale: 0.085,
+      roughness: 0.97,
+      metalness: 0.0,
+    })
+  );
+  const sharedTireMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2024,
+      bumpMap: rockBump,
+      bumpScale: 0.025,
+      roughness: 0.89,
+      metalness: 0.06,
+    })
+  );
+  const pineBoughTex = trackTex(createPineBoughTexture(anisotropy));
+  const pineFoliageMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: pineBoughTex,
+      alphaTest: 0.36,
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0.0,
+    })
+  );
+  const sharedPineTierGeos = [
+    trackGeo(createOrganicPineTierGeo(0.7, 2.85, 2.8, 12)),
+    trackGeo(createOrganicPineTierGeo(0.55, 2.5, 2.7, 12)),
+    trackGeo(createOrganicPineTierGeo(0.4, 2.05, 2.5, 10)),
+    trackGeo(createOrganicPineTierGeo(0.24, 1.55, 2.3, 10)),
+    trackGeo(createOrganicPineTierGeo(0.05, 1.0, 2.0, 10)),
+  ];
+
   // 0. Natural Sun-Aligned 2K Sky Dome + Two Layered Textured Alpine Mountain Ranges (outdoor arenas)
   if (!isIndoor) {
     // Horizon colors matched 1:1 with engine.ts scene.fog so distant ranges melt seamlessly into sky haze
@@ -1997,16 +2084,18 @@ export function createArenaEnvironment(
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(posAttr.count * 3);
 
-    // Seamless transition from playable arena floor tone -> gravel park staging apron -> deep pine forest floor -> mossy rocky slopes
+    // Seamless transition from warm pine-needle clearing -> sunlit grass & pine-duff picnic grove -> pine forest slopes
     const arenaEdgeCol = new THREE.Color(
-      arena.theme.surfaceType === 'turf' ? 0x627c44 : 0x8c7d5e
+      arena.theme.surfaceType === 'turf' ? 0x5c5337 : 0x6b4f38
     );
-    const gravelApronCol = new THREE.Color(isSunset ? 0x8a7c66 : 0x8d887a);
+    const gravelApronCol = new THREE.Color(
+      isSunset ? 0x6e593e : arena.theme.surfaceType === 'turf' ? 0x5a683a : 0x67563c
+    );
     const forestFloorCol = new THREE.Color(
-      isSunset ? 0x5c5b3e : arena.theme.surfaceType === 'turf' ? 0x4f683a : 0x545d3c
+      isSunset ? 0x524b33 : arena.theme.surfaceType === 'turf' ? 0x4f6436 : 0x515836
     );
-    const pineDuffCol = new THREE.Color(isSunset ? 0x64523b : 0x5d513b);
-    const highRockCol = new THREE.Color(isSunset ? 0x887c72 : 0x7c847e);
+    const pineDuffCol = new THREE.Color(isSunset ? 0x5b4632 : 0x58422f);
+    const highRockCol = new THREE.Color(isSunset ? 0x82766b : 0x767e78);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -2526,18 +2615,9 @@ export function createArenaEnvironment(
       group.add(bSouth);
     }
 
-    // Instanced Weathered Rubber Tire Stacks along outer netting base & corners (authentic paintball park edge!)
+    // Instanced Weathered Rubber Tire Stacks along outer netting base & corners
     const tireGeo = trackGeo(new THREE.TorusGeometry(0.36, 0.145, 7, 14));
     tireGeo.rotateX(Math.PI * 0.5);
-    const tireMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x1e2024,
-        bumpMap: rockBump,
-        bumpScale: 0.02,
-        roughness: 0.9,
-        metalness: 0.05,
-      })
-    );
     const tireList: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
     const tireClusters: Array<[number, number, number]> = [
       [-innerW * 0.5 - 0.95, -innerD * 0.5 - 0.9, 3],
@@ -2562,7 +2642,6 @@ export function createArenaEnvironment(
           rz: (rand() - 0.5) * 0.07,
         });
       }
-      // One leaning spare tire beside the stack
       tireList.push({
         x: cx + 0.62,
         y: baseY + 0.34,
@@ -2571,7 +2650,7 @@ export function createArenaEnvironment(
         rz: 0.25,
       });
     }
-    const tireInst = new THREE.InstancedMesh(tireGeo, tireMat, tireList.length);
+    const tireInst = new THREE.InstancedMesh(tireGeo, sharedTireMat, tireList.length);
     tireInst.receiveShadow = true;
     for (let i = 0; i < tireList.length; i++) {
       const t = tireList[i];
@@ -2927,26 +3006,148 @@ export function createArenaEnvironment(
       group.add(mGroup);
     }
 
-    // 6) Staging Area Wooden Player Benches outside Blue & Red camp sidelines
-    const benchTopGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.08, 3.6));
-    const benchLegGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.46, 0.12));
-    for (const bx of [-innerW * 0.5 - 2.6, innerW * 0.5 + 2.6]) {
-      for (const bz of [-6.5, 6.5]) {
-        const by = getValleyHeight(bx, bz);
-        const bench = new THREE.Group();
-        bench.position.set(bx, by, bz);
-        const seat = new THREE.Mesh(benchTopGeo, crateMat);
-        seat.position.y = 0.48;
-        seat.castShadow = true;
-        seat.receiveShadow = true;
-        bench.add(seat);
-        for (const lz of [-1.25, 1.25]) {
-          const leg = new THREE.Mesh(benchLegGeo, crateIronMat);
-          leg.position.set(0, 0.23, lz);
-          bench.add(leg);
-        }
-        group.add(bench);
-      }
+    // 6) Authentic Turkish Pine-Grove Clubhouse Cabin, Picnic Tables, Painted Benches & Orange Park Bins (Photos 1–3!)
+    const cabinWoodMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6d4228,
+        map: crateTex,
+        bumpMap: barkBump,
+        bumpScale: 0.04,
+        roughness: 0.84,
+        metalness: 0.04,
+      })
+    );
+    const cabinRoofMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x35393e,
+        map: roofMetalTex,
+        roughness: 0.72,
+        metalness: 0.32,
+      })
+    );
+    const cabinGlassMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x263844,
+        roughness: 0.22,
+        metalness: 0.65,
+      })
+    );
+    const buildWoodClubhouse = (cx: number, cz: number, w: number, d: number, h: number, rotY = 0) => {
+      const ch = new THREE.Group();
+      ch.position.set(cx, getValleyHeight(cx, cz) - 0.05, cz);
+      ch.rotation.y = rotY;
+      const walls = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), cabinWoodMat);
+      walls.position.y = h * 0.5;
+      walls.castShadow = true;
+      walls.receiveShadow = true;
+      ch.add(walls);
+
+      // Front reception window & dark porch recess
+      const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.62, h * 0.42, 0.08)), cabinGlassMat);
+      win.position.set(0, h * 0.56, d * 0.5 + 0.02);
+      ch.add(win);
+
+      // Overhanging hipped/pitched wooden park clubhouse roof
+      const roofCone = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(Math.hypot(w, d) * 0.62, h * 0.52, 4)),
+        cabinRoofMat
+      );
+      roofCone.rotation.y = Math.PI * 0.25;
+      roofCone.position.y = h + h * 0.24;
+      roofCone.castShadow = true;
+      ch.add(roofCone);
+      group.add(ch);
+    };
+    // Main timber clubhouse behind North netting (Photos 1 & 2) + wooden check-in kiosk in South-West picnic grove (Photo 3)
+    buildWoodClubhouse(-12.5, -innerD * 0.5 - 6.8, 10.6, 5.2, 3.1, 0.04);
+    buildWoodClubhouse(-innerW * 0.5 - 8.2, innerD * 0.5 + 4.8, 5.4, 4.6, 2.8, 0.42);
+
+    // Authentic Picnic Tables + Painted Park Benches (Teal, Green, Terracotta) + Bright Orange Municipal Trash Bins (Photo 3)
+    const picnicTableParts: THREE.BufferGeometry[] = [];
+    const buildPicnicTableLocal = (tx: number, ty: number, tz: number, ry: number) => {
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const addPart = (w: number, h: number, d: number, lx: number, ly: number, lz: number, rz = 0) => {
+        const wx = tx + lx * cosR - lz * sinR;
+        const wz = tz + lx * sinR + lz * cosR;
+        picnicTableParts.push(
+          bakeTransform(new THREE.BoxGeometry(w, h, d), [wx, ty + ly, wz], [0, ry, rz])
+        );
+      };
+      addPart(2.1, 0.08, 0.88, 0, 0.76, 0);
+      addPart(2.1, 0.07, 0.34, 0, 0.44, 0.72);
+      addPart(2.1, 0.07, 0.34, 0, 0.44, -0.72);
+      addPart(0.1, 0.78, 1.56, -0.78, 0.38, 0);
+      addPart(0.1, 0.78, 1.56, 0.78, 0.38, 0);
+    };
+    const picnicSpots: Array<[number, number, number]> = [
+      [-17.5, innerD * 0.5 + 4.4, 0.12],
+      [-13.0, innerD * 0.5 + 5.8, -0.08],
+      [1.2, innerD * 0.5 + 5.2, 0.06],
+      [16.8, innerD * 0.5 + 4.6, -0.15],
+      [-innerW * 0.5 - 4.4, -5.2, Math.PI * 0.5 + 0.08],
+      [-innerW * 0.5 - 4.8, 1.8, Math.PI * 0.5 - 0.12],
+      [innerW * 0.5 + 4.6, 4.8, Math.PI * 0.5 + 0.05],
+    ];
+    for (const [px, pz, pry] of picnicSpots) {
+      buildPicnicTableLocal(px, getValleyHeight(px, pz) - 0.02, pz, pry);
+    }
+    const picnicMesh = new THREE.Mesh(trackGeo(mergePartGeos(picnicTableParts)), crateMat);
+    picnicMesh.castShadow = true;
+    picnicMesh.receiveShadow = true;
+    group.add(picnicMesh);
+
+    // Colorful Painted Wooden Park Benches (Teal #2B7A88, Park Green #3E7B48, Terracotta #A64732)
+    const benchColors = [0x2b7a88, 0x3e7b48, 0xa64732];
+    const benchMats = benchColors.map((hex) =>
+      trackMat(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.72, metalness: 0.05 }))
+    );
+    const paintedBenchSpots: Array<[number, number, number, number]> = [
+      [-15.2, innerD * 0.5 + 3.2, 0.04, 0],
+      [-10.4, innerD * 0.5 + 3.6, -0.12, 1],
+      [4.5, innerD * 0.5 + 3.8, 0.08, 2],
+      [-innerW * 0.5 - 3.0, -8.5, Math.PI * 0.5, 0],
+      [innerW * 0.5 + 3.0, -9.0, -Math.PI * 0.5, 1],
+    ];
+    for (const [bx, bz, bry, matIdx] of paintedBenchSpots) {
+      const bGrp = new THREE.Group();
+      bGrp.position.set(bx, getValleyHeight(bx, bz), bz);
+      bGrp.rotation.y = bry;
+      const woodParts = mergePartGeos([
+        bakeTransform(new THREE.BoxGeometry(1.95, 0.07, 0.44), [0, 0.46, 0]),
+        bakeTransform(new THREE.BoxGeometry(1.95, 0.34, 0.06), [0, 0.78, -0.22], [-0.14, 0, 0]),
+      ]);
+      const bWood = new THREE.Mesh(trackGeo(woodParts), benchMats[matIdx]);
+      bWood.castShadow = true;
+      bWood.receiveShadow = true;
+      bGrp.add(bWood);
+      const bLegs = mergePartGeos([
+        bakeTransform(new THREE.BoxGeometry(0.08, 0.78, 0.44), [-0.78, 0.39, -0.02]),
+        bakeTransform(new THREE.BoxGeometry(0.08, 0.78, 0.44), [0.78, 0.39, -0.02]),
+      ]);
+      bGrp.add(new THREE.Mesh(trackGeo(bLegs), benchMats[matIdx]));
+      group.add(bGrp);
+    }
+
+    // Bright Orange Municipal Park Trash Bins planted beside outer pine trunks (Photo 3!)
+    const orangeBinMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xe4541c, roughness: 0.48, metalness: 0.08 })
+    );
+    const binGeo = trackGeo(new THREE.BoxGeometry(0.54, 0.92, 0.46));
+    const binSpots: Array<[number, number, number]> = [
+      [-16.4, innerD * 0.5 + 3.0, 0.25],
+      [-3.2, innerD * 0.5 + 3.3, -0.1],
+      [13.4, innerD * 0.5 + 3.4, 0.18],
+      [-innerW * 0.5 - 3.4, 4.4, 0.4],
+      [innerW * 0.5 + 3.4, -2.5, -0.35],
+    ];
+    for (const [bx, bz, bry] of binSpots) {
+      const bin = new THREE.Mesh(binGeo, orangeBinMat);
+      bin.position.set(bx, getValleyHeight(bx, bz) + 0.45, bz);
+      bin.rotation.y = bry;
+      bin.castShadow = true;
+      bin.receiveShadow = true;
+      group.add(bin);
     }
 
     // 7) Weathered Mossy Tree Stumps & Fallen Forest Logs around the clearing edge
@@ -2969,7 +3170,6 @@ export function createArenaEnvironment(
     // =========================================================================
     // DENSE PHOTOREALISTIC MULTI-SPECIES INSTANCED FOREST (225+ TREES, LOW DRAW CALLS!)
     // =========================================================================
-    const pineBoughTex = trackTex(createPineBoughTexture(anisotropy));
     const leafVolTex = trackTex(createLeafCanopyVolumeTexture(anisotropy));
     const birchBarkTex = trackTex(createBirchBarkTexture(anisotropy));
     const fernTex = trackTex(createForestFernTexture(anisotropy));
@@ -3019,6 +3219,8 @@ export function createArenaEnvironment(
       [towerX, towerZ, 3.8],
       [pavX, pavZ, 6.2],
       [blX, blZ, 4.8],
+      [-12.5, -innerD * 0.5 - 6.8, 6.4],
+      [-innerW * 0.5 - 8.2, innerD * 0.5 + 4.8, 4.2],
       [-innerW * 0.5 + 7.5, -innerD * 0.5 - 5.2, 4.8],
       [innerW * 0.5 - 7.8, -innerD * 0.5 - 5.5, 4.8],
       [innerW * 0.5 + 5.8, -4.5, 4.6],
@@ -3125,34 +3327,21 @@ export function createArenaEnvironment(
       });
     }
 
-    // Build organic feathered Conifer Spruces & Pines (5 fuller lower-reaching bough tiers -> zero bare sticks!)
-    const pineTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.36, 7.2, 8));
-    const pineTierGeos = [
-      trackGeo(createOrganicPineTierGeo(0.75, 3.1, 3.1, 12)),
-      trackGeo(createOrganicPineTierGeo(0.58, 2.7, 3.0, 12)),
-      trackGeo(createOrganicPineTierGeo(0.42, 2.2, 2.8, 10)),
-      trackGeo(createOrganicPineTierGeo(0.26, 1.65, 2.5, 10)),
-      trackGeo(createOrganicPineTierGeo(0.05, 1.08, 2.2, 10)),
-    ];
-    const pineTierHeights = [2.45, 4.35, 6.15, 7.8, 9.25];
+    // Tall slender Turkish pine grove trunks with whitewashed lower bark on foreground trees (Photos 1–3!)
+    const pineTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.26, 8.8, 8));
+    const pineTierHeights = [3.95, 5.55, 7.1, 8.55, 9.85];
 
-    const pineFoliageMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: pineBoughTex,
-        alphaTest: 0.36,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-        metalness: 0.0,
-      })
-    );
-
-    const buildPineBatch = (batch: typeof pinePositions, castTreeShadows: boolean) => {
+    const buildPineBatch = (batch: typeof pinePositions, castTreeShadows: boolean, useWhitewash: boolean) => {
       if (batch.length === 0) return;
-      const trunkInst = new THREE.InstancedMesh(pineTrunkGeo, barkMat, batch.length);
+      const trunkInst = new THREE.InstancedMesh(
+        pineTrunkGeo,
+        useWhitewash ? whitewashedBarkMat : barkMat,
+        batch.length
+      );
       trunkInst.castShadow = castTreeShadows;
       trunkInst.receiveShadow = false;
 
-      const tierInsts = pineTierGeos.map((g) => {
+      const tierInsts = sharedPineTierGeos.map((g) => {
         const im = new THREE.InstancedMesh(g, pineFoliageMat, batch.length);
         im.castShadow = false;
         im.receiveShadow = false;
@@ -3162,7 +3351,7 @@ export function createArenaEnvironment(
       const tmpC = new THREE.Color();
       for (let i = 0; i < batch.length; i++) {
         const t = batch[i];
-        dummy.position.set(t.x, t.y + 3.5 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 4.35 * t.scale, t.z);
         dummy.rotation.set(t.leanX, t.rot, t.leanZ);
         dummy.scale.set(t.scale * t.widthScale, t.scale, t.scale * t.widthScale);
         dummy.updateMatrix();
@@ -3175,8 +3364,7 @@ export function createArenaEnvironment(
           dummy.scale.set(t.scale * t.widthScale, t.scale, t.scale * t.widthScale);
           dummy.updateMatrix();
           tierInsts[k].setMatrixAt(i, dummy.matrix);
-          // Deep shaded lower boughs -> sunlit upper spire
-          tierInsts[k].setColorAt(i, tmpC.clone().multiplyScalar(0.72 + k * 0.095));
+          tierInsts[k].setColorAt(i, tmpC.clone().multiplyScalar(0.74 + k * 0.09));
         }
       }
 
@@ -3192,8 +3380,8 @@ export function createArenaEnvironment(
       }
     };
 
-    buildPineBatch(pinePositions.filter((p) => p.near), true);
-    buildPineBatch(pinePositions.filter((p) => !p.near), false);
+    buildPineBatch(pinePositions.filter((p) => p.near), true, true);
+    buildPineBatch(pinePositions.filter((p) => !p.near), false, false);
 
     // Build Sculpted 3D Volumetric Broadleaf Oaks & Beeches (zero flat intersecting squares!)
     const oakTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.52, 4.6, 8));
@@ -3637,14 +3825,282 @@ export function createArenaEnvironment(
     bGroup.position.set(wx, 0, wz);
     bGroup.rotation.y = rotY;
 
-    // Ground contact AO shadow patch so every bunker sits heavily planted in the dirt
-    const isRoundBase = b.kind === 'rock' || b.kind === 'barrel' || b.kind === 'circle' || b.kind === 'dorito';
+    // Ground contact AO shadow patch so every bunker sits heavily planted in the pine needles
+    const isRoundBase =
+      b.kind === 'rock' ||
+      b.kind === 'barrel' ||
+      b.kind === 'circle' ||
+      b.kind === 'dorito' ||
+      b.kind === 'tree' ||
+      b.kind === 'spool';
     const aoPatch = new THREE.Mesh(isRoundBase ? contactDiscGeo : contactRectGeo, contactShadowMat);
     aoPatch.position.y = 0.008;
     aoPatch.scale.set(bw, 1, bd);
     bGroup.add(aoPatch);
 
-    if (b.kind === 'rock') {
+    if (b.kind === 'hut') {
+      // Photo 1 & 2 Authentic Gabled Wooden Half-Log Sentry Hut coated in pale yellow-green paint residue
+      const wallH = 1.62;
+      const eaveH = 1.98;
+      const roofPeakH = bh;
+      const hw = bw * 0.48;
+      const hd = bd * 0.48;
+      const wallT = 0.14;
+      // Open side faces own team spawn (left side for Blue half, right side for Red half)
+      const openFaceSign = wx <= 0 ? -1 : 1;
+
+      // Wooden pallet floor base + corner framing posts
+      const frameParts: THREE.BufferGeometry[] = [
+        bakeTransform(new THREE.BoxGeometry(bw * 0.96, 0.12, bd * 0.96), [0, 0.06, 0]),
+      ];
+      for (const sx of [-hw, hw]) {
+        for (const sz of [-hd, hd]) {
+          frameParts.push(
+            bakeTransform(new THREE.BoxGeometry(0.11, eaveH, 0.11), [sx, eaveH * 0.5, sz])
+          );
+        }
+      }
+      // Top eave beam connecting the posts around the viewing gap
+      frameParts.push(
+        bakeTransform(new THREE.BoxGeometry(bw, 0.09, 0.09), [0, eaveH - 0.04, -hd]),
+        bakeTransform(new THREE.BoxGeometry(bw, 0.09, 0.09), [0, eaveH - 0.04, hd]),
+        bakeTransform(new THREE.BoxGeometry(0.09, 0.09, bd), [-hw, eaveH - 0.04, 0]),
+        bakeTransform(new THREE.BoxGeometry(0.09, 0.09, bd), [hw, eaveH - 0.04, 0])
+      );
+      const frameMesh = new THREE.Mesh(trackGeo(mergePartGeos(frameParts)), crateMat);
+      frameMesh.castShadow = true;
+      frameMesh.receiveShadow = true;
+      bGroup.add(frameMesh);
+
+      // 3 Half-Log Paint-Splattered Walls (front + left + right, leaving rear entry open!)
+      const wallParts: THREE.BufferGeometry[] = [
+        bakeTransform(new THREE.BoxGeometry(bw, wallH, wallT), [0, 0.12 + wallH * 0.5, -hd]),
+        bakeTransform(new THREE.BoxGeometry(bw, wallH, wallT), [0, 0.12 + wallH * 0.5, hd]),
+        bakeTransform(new THREE.BoxGeometry(wallT, wallH, bd), [-openFaceSign * hw, 0.12 + wallH * 0.5, 0]),
+      ];
+      const wallMesh = new THREE.Mesh(trackGeo(mergePartGeos(wallParts)), logWallMat);
+      wallMesh.castShadow = true;
+      wallMesh.receiveShadow = true;
+      bGroup.add(wallMesh);
+
+      // Open-Gable Pitched Wooden A-Frame Roof (exact silhouette of Photos 1 & 2!)
+      const slopeRise = roofPeakH - eaveH;
+      const slopeRun = hd + 0.16;
+      const slopeLen = Math.hypot(slopeRise, slopeRun);
+      const slopeAng = Math.atan2(slopeRise, slopeRun);
+      const roofParts: THREE.BufferGeometry[] = [
+        bakeTransform(
+          new THREE.BoxGeometry(bw + 0.24, 0.075, slopeLen),
+          [0, eaveH + slopeRise * 0.5, -slopeRun * 0.5],
+          [-slopeAng, 0, 0]
+        ),
+        bakeTransform(
+          new THREE.BoxGeometry(bw + 0.24, 0.075, slopeLen),
+          [0, eaveH + slopeRise * 0.5, slopeRun * 0.5],
+          [slopeAng, 0, 0]
+        ),
+        // Ridge beam
+        bakeTransform(new THREE.BoxGeometry(bw + 0.26, 0.09, 0.09), [0, roofPeakH, 0]),
+      ];
+      const roofMesh = new THREE.Mesh(trackGeo(mergePartGeos(roofParts)), splatWoodMat);
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      bGroup.add(roofMesh);
+    } else if (b.kind === 'shield') {
+      // Photo 1 Authentic Freestanding Slatted Wooden A-Frame Paintball Barricade Shield
+      const alongX = bw >= bd;
+      const span = Math.max(1.25, alongX ? bw : bd);
+      const depth = Math.max(0.55, alongX ? bd : bw);
+      const shieldGrp = new THREE.Group();
+      if (!alongX) shieldGrp.rotation.y = Math.PI * 0.5;
+
+      // 6 slightly gapped horizontal weathered planks coated in yellow-green paintball residue
+      const plankParts: THREE.BufferGeometry[] = [];
+      const plankCount = 6;
+      const plankH = (bh * 0.92) / plankCount;
+      for (let i = 0; i < plankCount; i++) {
+        const py = 0.08 + (i + 0.5) * plankH;
+        plankParts.push(
+          bakeTransform(new THREE.BoxGeometry(span, plankH * 0.86, 0.07), [0, py, 0])
+        );
+      }
+      const plankMesh = new THREE.Mesh(trackGeo(mergePartGeos(plankParts)), splatWoodMat);
+      plankMesh.castShadow = true;
+      plankMesh.receiveShadow = true;
+      shieldGrp.add(plankMesh);
+
+      // Left & right upright timber posts + diagonal rear A-frame support braces + base skids
+      const braceParts: THREE.BufferGeometry[] = [];
+      const braceLen = Math.hypot(bh * 0.76, depth * 0.88);
+      const braceAng = Math.atan2(depth * 0.88, bh * 0.76);
+      for (const sx of [-span * 0.44, span * 0.44]) {
+        braceParts.push(
+          bakeTransform(new THREE.BoxGeometry(0.11, bh, 0.11), [sx, bh * 0.5, 0.04]),
+          bakeTransform(
+            new THREE.BoxGeometry(0.08, braceLen, 0.08),
+            [sx, bh * 0.38, -depth * 0.44],
+            [braceAng, 0, 0]
+          ),
+          bakeTransform(
+            new THREE.BoxGeometry(0.08, braceLen, 0.08),
+            [sx, bh * 0.38, depth * 0.44],
+            [-braceAng, 0, 0]
+          ),
+          bakeTransform(new THREE.BoxGeometry(0.09, 0.07, depth * 1.05), [sx, 0.035, 0])
+        );
+      }
+      const braceMesh = new THREE.Mesh(trackGeo(mergePartGeos(braceParts)), crateMat);
+      braceMesh.castShadow = true;
+      braceMesh.receiveShadow = true;
+      shieldGrp.add(braceMesh);
+      bGroup.add(shieldGrp);
+    } else if (b.kind === 'spool') {
+      // Photo 1 & 2 Iconic Weathered Wooden Cable Spools (standing/clustered + optional dry brushwood camo pile!)
+      const reelR = Math.max(0.56, Math.min(0.68, bh * 0.54));
+      const reelW = 0.62;
+      const flangeGeo = trackGeo(new THREE.CylinderGeometry(reelR, reelR, 0.07, 20));
+      flangeGeo.rotateZ(Math.PI * 0.5);
+      const coreGeo = trackGeo(new THREE.CylinderGeometry(reelR * 0.52, reelR * 0.52, reelW - 0.12, 16));
+      coreGeo.rotateZ(Math.PI * 0.5);
+      const hubGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.09, reelW + 0.02, 10));
+      hubGeo.rotateZ(Math.PI * 0.5);
+      const spoolFlangeMats: THREE.Material[] = [crateMat, cableSpoolMat, cableSpoolMat];
+      const darkHubMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x181512, roughness: 0.95 }));
+
+      const buildOneSpool = (ox: number, oz: number, ry: number, tiltZ = 0) => {
+        const sp = new THREE.Group();
+        sp.position.set(ox, reelR * 0.96, oz);
+        sp.rotation.set(0, ry, tiltZ);
+        const fL = new THREE.Mesh(flangeGeo, spoolFlangeMats);
+        fL.position.x = -reelW * 0.5;
+        fL.castShadow = true;
+        fL.receiveShadow = true;
+        sp.add(fL);
+        const fR = new THREE.Mesh(flangeGeo, spoolFlangeMats);
+        fR.position.x = reelW * 0.5;
+        fR.castShadow = true;
+        fR.receiveShadow = true;
+        sp.add(fR);
+        const core = new THREE.Mesh(coreGeo, crateMat);
+        core.castShadow = true;
+        core.receiveShadow = true;
+        sp.add(core);
+        sp.add(new THREE.Mesh(hubGeo, darkHubMat));
+        bGroup.add(sp);
+      };
+
+      const alongX = bw >= bd;
+      const spread = Math.max(0.58, (alongX ? bw : bd) * 0.28);
+      if (alongX) {
+        buildOneSpool(-spread, -0.14, 0.34, 0.04);
+        buildOneSpool(spread, 0.16, -0.42, -0.05);
+      } else {
+        buildOneSpool(-0.15, -spread, 1.28, 0.04);
+        buildOneSpool(0.16, spread, 1.88, -0.04);
+      }
+
+      // Authentic draped dry pine brushwood mound (exact center-field feature of Photos 1 & 2!)
+      if (Math.max(bw, bd) >= 2.2 || bunkerIdx % 2 === 1) {
+        const brushGeo = trackGeo(createOrganicGraniteGeo(0.76, 1, bunkerIdx * 2.7));
+        const brush = new THREE.Mesh(brushGeo, brushwoodMat);
+        brush.scale.set(alongX ? bw * 0.56 : 0.85, 0.72, alongX ? 0.85 : bd * 0.56);
+        brush.position.set(0, 0.58, 0);
+        brush.castShadow = true;
+        brush.receiveShadow = true;
+        bGroup.add(brush);
+      }
+    } else if (b.kind === 'tires') {
+      // Photo 2 Background: Dense Staggered Stacked Black Rubber Tire Barricade
+      const alongX = bw >= bd;
+      const span = alongX ? bw : bd;
+      const tireR = 0.36;
+      const tireTube = 0.145;
+      const cols = Math.max(2, Math.round(span / (tireR * 1.92)));
+      const rows = 4;
+      const inFieldTireGeo = trackGeo(new THREE.TorusGeometry(tireR, tireTube, 7, 14));
+      inFieldTireGeo.rotateX(Math.PI * 0.5);
+
+      const tirePositions: Array<[number, number, number, number, number]> = [];
+      for (let c = 0; c < cols; c++) {
+        const alongPos = cols === 1 ? 0 : -span * 0.5 + tireR + (c / (cols - 1)) * Math.max(0.1, span - tireR * 2);
+        const colRows = c === 0 || c === cols - 1 ? rows - 1 : rows;
+        for (let r = 0; r < colRows; r++) {
+          const tx = alongX ? alongPos + (rand() - 0.5) * 0.08 : (rand() - 0.5) * 0.1;
+          const tz = alongX ? (rand() - 0.5) * 0.1 : alongPos + (rand() - 0.5) * 0.08;
+          tirePositions.push([
+            tx,
+            0.14 + r * 0.275,
+            tz,
+            (rand() - 0.5) * 0.08,
+            (rand() - 0.5) * 0.08,
+          ]);
+        }
+      }
+      // One leaning spare tire propped against the stack edge
+      tirePositions.push([
+        alongX ? span * 0.5 - 0.12 : 0.34,
+        0.35,
+        alongX ? 0.34 : span * 0.5 - 0.12,
+        Math.PI * 0.42,
+        0.24,
+      ]);
+
+      const tInst = new THREE.InstancedMesh(inFieldTireGeo, sharedTireMat, tirePositions.length);
+      tInst.castShadow = true;
+      tInst.receiveShadow = true;
+      const tDummy = new THREE.Object3D();
+      for (let i = 0; i < tirePositions.length; i++) {
+        const [tx, ty, tz, rx, rz] = tirePositions[i];
+        tDummy.position.set(tx, ty, tz);
+        tDummy.rotation.set(rx, rand() * Math.PI, rz);
+        tDummy.scale.setScalar(1);
+        tDummy.updateMatrix();
+        tInst.setMatrixAt(i, tDummy.matrix);
+      }
+      tInst.instanceMatrix.needsUpdate = true;
+      tInst.computeBoundingSphere();
+      bGroup.add(tInst);
+    } else if (b.kind === 'tree') {
+      // Photos 1 & 2: Live Tall Slender Whitewashed Turkish Pine Tree Growing Right Inside the Arena!
+      const trunkR = Math.max(0.24, Math.min(0.42, bw * 0.45));
+      const trunkH = 9.4 + (bunkerIdx % 3) * 0.9;
+      const leanX = ((bunkerIdx % 5) - 2) * 0.015;
+      const leanZ = (((bunkerIdx * 3) % 5) - 2) * 0.015;
+
+      const trunk = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(trunkR * 0.46, trunkR, trunkH, 9)),
+        whitewashedBarkMat
+      );
+      trunk.position.set(0, trunkH * 0.5 - 0.05, 0);
+      trunk.rotation.set(leanX, bunkerIdx * 1.1, leanZ);
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      bGroup.add(trunk);
+
+      // Subtle upper limb stubs above player sightline (3.9m+) so trunks read like living forest pines
+      for (let br = 0; br < 2; br++) {
+        const bAng = bunkerIdx * 2.1 + br * 2.6;
+        const limb = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.04, 0.085, 1.5, 6)),
+          barkMat
+        );
+        limb.position.set(Math.cos(bAng) * 0.55, 4.1 + br * 1.1, Math.sin(bAng) * 0.55);
+        limb.rotation.set(Math.sin(bAng) * 0.72, bAng, -Math.cos(bAng) * 0.72);
+        bGroup.add(limb);
+      }
+
+      // High overarching pine canopy (starting at 4.5m so combat sightlines stay crystal clear!)
+      const canopyScale = 0.85 + (bunkerIdx % 3) * 0.1;
+      const canopyYs = [4.65, 6.2, 7.65, 8.95];
+      for (let k = 0; k < canopyYs.length; k++) {
+        const tier = new THREE.Mesh(sharedPineTierGeos[k + 1], pineFoliageMat);
+        tier.position.set(leanZ * -canopyYs[k], canopyYs[k], leanX * canopyYs[k]);
+        tier.rotation.y = bunkerIdx * 0.7 + k * 0.95;
+        tier.scale.set(canopyScale, canopyScale * 0.92, canopyScale);
+        tier.castShadow = k < 2;
+        bGroup.add(tier);
+      }
+    } else if (b.kind === 'rock') {
       // Natural Multi-Lobe Fractured Mossy Granite Boulder Cluster matching circular collision radius bw * 0.5
       const r = bw * 0.5;
       const mainGeo = trackGeo(createOrganicGraniteGeo(r * 0.96, 1, bunkerIdx * 1.9));
