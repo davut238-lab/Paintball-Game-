@@ -8,27 +8,25 @@ import {
   WORLD_WIDTH,
 } from './arenas';
 import {
-  OperatorFaceMode,
-  TacticalCamoStyle,
   createArenaFloorTexture,
   createCarbonFiberTexture,
-  createCombatBootTexture,
   createConcreteBlockTexture,
-  createDenimSleeveTexture,
   createFabricBumpMap,
   createForestFloorBumpMap,
   createGrassBladeTexture,
+  createHeadwrapTexture,
   createLogEndTexture,
   createMarkerBodyTexture,
   createMossyRockTexture,
   createNaturalSkyTexture,
   createNettingTexture,
   createOperatorFaceTexture,
-  createPlateCarrierTexture,
+  createPaintballArmPadTexture,
+  createPaintballJerseyTexture,
+  createPaintballPantsTexture,
   createRockBumpMap,
   createRustyBarrelTexture,
   createSunbeamTexture,
-  createTacticalCamoTexture,
   createTreeBarkBumpMap,
   createTreeBarkTexture,
   createVinylBunkerTexture,
@@ -105,7 +103,7 @@ export function createFirstPersonMarker(
 
   const markerBodyTex = trackTex(createMarkerBodyTexture(4));
   const carbonTex = trackTex(createCarbonFiberTexture(4));
-  const denimSleeveTex = trackTex(createDenimSleeveTexture(4));
+  const armPadSleeveTex = trackTex(createPaintballArmPadTexture(4));
   const fabricBump = trackTex(createFabricBumpMap(4));
 
   const receiverMat = trackMat(
@@ -152,13 +150,13 @@ export function createFirstPersonMarker(
       metalness: 0.28,
     })
   );
-  const denimSleeveMat = trackMat(
+  const armPadSleeveMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: denimSleeveTex,
+      map: armPadSleeveTex,
       bumpMap: fabricBump,
-      bumpScale: 0.014,
-      roughness: 0.92,
-      metalness: 0.0,
+      bumpScale: 0.012,
+      roughness: 0.78,
+      metalness: 0.04,
     })
   );
   const gloveLeatherMat = trackMat(
@@ -514,12 +512,12 @@ export function createFirstPersonMarker(
   rightWrist.rotation.set(1.18, 0, 0.34);
   root.add(rightWrist);
 
-  const rightForearm = new THREE.Mesh(fpSleeveGeo, denimSleeveMat);
+  const rightForearm = new THREE.Mesh(fpSleeveGeo, armPadSleeveMat);
   rightForearm.position.set(0.095, -0.175, 0.23);
   rightForearm.rotation.set(1.18, 0.0, 0.34);
   root.add(rightForearm);
 
-  // Left support hand gripping vertical foregrip + weathered blue-denim cuff & sleeve
+  // Left support hand gripping vertical foregrip + padded black compression arm sleeve
   const leftPalm = new THREE.Mesh(
     trackGeo(new THREE.CapsuleGeometry(0.033, 0.045, 6, 12)),
     gloveLeatherMat
@@ -560,7 +558,7 @@ export function createFirstPersonMarker(
   leftWrist.rotation.set(1.12, 0, -0.56);
   root.add(leftWrist);
 
-  const leftForearm = new THREE.Mesh(fpSleeveGeo, denimSleeveMat);
+  const leftForearm = new THREE.Mesh(fpSleeveGeo, armPadSleeveMat);
   leftForearm.position.set(-0.145, -0.185, 0.065);
   leftForearm.rotation.set(1.12, 0.0, -0.56);
   root.add(leftForearm);
@@ -777,117 +775,52 @@ function mergePartGeos(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
-/**
- * Creates a beveled SAPI-cut ballistic armor plate geometry (trapezoidal upper shoulder cut).
- */
-function createSapiPlateGeometry(width: number, height: number, depth: number): THREE.BufferGeometry {
-  const hw = width * 0.5;
-  const tw = width * 0.31;
-  const hh = height * 0.5;
-  const cutY = height * 0.22;
-
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, -hh);
-  shape.lineTo(hw, -hh);
-  shape.lineTo(hw, cutY);
-  shape.lineTo(tw, hh);
-  shape.lineTo(-tw, hh);
-  shape.lineTo(-hw, cutY);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.01,
-    bevelSegments: 2,
-    steps: 1,
-  });
-  geo.center();
-  // Normalize UVs from meters to [0..1] tile scale so MOLLE webbing rows render at realistic 1-inch PALS density
-  const uv = geo.getAttribute('uv');
-  if (uv) {
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, uv.getX(i) * 3.4 + 0.5, uv.getY(i) * 3.4 + 0.5);
-    }
-  }
-  return geo;
-}
-
-interface OperatorVariantSpec {
-  camo: TacticalCamoStyle;
-  vestHex: string;
-  helmetHex: string;
-  bootHex: string;
-  balaclavaHex: string;
+interface PaintballAthleteVariantSpec {
+  headwrapHex: string;
   skinHex: string;
   hairHex: string;
-  faceMode: OperatorFaceMode;
-  reflectiveVisor: boolean;
-  eyewearStyle: 'shades' | 'goggles';
+  magBodyHex: string;
 }
 
-const OPERATOR_VARIANTS: OperatorVariantSpec[] = [
+const PAINTBALL_ATHLETE_VARIANTS: PaintballAthleteVariantSpec[] = [
   {
-    // Variant 0: Coyote/Tan Recon Operator (open realistic human face + dark ballistic shades + tan plate carrier)
-    camo: 'coyote',
-    vestHex: '#9C8362',
-    helmetHex: '#635B4C',
-    bootHex: '#6E5B45',
-    balaclavaHex: '#3B362E',
+    // Variant 0: Heather-grey knit headwrap & tied bandana, warm tan magfed mags (classic pro athlete look)
+    headwrapHex: '#6D737C',
     skinHex: '#DDA682',
-    hairHex: '#2A1E17',
-    faceMode: 'open',
-    reflectiveVisor: false,
-    eyewearStyle: 'shades',
+    hairHex: '#261C15',
+    magBodyHex: '#8A6F56',
   },
   {
-    // Variant 1: Urban Charcoal Assault Operator (half-face vented tactical mask + dark grey plate carrier + comms)
-    camo: 'urban',
-    vestHex: '#464C54',
-    helmetHex: '#2A2E34',
-    bootHex: '#202328',
-    balaclavaHex: '#2C3036',
-    skinHex: '#C9906A',
-    hairHex: '#1D1816',
-    faceMode: 'halfmask',
-    reflectiveVisor: false,
-    eyewearStyle: 'goggles',
+    // Variant 1: Charcoal knit headwrap, medium skin tone, dark bronze magfed mags
+    headwrapHex: '#484E57',
+    skinHex: '#C68C66',
+    hairHex: '#1C1714',
+    magBodyHex: '#7A634E',
   },
   {
-    // Variant 2: Desert Multicam Breacher (dark charcoal plate carrier + balaclava + reflective colored tactical goggles)
-    camo: 'multicam',
-    vestHex: '#2A2E33',
-    helmetHex: '#1E2228',
-    bootHex: '#524334',
-    balaclavaHex: '#23272C',
+    // Variant 2: Light silver-heather knit headwrap, fair warm skin tone, coyote magfed mags
+    headwrapHex: '#7B818B',
     skinHex: '#E5B494',
-    hairHex: '#3A2A1E',
-    faceMode: 'balaclava',
-    reflectiveVisor: true,
-    eyewearStyle: 'goggles',
+    hairHex: '#38291E',
+    magBodyHex: '#92785E',
   },
   {
-    // Variant 3: Ranger Olive Stealth Operator (olive-drab fatigues + olive plate carrier + full tactical balaclava)
-    camo: 'ranger',
-    vestHex: '#3F4636',
-    helmetHex: '#2A2F26',
-    bootHex: '#282C26',
-    balaclavaHex: '#242922',
-    skinHex: '#D19974',
-    hairHex: '#261D17',
-    faceMode: 'balaclava',
-    reflectiveVisor: false,
-    eyewearStyle: 'goggles',
+    // Variant 3: Slate-graphite knit headwrap, deeper tan skin tone, gunmetal-tan magfed mags
+    headwrapHex: '#3A4049',
+    skinHex: '#B67B56',
+    hairHex: '#181412',
+    magBodyHex: '#736050',
   },
 ];
 
 /**
- * Photorealistic, anatomically sculpted 1.80m human tactical operator grounded at y = 0.
- * Built with asymmetric lofted human anatomy (S-curved torso, sculpted face/jaw/nose/neck,
- * quad/calf legs, bloused combat trousers, laced boots), beveled SAPI MOLLE plate carriers,
- * dual drop-leg thigh rigs, hard-shell kneepads, high-cut FAST helmets with comms headsets,
- * and merged per-bone meshes for smooth 60 FPS performance.
+ * Authentic, anatomically sculpted 1.80m real-world Pro Paintball Athlete grounded at y = 0.
+ * Features heather-grey ribbed knit headwrap + tied rear bandana tail, aggressive two-tone
+ * thermal paintball mask with clear-tinted panoramic lens showing real human eyes behind it,
+ * thick black padded neck protector, sublimated short-sleeve pro paintball jersey,
+ * black padded "X" elbow/forearm compression sleeves, lightweight strapped magfed chest rig
+ * with exposed team-striped magazines, rear 4-pod speedball harness, athletic jogger
+ * paintball pants with sleek sliding knee panels, and low-profile athletic cleats.
  */
 export function createCharacterModel(
   team: TeamId,
@@ -896,7 +829,8 @@ export function createCharacterModel(
   variantIndex = 0
 ): CharacterModelRig {
   const root = new THREE.Group();
-  const variant = OPERATOR_VARIANTS[Math.abs(variantIndex) % OPERATOR_VARIANTS.length];
+  const variant =
+    PAINTBALL_ATHLETE_VARIANTS[Math.abs(variantIndex) % PAINTBALL_ATHLETE_VARIANTS.length];
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -915,41 +849,21 @@ export function createCharacterModel(
     return t;
   };
 
-  // Team-coordinated tactical gear colors (Blue Team: Navy-Slate gear + bright Cobalt-Cyan IFF; Red Team: Matte Black/Charcoal gear + bright Crimson-Red IFF)
-  const teamVestHex =
-    team === 'blue'
-      ? variantIndex % 2 === 0
-        ? '#263C57'
-        : '#324B6B'
-      : variantIndex % 2 === 0
-        ? '#221E20'
-        : '#3A2322';
-  const teamHelmetHex =
-    team === 'blue'
-      ? variantIndex % 2 === 0
-        ? '#1C3554'
-        : '#274870'
-      : variantIndex % 2 === 0
-        ? '#1E1A1C'
-        : '#3B1C1B';
+  // Distinct team colors: Red Team (Crimson-Red) vs Blue Team (Electric Cyan-Blue)
+  const teamAccentHex = team === 'blue' ? '#0EA5E9' : '#E52421';
+  const teamEmissiveHex = team === 'blue' ? '#0369A1' : '#7A100E';
 
-  // Procedural PBR textures
-  const shirtTex = trackTex(createTacticalCamoTexture(variant.camo, 4, false, team));
-  const pantsTex = trackTex(createTacticalCamoTexture(variant.camo, 4, true, team));
-  const vestTex = trackTex(createPlateCarrierTexture(teamVestHex, 4));
-  const bootTex = trackTex(createCombatBootTexture(variant.bootHex, 4));
+  // Procedural PBR pro paintball athlete textures
+  const jerseyTex = trackTex(createPaintballJerseyTexture(team, variantIndex, 4));
+  const pantsTex = trackTex(createPaintballPantsTexture(team, 4));
+  const armPadTex = trackTex(createPaintballArmPadTexture(4));
+  const headwrapTex = trackTex(createHeadwrapTexture(variant.headwrapHex, 4));
   const faceTex = trackTex(
-    createOperatorFaceTexture(
-      variant.skinHex,
-      variant.hairHex,
-      variant.faceMode,
-      variant.balaclavaHex,
-      4
-    )
+    createOperatorFaceTexture(variant.skinHex, variant.hairHex, 'open', '#1a1c20', 4)
   );
   const fabricBump = trackTex(createFabricBumpMap(4));
 
-  // Soft contact shadow disc directly beneath boots
+  // Soft contact shadow disc directly beneath cleats
   const groundShadowMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x0b1008,
@@ -963,13 +877,13 @@ export function createCharacterModel(
   groundShadow.position.y = 0.012;
   root.add(groundShadow);
 
-  // Physically calibrated PBR materials with >0.25 roughness separation between cloth, armor, helmet & optics
-  const shirtMat = trackMat(
+  // Calibrated PBR materials separating matte micro-mesh cloth, neoprene padding, molded polymer mask & clear lens
+  const jerseyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: shirtTex,
+      map: jerseyTex,
       bumpMap: fabricBump,
-      bumpScale: 0.018,
-      roughness: 0.92,
+      bumpScale: 0.014,
+      roughness: 0.86,
       metalness: 0.0,
     })
   );
@@ -977,75 +891,95 @@ export function createCharacterModel(
     new THREE.MeshStandardMaterial({
       map: pantsTex,
       bumpMap: fabricBump,
-      bumpScale: 0.02,
-      roughness: 0.93,
+      bumpScale: 0.016,
+      roughness: 0.88,
       metalness: 0.0,
     })
   );
-  const vestMat = trackMat(
+  const armPadMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: vestTex,
+      map: armPadTex,
       bumpMap: fabricBump,
-      bumpScale: 0.022,
-      roughness: 0.82,
-      metalness: 0.06,
+      bumpScale: 0.014,
+      roughness: 0.76,
+      metalness: 0.04,
     })
   );
-  const darkGearMat = trackMat(
+  const headwrapMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: team === 'blue' ? 0x192330 : 0x1c181a,
+      map: headwrapTex,
       bumpMap: fabricBump,
-      bumpScale: 0.012,
-      roughness: 0.72,
-      metalness: 0.14,
+      bumpScale: 0.018,
+      roughness: 0.94,
+      metalness: 0.0,
     })
   );
-  const helmetMat = trackMat(
+  const neckGaiterMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(teamHelmetHex),
-      bumpMap: fabricBump,
-      bumpScale: 0.006,
-      roughness: 0.54,
-      metalness: 0.18,
-    })
-  );
-  const bootMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: bootTex,
+      color: 0x17191d,
       bumpMap: fabricBump,
       bumpScale: 0.016,
       roughness: 0.84,
-      metalness: 0.04,
+      metalness: 0.02,
+    })
+  );
+  const rigBlackMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b1e23,
+      bumpMap: fabricBump,
+      bumpScale: 0.014,
+      roughness: 0.72,
+      metalness: 0.1,
+    })
+  );
+  const maskBlackMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x16181c,
+      roughness: 0.44,
+      metalness: 0.16,
+    })
+  );
+  const maskAccentMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(teamAccentHex),
+      emissive: new THREE.Color(teamEmissiveHex),
+      emissiveIntensity: 0.22,
+      roughness: 0.34,
+      metalness: 0.14,
+    })
+  );
+  const clearLensMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.06,
+      metalness: 0.36,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const magBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(variant.magBodyHex),
+      roughness: 0.56,
+      metalness: 0.12,
+    })
+  );
+  const cleatMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x181b20,
+      bumpMap: fabricBump,
+      bumpScale: 0.01,
+      roughness: 0.68,
+      metalness: 0.08,
     })
   );
   const faceMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: faceTex,
-      roughness: variant.faceMode === 'open' ? 0.66 : 0.84,
+      roughness: 0.64,
       metalness: 0.0,
-    })
-  );
-  const teamIffMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(team === 'blue' ? '#00C8FF' : '#FF3426'),
-      emissive: new THREE.Color(team === 'blue' ? '#0077CC' : '#B81810'),
-      emissiveIntensity: 0.45,
-      roughness: 0.48,
-      metalness: 0.1,
-    })
-  );
-  const visorMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: variant.reflectiveVisor
-        ? new THREE.Color(team === 'blue' ? '#00B8FF' : '#FF3D1F')
-        : new THREE.Color(team === 'blue' ? '#132B4A' : '#361514'),
-      emissive: variant.reflectiveVisor
-        ? new THREE.Color(team === 'blue' ? '#0068C8' : '#A61E0C')
-        : new THREE.Color('#000000'),
-      emissiveIntensity: variant.reflectiveVisor ? 0.48 : 0,
-      roughness: 0.12,
-      metalness: variant.reflectiveVisor ? 0.74 : 0.46,
-      side: THREE.DoubleSide,
     })
   );
   const gunMat = trackMat(
@@ -1057,20 +991,20 @@ export function createCharacterModel(
   );
 
   // =========================================================================
-  // 1. ANATOMICAL LEGS (Sculpted Creased Trousers + Dual Drop-Leg Rigs + Kneepads + Lace-Up Boots)
+  // 1. ATHLETIC PRO PAINTBALL JOGGER PANTS, SLIDING KNEE PADS & CLEATS
   // =========================================================================
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.118, 0.91, 0);
 
-    // Asymmetric human thigh (quad curves forward -Z, hamstring/glute curves back +Z, cloth folds near knee)
+    // Athletic tapered jogger thigh (clean silhouette showcasing team side stripes)
     const thighGeo = trackGeo(
       createSculptedLoftGeometry(
         [
-          { y: -0.43, rx: 0.072, rz: 0.074, cz: 0.004, foldAmp: 0.055, foldFreq: 5 },
-          { y: -0.34, rx: 0.084, rz: 0.086, cz: -0.004, foldAmp: 0.04, foldFreq: 4 },
-          { y: -0.22, rx: 0.098, rz: 0.104, cz: -0.008, foldAmp: 0.032, foldFreq: 3 },
-          { y: -0.08, rx: 0.108, rz: 0.112, cz: 0.006, foldAmp: 0.02, foldFreq: 3 },
+          { y: -0.43, rx: 0.07, rz: 0.072, cz: 0.004, foldAmp: 0.045, foldFreq: 5 },
+          { y: -0.34, rx: 0.082, rz: 0.084, cz: -0.004, foldAmp: 0.032, foldFreq: 4 },
+          { y: -0.22, rx: 0.095, rz: 0.101, cz: -0.008, foldAmp: 0.026, foldFreq: 3 },
+          { y: -0.08, rx: 0.106, rz: 0.11, cz: 0.006, foldAmp: 0.018, foldFreq: 3 },
           { y: 0.03, rx: 0.098, rz: 0.104, cz: 0.012 },
           { y: 0.065, rx: 0.055, rz: 0.06, cz: 0.006 },
         ],
@@ -1081,43 +1015,20 @@ export function createCharacterModel(
     thighMesh.castShadow = true;
     hip.add(thighMesh);
 
-    // Drop-leg tactical rig (dual horizontal thigh straps + sidearm holster on right / double mag pouch on left)
-    const thighGearParts: THREE.BufferGeometry[] = [
-      bakeTransform(new THREE.CylinderGeometry(0.102, 0.098, 0.024, 14), [0, -0.15, -0.004]),
-      bakeTransform(new THREE.CylinderGeometry(0.093, 0.089, 0.024, 14), [0, -0.255, -0.004]),
-    ];
-    if (side > 0) {
-      // Molded tactical drop-leg pistol holster on outer right thigh
-      thighGearParts.push(
-        bakeTransform(new THREE.BoxGeometry(0.044, 0.155, 0.098), [0.102, -0.2, -0.005], [0, 0, -0.06]),
-        bakeTransform(new THREE.BoxGeometry(0.036, 0.065, 0.048), [0.108, -0.11, 0.018], [0.24, 0, -0.05])
-      );
-    } else {
-      // Tactical drop-leg twin utility / pod pouch on outer left thigh
-      thighGearParts.push(
-        bakeTransform(new THREE.BoxGeometry(0.044, 0.145, 0.062), [-0.102, -0.205, -0.034], [0, 0, 0.06]),
-        bakeTransform(new THREE.BoxGeometry(0.044, 0.145, 0.062), [-0.102, -0.205, 0.034], [0, 0, 0.06])
-      );
-    }
-    const thighGearGeo = trackGeo(mergePartGeos(thighGearParts));
-    const thighGearMesh = new THREE.Mesh(thighGearGeo, darkGearMat);
-    thighGearMesh.castShadow = true;
-    hip.add(thighGearMesh);
-
-    // Articulated Knee & Bloused Lower Leg Trousers
+    // Articulated Knee & Tapered Jogger Lower Leg
     const knee = new THREE.Group();
     knee.position.set(0, -0.42, 0);
     hip.add(knee);
 
-    // Asymmetric human calf (gastrocnemius bulge toward back +Z, bloused cloth bunched above combat boot)
+    // Tapered athletic jogger calf narrowing cleanly into ribbed ankle cuff above cleats
     const calfGeo = trackGeo(
       createSculptedLoftGeometry(
         [
-          { y: -0.37, rx: 0.056, rz: 0.062, cz: 0.004, foldAmp: 0.045, foldFreq: 5 },
-          { y: -0.31, rx: 0.072, rz: 0.078, cz: 0.008, foldAmp: 0.06, foldFreq: 5 }, // Bloused pant hem over boot!
-          { y: -0.2, rx: 0.078, rz: 0.088, cz: 0.016, foldAmp: 0.035, foldFreq: 4 }, // Calf muscle curve
-          { y: -0.08, rx: 0.074, rz: 0.08, cz: 0.008, foldAmp: 0.03, foldFreq: 4 },
-          { y: 0.015, rx: 0.07, rz: 0.072, cz: 0.0 },
+          { y: -0.365, rx: 0.048, rz: 0.052, cz: 0.003, foldAmp: 0.03, foldFreq: 5 }, // Snug jogger ankle cuff
+          { y: -0.3, rx: 0.058, rz: 0.064, cz: 0.006, foldAmp: 0.042, foldFreq: 5 },
+          { y: -0.19, rx: 0.075, rz: 0.084, cz: 0.015, foldAmp: 0.03, foldFreq: 4 }, // Athletic calf contour
+          { y: -0.08, rx: 0.072, rz: 0.078, cz: 0.008, foldAmp: 0.025, foldFreq: 4 },
+          { y: 0.015, rx: 0.068, rz: 0.07, cz: 0.0 },
           { y: 0.045, rx: 0.042, rz: 0.046, cz: 0.0 },
         ],
         14
@@ -1127,59 +1038,71 @@ export function createCharacterModel(
     calfMesh.castShadow = true;
     knee.add(calfMesh);
 
-    // Sculpted hard-shell tactical knee pad + twin rear retention straps
+    // Sleek built-in padded sliding knee panel (low-profile ergonomic paintball pant padding)
     const kneePadParts: THREE.BufferGeometry[] = [
       bakeTransform(
-        new THREE.SphereGeometry(0.062, 12, 10, 0, Math.PI * 2, 0, Math.PI),
-        [0, -0.015, -0.054],
+        new THREE.SphereGeometry(0.058, 12, 10, 0, Math.PI * 2, 0, Math.PI),
+        [0, -0.014, -0.052],
         [0, 0, 0],
-        [1.02, 1.18, 0.56]
+        [1.04, 1.24, 0.44]
       ),
-      bakeTransform(new THREE.BoxGeometry(0.082, 0.072, 0.022), [0, -0.015, -0.082]),
-      bakeTransform(new THREE.CylinderGeometry(0.075, 0.075, 0.022, 12), [0, 0.022, 0.004]),
-      bakeTransform(new THREE.CylinderGeometry(0.076, 0.076, 0.022, 12), [0, -0.056, 0.006]),
+      bakeTransform(
+        new THREE.SphereGeometry(0.05, 10, 8, 0, Math.PI * 2, 0, Math.PI),
+        [0, -0.068, -0.054],
+        [0, 0, 0],
+        [0.92, 0.72, 0.36]
+      ),
     ];
-    const kneePadMesh = new THREE.Mesh(trackGeo(mergePartGeos(kneePadParts)), darkGearMat);
+    const kneePadMesh = new THREE.Mesh(trackGeo(mergePartGeos(kneePadParts)), rigBlackMat);
     knee.add(kneePadMesh);
 
-    // Sculpted Lace-Up Tactical Combat Boot grounded flat at y = 0
+    // Low-Profile Athletic Paintball Cleats grounded flat at y = 0
     const foot = new THREE.Group();
     foot.position.set(0, -0.4, 0);
     knee.add(foot);
 
-    const bootParts: THREE.BufferGeometry[] = [
-      // Padded ankle collar & lace-up shaft
+    const cleatParts: THREE.BufferGeometry[] = [
+      // Low athletic ankle collar
       createSculptedLoftGeometry(
         [
-          { y: -0.055, rx: 0.058, rz: 0.068, cz: 0.002 },
-          { y: 0.02, rx: 0.055, rz: 0.062, cz: 0.004 },
-          { y: 0.095, rx: 0.061, rz: 0.066, cz: 0.004 },
+          { y: -0.052, rx: 0.052, rz: 0.062, cz: 0.002 },
+          { y: 0.008, rx: 0.049, rz: 0.056, cz: 0.004 },
+          { y: 0.058, rx: 0.052, rz: 0.057, cz: 0.004 },
         ],
         12
       ),
-      // Anatomical sloped vamp & rounded armored toe box extending forward (-Z)
+      // Sleek streamlined athletic cleat upper & rounded toe box extending forward (-Z)
       bakeTransform(
         createSculptedLoftGeometry(
           [
-            { y: -0.115, rx: 0.044, rz: 0.036, cz: 0.004 }, // toe tip
-            { y: -0.05, rx: 0.056, rz: 0.044, cz: 0.0 },
-            { y: 0.03, rx: 0.058, rz: 0.052, cz: -0.006 },
-            { y: 0.11, rx: 0.054, rz: 0.05, cz: -0.004 }, // heel counter
+            { y: -0.115, rx: 0.042, rz: 0.032, cz: 0.004 },
+            { y: -0.05, rx: 0.053, rz: 0.04, cz: 0.0 },
+            { y: 0.03, rx: 0.055, rz: 0.048, cz: -0.006 },
+            { y: 0.105, rx: 0.051, rz: 0.046, cz: -0.004 },
           ],
           12
         ),
-        [0, -0.046, -0.044],
+        [0, -0.048, -0.044],
         [Math.PI * 0.5, 0, 0]
       ),
-      // Chunky lugged rubber outsole flat on ground
-      bakeTransform(
-        new THREE.BoxGeometry(0.112, 0.03, 0.255),
-        [0, -0.075, -0.046]
-      ),
+      // Athletic turf cleat outsole flat on ground
+      bakeTransform(new THREE.BoxGeometry(0.106, 0.026, 0.248), [0, -0.077, -0.046]),
     ];
-    const bootMesh = new THREE.Mesh(trackGeo(mergePartGeos(bootParts)), bootMat);
-    bootMesh.castShadow = true;
-    foot.add(bootMesh);
+    const cleatMesh = new THREE.Mesh(trackGeo(mergePartGeos(cleatParts)), cleatMat);
+    cleatMesh.castShadow = true;
+    foot.add(cleatMesh);
+
+    // Subtle team-colored heel stabilizer & side stripe on cleats
+    const cleatAccent = new THREE.Mesh(
+      trackGeo(
+        mergePartGeos([
+          bakeTransform(new THREE.BoxGeometry(0.11, 0.022, 0.048), [0, -0.056, 0.046]),
+          bakeTransform(new THREE.BoxGeometry(0.11, 0.012, 0.11), [0, -0.066, -0.045]),
+        ])
+      ),
+      maskAccentMat
+    );
+    foot.add(cleatAccent);
 
     return { hip, knee, foot };
   };
@@ -1189,18 +1112,18 @@ export function createCharacterModel(
   root.add(leftLegBuilt.hip, rightLegBuilt.hip);
 
   // =========================================================================
-  // 2. ANATOMICAL S-CURVED TORSO, BEVELED SAPI PLATE CARRIER & BATTLE BELT
+  // 2. SUBLIMATED PRO PAINTBALL JERSEY, PADDED NECK GAITER & STRAPPED MAGFED CHEST RIG
   // =========================================================================
   const upperBody = new THREE.Group();
   upperBody.position.set(0, 0.9, 0);
   root.add(upperBody);
 
-  // Sculpted seamless pelvis + hip trousers bridging smoothly into legs
+  // Seamless sculpted pelvis bridging athletic pants cleanly into torso
   const pelvisGeo = trackGeo(
     createSculptedLoftGeometry(
       [
         { y: -0.09, rx: 0.132, rz: 0.095, cz: 0.012 },
-        { y: -0.02, rx: 0.184, rz: 0.128, cz: 0.016, foldAmp: 0.025, foldFreq: 5 },
+        { y: -0.02, rx: 0.184, rz: 0.128, cz: 0.016, foldAmp: 0.024, foldFreq: 5 },
         { y: 0.06, rx: 0.188, rz: 0.132, cz: 0.012, flatFront: 0.12 },
         { y: 0.135, rx: 0.174, rz: 0.122, cz: 0.006 },
       ],
@@ -1211,203 +1134,251 @@ export function createCharacterModel(
   pelvisMesh.castShadow = true;
   upperBody.add(pelvisMesh);
 
-  // Athletic human S-curved upper torso (tapered waist -> broad pectorals -> trapezius slope -> collar)
+  // Athletic human S-curved upper torso wearing vibrant sublimated pro paintball jersey
   const torsoGeo = trackGeo(
     createSculptedLoftGeometry(
       [
-        { y: 0.1, rx: 0.168, rz: 0.116, cz: 0.006, foldAmp: 0.028, foldFreq: 6 },
-        { y: 0.2, rx: 0.172, rz: 0.122, cz: 0.002, flatFront: 0.14, foldAmp: 0.024, foldFreq: 5 },
-        { y: 0.33, rx: 0.198, rz: 0.136, cz: -0.008, flatFront: 0.16, flatBack: 0.1 },
-        { y: 0.46, rx: 0.228, rz: 0.144, cz: -0.012, flatFront: 0.18, flatBack: 0.12 },
-        { y: 0.545, rx: 0.232, rz: 0.132, cz: -0.006, flatFront: 0.14 },
+        { y: 0.095, rx: 0.17, rz: 0.118, cz: 0.006, foldAmp: 0.026, foldFreq: 6 },
+        { y: 0.2, rx: 0.174, rz: 0.124, cz: 0.002, flatFront: 0.14, foldAmp: 0.024, foldFreq: 5 },
+        { y: 0.33, rx: 0.2, rz: 0.138, cz: -0.008, flatFront: 0.15, flatBack: 0.1 },
+        { y: 0.46, rx: 0.23, rz: 0.146, cz: -0.012, flatFront: 0.17, flatBack: 0.12 },
+        { y: 0.545, rx: 0.232, rz: 0.134, cz: -0.006, flatFront: 0.14 },
         { y: 0.6, rx: 0.172, rz: 0.104, cz: 0.0 },
-        { y: 0.64, rx: 0.088, rz: 0.084, cz: 0.002 },
+        { y: 0.635, rx: 0.094, rz: 0.088, cz: 0.002 },
       ],
       18
     )
   );
-  const torsoMesh = new THREE.Mesh(torsoGeo, shirtMat);
+  const torsoMesh = new THREE.Mesh(torsoGeo, jerseyMat);
   torsoMesh.castShadow = true;
   upperBody.add(torsoMesh);
 
-  // Merged Tactical Plate Carrier (Crye/JPC beveled SAPI front & back plates + 4 MOLLE mag pouches + admin panel + cummerbund + shoulder pads)
-  const vestParts: THREE.BufferGeometry[] = [
-    // Front & Back SAPI Ballistic Armor Plates (beveled trapezoidal cut!)
-    bakeTransform(createSapiPlateGeometry(0.285, 0.34, 0.044), [0, 0.385, -0.136], [0.05, 0, 0]),
-    bakeTransform(createSapiPlateGeometry(0.28, 0.34, 0.044), [0, 0.39, 0.128], [-0.04, 0, 0]),
-    // Side MOLLE Cummerbund wrapping waist ribs
-    bakeTransform(new THREE.BoxGeometry(0.036, 0.155, 0.235), [0.184, 0.295, -0.004]),
-    bakeTransform(new THREE.BoxGeometry(0.036, 0.155, 0.235), [-0.184, 0.295, -0.004]),
-    // Padded shoulder straps curving cleanly over trapezius
-    bakeTransform(new THREE.BoxGeometry(0.068, 0.044, 0.24), [0.112, 0.568, -0.004], [0.06, 0, -0.26]),
-    bakeTransform(new THREE.BoxGeometry(0.068, 0.044, 0.24), [-0.112, 0.568, -0.004], [0.06, 0, 0.26]),
-    // 4 sculpted MOLLE Magazine Pouches across lower chest (exact reference look!)
-    bakeTransform(new THREE.BoxGeometry(0.062, 0.13, 0.048), [-0.104, 0.285, -0.174]),
-    bakeTransform(new THREE.BoxGeometry(0.062, 0.13, 0.048), [-0.035, 0.285, -0.178]),
-    bakeTransform(new THREE.BoxGeometry(0.062, 0.13, 0.048), [0.035, 0.285, -0.178]),
-    bakeTransform(new THREE.BoxGeometry(0.062, 0.13, 0.048), [0.104, 0.285, -0.174]),
-    // Upper chest Velcro Admin Pouch
-    bakeTransform(new THREE.BoxGeometry(0.168, 0.072, 0.028), [0, 0.455, -0.168]),
-    // Back tactical hydration / HPA carrier pack
-    bakeTransform(new THREE.BoxGeometry(0.205, 0.27, 0.072), [0, 0.39, 0.172]),
-  ];
-  const vestMesh = new THREE.Mesh(trackGeo(mergePartGeos(vestParts)), vestMat);
-  vestMesh.castShadow = true;
-  vestMesh.receiveShadow = true;
-  upperBody.add(vestMesh);
+  // Thick black padded neoprene neck protector / neck gaiter wrapped snugly around neck!
+  const neckProtectorGeo = trackGeo(
+    createSculptedLoftGeometry(
+      [
+        { y: 0.605, rx: 0.118, rz: 0.11, cz: -0.004, foldAmp: 0.025, foldFreq: 6 },
+        { y: 0.645, rx: 0.092, rz: 0.094, cz: -0.004, foldAmp: 0.02, foldFreq: 5 },
+        { y: 0.695, rx: 0.084, rz: 0.088, cz: -0.004 },
+        { y: 0.725, rx: 0.078, rz: 0.082, cz: -0.004 },
+      ],
+      16
+    )
+  );
+  const neckProtectorMesh = new THREE.Mesh(neckProtectorGeo, neckGaiterMat);
+  neckProtectorMesh.castShadow = true;
+  upperBody.add(neckProtectorMesh);
 
-  // Tactical Battle Belt + Hip Pouches + Rear Paintball Pod Pack + High Collar Gaiter (merged dark gear)
-  const beltGearParts: THREE.BufferGeometry[] = [
-    // Neck collar / tactical shirt zip collar
-    bakeTransform(new THREE.CylinderGeometry(0.076, 0.088, 0.065, 14), [0, 0.648, -0.002]),
-    // Contoured battle belt around waist
+  // Lightweight Strapped Low-Profile Black Magfed Chest Rig (leaves colorful sublimated jersey chest & shoulders boldly visible!)
+  const chestRigParts: THREE.BufferGeometry[] = [
+    // Thin black nylon shoulder harness straps with chest quick-release buckles (right & left)
+    bakeTransform(new THREE.BoxGeometry(0.04, 0.018, 0.26), [0.118, 0.57, -0.006], [0.08, 0, -0.22]),
+    bakeTransform(new THREE.BoxGeometry(0.04, 0.018, 0.26), [-0.118, 0.57, -0.006], [0.08, 0, 0.22]),
+    bakeTransform(new THREE.BoxGeometry(0.038, 0.24, 0.016), [0.106, 0.445, -0.144], [-0.08, 0.12, 0.04]),
+    bakeTransform(new THREE.BoxGeometry(0.038, 0.24, 0.016), [-0.106, 0.445, -0.144], [-0.08, -0.12, -0.04]),
+    // Quick-release polymer chest buckles on upper straps
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.052, 0.026), [0.104, 0.465, -0.15], [-0.08, 0.12, 0.04]),
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.052, 0.026), [-0.104, 0.465, -0.15], [-0.08, -0.12, -0.04]),
+    // Rear X-harness cross straps over upper back
+    bakeTransform(new THREE.BoxGeometry(0.038, 0.34, 0.014), [0, 0.415, 0.144], [0.04, 0, 0.48]),
+    bakeTransform(new THREE.BoxGeometry(0.038, 0.34, 0.014), [0, 0.415, 0.144], [0.04, 0, -0.48]),
+    // Horizontal rib/waist retention straps & side buckles
+    bakeTransform(new THREE.BoxGeometry(0.018, 0.042, 0.275), [0.194, 0.28, -0.002]),
+    bakeTransform(new THREE.BoxGeometry(0.018, 0.042, 0.275), [-0.194, 0.28, -0.002]),
+    // Compact angled lower-chest 3-cell magfed chest pouch carrier
+    bakeTransform(new THREE.BoxGeometry(0.25, 0.135, 0.048), [0, 0.278, -0.158], [0.06, 0, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.258, 0.024, 0.054), [0, 0.312, -0.162], [0.06, 0, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.258, 0.024, 0.054), [0, 0.244, -0.154], [0.06, 0, 0]),
+    // Sleek athletic waist belt + rear 4-pod speedball harness pack
     bakeTransform(
       createSculptedLoftGeometry(
         [
-          { y: 0.088, rx: 0.194, rz: 0.142, cz: 0.004 },
-          { y: 0.166, rx: 0.192, rz: 0.14, cz: 0.004 },
+          { y: 0.095, rx: 0.188, rz: 0.136, cz: 0.004 },
+          { y: 0.168, rx: 0.186, rz: 0.134, cz: 0.004 },
         ],
         16
       ),
       [0, 0, 0]
     ),
-    // Front Cobra tactical belt buckle
-    bakeTransform(new THREE.BoxGeometry(0.064, 0.048, 0.024), [0, 0.128, -0.144]),
-    // Side utility & dump pouches on belt
-    bakeTransform(new THREE.BoxGeometry(0.064, 0.11, 0.088), [0.205, 0.125, -0.01]),
-    bakeTransform(new THREE.BoxGeometry(0.056, 0.105, 0.086), [-0.202, 0.125, 0.02]),
-    // Rear 4-pod tactical paintball belt pack
-    bakeTransform(new THREE.CapsuleGeometry(0.025, 0.15, 4, 8), [-0.082, 0.155, 0.176], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.025, 0.15, 4, 8), [-0.027, 0.155, 0.18], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.025, 0.15, 4, 8), [0.027, 0.155, 0.18], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.025, 0.15, 4, 8), [0.082, 0.155, 0.176], [0.12, 0, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.058, 0.046, 0.022), [0, 0.132, -0.138]),
+    // Rear 4-pod speedball paintball tube holders
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [-0.084, 0.16, 0.172], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [-0.028, 0.16, 0.178], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [0.028, 0.16, 0.178], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [0.084, 0.16, 0.172], [0.12, 0, 0]),
   ];
-  const beltGearMesh = new THREE.Mesh(trackGeo(mergePartGeos(beltGearParts)), darkGearMat);
-  beltGearMesh.castShadow = true;
-  upperBody.add(beltGearMesh);
+  const chestRigMesh = new THREE.Mesh(trackGeo(mergePartGeos(chestRigParts)), rigBlackMat);
+  chestRigMesh.castShadow = true;
+  chestRigMesh.receiveShadow = true;
+  upperBody.add(chestRigMesh);
 
-  // Crisp Team IFF Velcro Chest & Back Squad Patch (instant friend/foe readability!)
-  const torsoIffParts: THREE.BufferGeometry[] = [
-    bakeTransform(new THREE.BoxGeometry(0.115, 0.042, 0.012), [0, 0.462, -0.184]),
-    bakeTransform(new THREE.BoxGeometry(0.13, 0.046, 0.012), [0, 0.475, 0.21]),
+  // 3 Exposed Magfed Magazines sticking up from the front chest rig pouches (warm tan/bronze mag bodies!)
+  const magBodyParts: THREE.BufferGeometry[] = [
+    bakeTransform(new THREE.BoxGeometry(0.046, 0.125, 0.032), [-0.072, 0.365, -0.164], [0.09, 0.06, 0.08]),
+    bakeTransform(new THREE.BoxGeometry(0.046, 0.125, 0.032), [0.0, 0.368, -0.168], [0.09, 0, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.046, 0.125, 0.032), [0.072, 0.365, -0.164], [0.09, -0.06, -0.08]),
   ];
-  upperBody.add(new THREE.Mesh(trackGeo(mergePartGeos(torsoIffParts)), teamIffMat));
+  const magBodyMesh = new THREE.Mesh(trackGeo(mergePartGeos(magBodyParts)), magBodyMat);
+  magBodyMesh.castShadow = true;
+  upperBody.add(magBodyMesh);
+
+  // Bright team-colored magazine top bands + rear speedball pod flip-lids (unmistakable team colors from front & back!)
+  const rigAccentParts: THREE.BufferGeometry[] = [
+    // Team-colored witness/top stripe bands on the 3 exposed magfed magazines
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [-0.075, 0.405, -0.167], [0.09, 0.06, 0.08]),
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [0.0, 0.408, -0.171], [0.09, 0, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [0.075, 0.405, -0.167], [0.09, -0.06, -0.08]),
+    // Team-colored speedball pod flip-lids on the back harness
+    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [-0.084, 0.258, 0.184], [0.12, 0, 0]),
+    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [-0.028, 0.258, 0.19], [0.12, 0, 0]),
+    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [0.028, 0.258, 0.19], [0.12, 0, 0]),
+    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [0.084, 0.258, 0.184], [0.12, 0, 0]),
+  ];
+  upperBody.add(new THREE.Mesh(trackGeo(mergePartGeos(rigAccentParts)), maskAccentMat));
 
   // =========================================================================
-  // 3. REALISTIC SCULPTED HUMAN HEAD, NECK, FACE/BALACLAVA, FAST HELMET & COMMS
+  // 3. HUMAN HEAD, HEATHER KNIT HEADWRAP + BANDANA TAIL & TWO-TONE THERMAL PAINTBALL MASK
   // =========================================================================
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.785, -0.008);
 
-  // Anatomically sculpted human neck + jawline + cheekbones + cranium (NOT a sphere!)
+  // Anatomically sculpted human head & realistic eyes visible behind the clear thermal mask lens!
   const headParts: THREE.BufferGeometry[] = [
     createSculptedLoftGeometry(
       [
-        { y: -0.145, rx: 0.062, rz: 0.062, cz: 0.01 }, // base of neck
-        { y: -0.1, rx: 0.056, rz: 0.058, cz: 0.008 }, // tapered human neck
-        { y: -0.068, rx: 0.064, rz: 0.076, cz: -0.016 }, // chin & jaw angle
-        { y: -0.032, rx: 0.078, rz: 0.094, cz: -0.014, flatFront: 0.08 }, // lower jaw & mouth
-        { y: 0.006, rx: 0.085, rz: 0.101, cz: -0.008, flatFront: 0.07 }, // cheekbones & nose base
-        { y: 0.044, rx: 0.088, rz: 0.104, cz: -0.004, flatFront: 0.08 }, // eye sockets & brow ridge
-        { y: 0.086, rx: 0.087, rz: 0.105, cz: 0.004 }, // forehead & skull
-        { y: 0.118, rx: 0.064, rz: 0.078, cz: 0.008 }, // upper cranium
-        { y: 0.132, rx: 0.02, rz: 0.024, cz: 0.008 }, // crown
+        { y: -0.135, rx: 0.06, rz: 0.06, cz: 0.008 },
+        { y: -0.095, rx: 0.056, rz: 0.058, cz: 0.006 },
+        { y: -0.066, rx: 0.062, rz: 0.072, cz: -0.012 },
+        { y: -0.032, rx: 0.074, rz: 0.088, cz: -0.011, flatFront: 0.08 },
+        { y: 0.006, rx: 0.082, rz: 0.096, cz: -0.006, flatFront: 0.08 },
+        { y: 0.044, rx: 0.085, rz: 0.099, cz: -0.004, flatFront: 0.08 },
+        { y: 0.086, rx: 0.085, rz: 0.102, cz: 0.004 },
+        { y: 0.118, rx: 0.062, rz: 0.076, cz: 0.008 },
+        { y: 0.132, rx: 0.02, rz: 0.024, cz: 0.008 },
       ],
       18
     ),
-    // 3D Sculpted anatomical human nose bridge & tip
-    bakeTransform(new THREE.ConeGeometry(0.017, 0.042, 6), [0, -0.004, -0.102], [-1.18, 0, 0]),
-    // Natural human ears tucked beneath high-cut helmet arches
-    bakeTransform(new THREE.SphereGeometry(0.022, 8, 8), [0.085, 0.004, 0.008], [0, 0, 0], [0.42, 1.15, 0.72]),
-    bakeTransform(new THREE.SphereGeometry(0.022, 8, 8), [-0.085, 0.004, 0.008], [0, 0, 0], [0.42, 1.15, 0.72]),
+    // Sculpted human nose bridge cleanly tucked inside the panoramic thermal lens
+    bakeTransform(new THREE.ConeGeometry(0.015, 0.03, 6), [0, -0.002, -0.094], [-1.18, 0, 0]),
   ];
   const headMesh = new THREE.Mesh(trackGeo(mergePartGeos(headParts)), faceMat);
   headMesh.castShadow = true;
   headGroup.add(headMesh);
 
-  // High-Cut Tactical FAST Ballistic Helmet (contoured dome sitting naturally over brow + ARC side rails + NVG shroud + Peltor comms!)
-  const helmetParts: THREE.BufferGeometry[] = [
-    // Upper ballistic dome shell (high-cut above ears!)
+  // Heather-Grey / Charcoal Ribbed Knit Headwrap Dome + Folded Forehead Band + Tied Rear Bandana Knot & Fluttering Tails!
+  const headwrapParts: THREE.BufferGeometry[] = [
+    // Snug knit dome covering upper skull & crown
     bakeTransform(
-      new THREE.SphereGeometry(0.114, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      [0, 0.036, 0.006],
+      new THREE.SphereGeometry(0.104, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.57),
+      [0, 0.036, 0.005],
       [-0.08, 0, 0],
-      [0.94, 1.0, 1.08]
+      [0.92, 1.0, 1.05]
     ),
-    // Rear occipital helmet shell drop
+    // Thick folded knit headband ridge resting above brow/goggle line
     bakeTransform(
-      new THREE.CylinderGeometry(0.104, 0.098, 0.072, 14, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
+      new THREE.TorusGeometry(0.095, 0.018, 8, 18),
+      [0, 0.064, 0.002],
+      [Math.PI * 0.46, 0, 0],
+      [0.94, 1.07, 1.0]
+    ),
+    // Rear occipital wrap hugging back of head
+    bakeTransform(
+      new THREE.CylinderGeometry(0.096, 0.088, 0.076, 14, 1, false, -Math.PI * 0.44, Math.PI * 0.88),
       [0, 0.012, 0.012],
       [0, 0, 0],
-      [0.95, 1.0, 1.08]
+      [0.94, 1.0, 1.06]
     ),
-    // Front brow trim lip & NVG Wilcox mount shroud
-    bakeTransform(new THREE.BoxGeometry(0.042, 0.044, 0.022), [0, 0.078, -0.112], [-0.28, 0, 0]),
-    // Side ARC accessory rails
-    bakeTransform(new THREE.BoxGeometry(0.016, 0.026, 0.115), [0.106, 0.048, -0.005]),
-    bakeTransform(new THREE.BoxGeometry(0.016, 0.026, 0.115), [-0.106, 0.048, -0.005]),
-    // Rear counterweight battery pack on helmet back
-    bakeTransform(new THREE.BoxGeometry(0.068, 0.042, 0.028), [0, 0.024, 0.124]),
-    // Peltor-style tactical comms headset cups tucked under high-cut ear arches + boom mic
-    bakeTransform(new THREE.CylinderGeometry(0.036, 0.034, 0.028, 10), [0.098, 0.004, 0.004], [0, 0, Math.PI * 0.5]),
-    bakeTransform(new THREE.CylinderGeometry(0.036, 0.034, 0.028, 10), [-0.098, 0.004, 0.004], [0, 0, Math.PI * 0.5]),
-    bakeTransform(new THREE.CylinderGeometry(0.005, 0.005, 0.082, 6), [-0.078, -0.036, -0.056], [1.22, 0, -0.58]),
-    // Chin strap Y-harness hugging the jawline
-    bakeTransform(new THREE.BoxGeometry(0.014, 0.088, 0.016), [0.074, -0.048, -0.022], [0.22, 0, 0.24]),
-    bakeTransform(new THREE.BoxGeometry(0.014, 0.088, 0.016), [-0.074, -0.048, -0.022], [0.22, 0, -0.24]),
+    // Tied rear bandana knot at back of skull
+    bakeTransform(new THREE.SphereGeometry(0.028, 10, 8), [0.004, 0.012, 0.118], [0, 0, 0], [1.15, 0.9, 0.85]),
+    // Two draped / fluttering bandana cloth tails behind the knot!
+    bakeTransform(new THREE.BoxGeometry(0.056, 0.115, 0.012), [-0.018, -0.038, 0.142], [0.36, -0.18, -0.2]),
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.098, 0.012), [0.024, -0.034, 0.146], [0.42, 0.22, 0.24]),
   ];
-  const helmetMesh = new THREE.Mesh(trackGeo(mergePartGeos(helmetParts)), helmetMat);
-  helmetMesh.castShadow = true;
-  headGroup.add(helmetMesh);
+  const headwrapMesh = new THREE.Mesh(trackGeo(mergePartGeos(headwrapParts)), headwrapMat);
+  headwrapMesh.castShadow = true;
+  headGroup.add(headwrapMesh);
 
-  // Team IFF Velcro Strobe / Patch on helmet top-sides
-  const helmetIffParts: THREE.BufferGeometry[] = [
-    bakeTransform(new THREE.BoxGeometry(0.054, 0.014, 0.038), [0, 0.146, 0.008]),
-    bakeTransform(new THREE.BoxGeometry(0.012, 0.024, 0.052), [0.107, 0.072, 0.006]),
-    bakeTransform(new THREE.BoxGeometry(0.012, 0.024, 0.052), [-0.107, 0.072, 0.006]),
+  // Aggressive Pro Thermal Paintball Mask — Matte-Black Sculpted V-Cheek / Jaw Faceplate, Ear Guards & Strap
+  const maskBlackParts: THREE.BufferGeometry[] = [
+    // Swept angled V-shaped lower jaw & chin faceplate (matte black)
+    bakeTransform(
+      new THREE.CylinderGeometry(0.106, 0.088, 0.086, 16, 1, false, Math.PI * 0.64, Math.PI * 0.72),
+      [0, -0.044, -0.018],
+      [0.14, 0, 0],
+      [0.96, 1.0, 1.08]
+    ),
+    // Aggressive angled V-prow chin guard jutting slightly forward
+    bakeTransform(new THREE.BoxGeometry(0.078, 0.074, 0.044), [0, -0.056, -0.106], [0.24, 0, 0]),
+    // Sculpted left & right matte-black cheek armor wings
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.068, 0.092), [0.078, -0.034, -0.068], [0.08, -0.44, -0.12]),
+    bakeTransform(new THREE.BoxGeometry(0.048, 0.068, 0.092), [-0.078, -0.034, -0.068], [0.08, 0.44, 0.12]),
+    // Sculpted side ear protection shields
+    bakeTransform(new THREE.BoxGeometry(0.022, 0.076, 0.066), [0.098, -0.008, -0.006], [0, -0.08, 0.06]),
+    bakeTransform(new THREE.BoxGeometry(0.022, 0.076, 0.066), [-0.098, -0.008, -0.006], [0, 0.08, -0.06]),
+    // Low-profile matte-black forehead vent clip / cam brow ridge
+    bakeTransform(new THREE.BoxGeometry(0.042, 0.022, 0.024), [0, 0.068, -0.11], [-0.18, 0, 0]),
+    // Wide elastic black goggle strap wrapping around back of knit headwrap
+    bakeTransform(
+      new THREE.CylinderGeometry(0.105, 0.105, 0.036, 16, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+      [0, 0.022, 0.008],
+      [0, 0, 0],
+      [0.96, 1.0, 1.07]
+    ),
   ];
-  headGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(helmetIffParts)), teamIffMat));
+  const maskBlackMesh = new THREE.Mesh(trackGeo(mergePartGeos(maskBlackParts)), maskBlackMat);
+  maskBlackMesh.castShadow = true;
+  headGroup.add(maskBlackMesh);
 
-  // Tactical Ballistic Eyewear: Sleek Sunglasses (Variant 0) OR Full Contoured Tactical Goggles (Variants 1-3)
-  if (variant.eyewearStyle === 'shades') {
-    const shadesParts: THREE.BufferGeometry[] = [
-      bakeTransform(new THREE.BoxGeometry(0.056, 0.028, 0.014), [-0.036, 0.028, -0.107], [0, 0.2, 0]),
-      bakeTransform(new THREE.BoxGeometry(0.056, 0.028, 0.014), [0.036, 0.028, -0.107], [0, -0.2, 0]),
-      bakeTransform(new THREE.BoxGeometry(0.028, 0.01, 0.012), [0, 0.032, -0.112]),
-      // Temple arms reaching back over ears
-      bakeTransform(new THREE.BoxGeometry(0.008, 0.01, 0.095), [-0.072, 0.028, -0.058], [0, 0.12, 0]),
-      bakeTransform(new THREE.BoxGeometry(0.008, 0.01, 0.095), [0.072, 0.028, -0.058], [0, -0.12, 0]),
-    ];
-    headGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(shadesParts)), visorMat));
-  } else {
-    // Curved panoramic tactical goggle frame + glossy lens (like Soldiers 2, 3 & 4!)
-    const goggleFrame = new THREE.Mesh(
-      trackGeo(
-        bakeTransform(
-          new THREE.CylinderGeometry(0.104, 0.103, 0.056, 16, 1, true, Math.PI * 0.68, Math.PI * 0.64),
-          [0, 0.024, -0.014]
-        )
-      ),
-      darkGearMat
-    );
-    headGroup.add(goggleFrame);
+  // Bold Team-Colored Thermal Goggle Frame Rim, Center V-Nose Bridge & Vertical Chin Vent Ribs!
+  const maskAccentParts: THREE.BufferGeometry[] = [
+    // Upper brow goggle frame rim
+    bakeTransform(
+      new THREE.CylinderGeometry(0.114, 0.115, 0.015, 18, 1, true, Math.PI * 0.67, Math.PI * 0.66),
+      [0, 0.056, -0.014],
+      [0, 0, 0],
+      [1.0, 1.0, 1.02]
+    ),
+    // Lower cheekbone goggle frame rim
+    bakeTransform(
+      new THREE.CylinderGeometry(0.115, 0.112, 0.015, 18, 1, true, Math.PI * 0.67, Math.PI * 0.66),
+      [0, -0.006, -0.014],
+      [0, 0, 0],
+      [1.0, 1.0, 1.02]
+    ),
+    // Thick sculpted temple frame pillars framing the panoramic thermal lens
+    bakeTransform(new THREE.BoxGeometry(0.02, 0.068, 0.028), [0.095, 0.024, -0.068], [0, -0.42, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.02, 0.068, 0.028), [-0.095, 0.024, -0.068], [0, 0.42, 0]),
+    // Sculpted team-colored V-nose bridge right under center of goggle lens
+    bakeTransform(new THREE.BoxGeometry(0.034, 0.022, 0.02), [0, -0.006, -0.12], [0.22, 0, 0]),
+    // 4 Vertical team-colored center chin vent slats (signature look from the reference mask!)
+    bakeTransform(new THREE.BoxGeometry(0.008, 0.062, 0.018), [-0.021, -0.048, -0.123], [0.22, 0.16, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.008, 0.066, 0.018), [-0.007, -0.05, -0.126], [0.22, 0.05, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.008, 0.066, 0.018), [0.007, -0.05, -0.126], [0.22, -0.05, 0]),
+    bakeTransform(new THREE.BoxGeometry(0.008, 0.062, 0.018), [0.021, -0.048, -0.123], [0.22, -0.16, 0]),
+    // Subtle cheek vent trim accents flanking the chin ribs
+    bakeTransform(new THREE.BoxGeometry(0.036, 0.012, 0.016), [0.058, -0.036, -0.104], [0.16, -0.42, -0.18]),
+    bakeTransform(new THREE.BoxGeometry(0.036, 0.012, 0.016), [-0.058, -0.036, -0.104], [0.16, 0.42, 0.18]),
+  ];
+  const maskAccentMesh = new THREE.Mesh(trackGeo(mergePartGeos(maskAccentParts)), maskAccentMat);
+  maskAccentMesh.castShadow = true;
+  headGroup.add(maskAccentMesh);
 
-    const goggleLens = new THREE.Mesh(
-      trackGeo(
-        bakeTransform(
-          new THREE.CylinderGeometry(0.108, 0.107, 0.043, 16, 1, true, Math.PI * 0.71, Math.PI * 0.58),
-          [0, 0.024, -0.014]
-        )
-      ),
-      visorMat
-    );
-    headGroup.add(goggleLens);
-  }
+  // Clear-Tinted Glossy Curved Panoramic Thermal Lens (lets player's real sculpted eyes shine through!)
+  const thermalLens = new THREE.Mesh(
+    trackGeo(
+      bakeTransform(
+        new THREE.CylinderGeometry(0.112, 0.111, 0.054, 18, 1, true, Math.PI * 0.69, Math.PI * 0.62),
+        [0, 0.025, -0.014]
+      )
+    ),
+    clearLensMat
+  );
+  headGroup.add(thermalLens);
 
   upperBody.add(headGroup);
 
   // =========================================================================
-  // 4. SEAMLESS SCULPTED ARMS, DELTOIDS, TEAM ARMBANDS, GLOVED HANDS & MARKER
+  // 4. SHORT-SLEEVE PRO JERSEY + BLACK "X" COMPRESSION ARM PADS + GLOVED HANDS & MARKER
   // =========================================================================
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0, 0.52, -0.03);
@@ -1416,8 +1387,8 @@ export function createCharacterModel(
   const upperArmSculpt = () =>
     createSculptedLoftGeometry(
       [
-        { y: -0.145, rx: 0.048, rz: 0.05, foldAmp: 0.04, foldFreq: 4 },
-        { y: -0.04, rx: 0.058, rz: 0.062, foldAmp: 0.03, foldFreq: 4 },
+        { y: -0.135, rx: 0.05, rz: 0.052, foldAmp: 0.035, foldFreq: 4 }, // Short-sleeve jersey cuff above elbow
+        { y: -0.04, rx: 0.059, rz: 0.063, foldAmp: 0.028, foldFreq: 4 },
         { y: 0.065, rx: 0.068, rz: 0.072 }, // Deltoid fullness
         { y: 0.13, rx: 0.056, rz: 0.058 },
         { y: 0.155, rx: 0.024, rz: 0.024 },
@@ -1425,56 +1396,52 @@ export function createCharacterModel(
       12
     );
 
-  const forearmSculpt = () =>
+  const forearmCompressionSculpt = () =>
     createSculptedLoftGeometry(
       [
-        { y: -0.14, rx: 0.036, rz: 0.038, foldAmp: 0.045, foldFreq: 4 },
-        { y: -0.04, rx: 0.046, rz: 0.048, foldAmp: 0.035, foldFreq: 4 },
-        { y: 0.065, rx: 0.054, rz: 0.055 },
-        { y: 0.135, rx: 0.046, rz: 0.048 },
+        { y: -0.145, rx: 0.037, rz: 0.039, foldAmp: 0.02, foldFreq: 4 }, // Sleek wrist compression fit
+        { y: -0.04, rx: 0.048, rz: 0.05, foldAmp: 0.022, foldFreq: 4 }, // Padded forearm guard
+        { y: 0.068, rx: 0.056, rz: 0.058 }, // Padded elbow sleeve
+        { y: 0.148, rx: 0.051, rz: 0.053 }, // Tucks cleanly into short-sleeve jersey cuff!
       ],
       12
     );
 
-  // Merged sculpted combat sleeves + seamless rounded deltoid shoulder caps (zero robot joint gaps!)
-  const sleeveParts: THREE.BufferGeometry[] = [
-    // Right & Left Deltoid Shoulder Caps bridging torso directly into arms
-    bakeTransform(new THREE.SphereGeometry(0.076, 12, 10), [0.228, 0.008, -0.004], [0, 0, 0], [0.95, 1.06, 0.95]),
-    bakeTransform(new THREE.SphereGeometry(0.076, 12, 10), [-0.224, 0.008, -0.01], [0, 0, 0], [0.95, 1.06, 0.95]),
-    // Right upper arm & forearm
-    bakeTransform(upperArmSculpt(), [0.226, -0.088, -0.056], [0.58, 0, 0.16]),
-    bakeTransform(forearmSculpt(), [0.184, -0.152, -0.222], [1.38, 0, 0.32]),
-    // Left upper arm & support forearm reaching under foregrip
-    bakeTransform(upperArmSculpt(), [-0.22, -0.086, -0.088], [0.85, 0, -0.26]),
-    bakeTransform(forearmSculpt(), [-0.048, -0.138, -0.322], [1.44, 0, -0.84]),
+  // Short-sleeve sublimated jersey deltoids & upper arms (matching vibrant graphic short sleeves in reference photo!)
+  const shortSleeveParts: THREE.BufferGeometry[] = [
+    bakeTransform(new THREE.SphereGeometry(0.077, 12, 10), [0.228, 0.008, -0.004], [0, 0, 0], [0.95, 1.06, 0.95]),
+    bakeTransform(new THREE.SphereGeometry(0.077, 12, 10), [-0.224, 0.008, -0.01], [0, 0, 0], [0.95, 1.06, 0.95]),
+    bakeTransform(upperArmSculpt(), [0.226, -0.082, -0.052], [0.58, 0, 0.16]),
+    bakeTransform(upperArmSculpt(), [-0.22, -0.08, -0.084], [0.85, 0, -0.26]),
   ];
-  const sleevesMesh = new THREE.Mesh(trackGeo(mergePartGeos(sleeveParts)), shirtMat);
-  sleevesMesh.castShadow = true;
-  weaponPivot.add(sleevesMesh);
+  const shortSleevesMesh = new THREE.Mesh(trackGeo(mergePartGeos(shortSleeveParts)), jerseyMat);
+  shortSleevesMesh.castShadow = true;
+  weaponPivot.add(shortSleevesMesh);
 
-  // High-visibility Team Tactical Bicep IFF Armbands on both sleeves
-  const armbandParts: THREE.BufferGeometry[] = [
-    bakeTransform(new THREE.CylinderGeometry(0.068, 0.064, 0.058, 12), [0.232, -0.068, -0.044], [0.58, 0, 0.16]),
-    bakeTransform(new THREE.CylinderGeometry(0.068, 0.064, 0.058, 12), [-0.226, -0.068, -0.066], [0.85, 0, -0.26]),
+  // Black HK-Army-Style Padded Elbow & Forearm Compression Sleeves (with crisp white "X" elbow print & stripes!)
+  const compressionArmParts: THREE.BufferGeometry[] = [
+    // Cushioned elbow sleeves bridging upper arm cuff into forearms
+    bakeTransform(new THREE.SphereGeometry(0.055, 12, 10), [0.22, -0.148, -0.114], [0, 0, 0], [0.96, 1.04, 0.96]),
+    bakeTransform(new THREE.SphereGeometry(0.055, 12, 10), [-0.168, -0.14, -0.205], [0, 0, 0], [0.96, 1.04, 0.96]),
+    // Right & Left padded compression forearms
+    bakeTransform(forearmCompressionSculpt(), [0.184, -0.152, -0.222], [1.38, 0, 0.32]),
+    bakeTransform(forearmCompressionSculpt(), [-0.048, -0.138, -0.322], [1.44, 0, -0.84]),
   ];
-  weaponPivot.add(new THREE.Mesh(trackGeo(mergePartGeos(armbandParts)), teamIffMat));
+  const compressionArmsMesh = new THREE.Mesh(trackGeo(mergePartGeos(compressionArmParts)), armPadMat);
+  compressionArmsMesh.castShadow = true;
+  weaponPivot.add(compressionArmsMesh);
 
-  // Merged Tactical Elbow Pads + Sculpted Gloved Hands (palm + curled finger block + thumb)
-  const armGearParts: THREE.BufferGeometry[] = [
-    // Hard tactical elbow pads
-    bakeTransform(new THREE.SphereGeometry(0.048, 10, 8), [0.224, -0.152, -0.114], [0, 0, 0], [0.88, 1.0, 0.65]),
-    bakeTransform(new THREE.SphereGeometry(0.048, 10, 8), [-0.168, -0.142, -0.208], [0, 0, 0], [0.88, 1.0, 0.65]),
-    // Right tactical gloved hand wrapping pistol grip (palm + curled fingers + thumb)
+  // Matte-Black Padded Paintball Gloves gripping marker grip & foregrip
+  const gloveParts: THREE.BufferGeometry[] = [
     bakeTransform(new THREE.BoxGeometry(0.052, 0.068, 0.062), [0.134, -0.088, -0.302], [0.2, 0, 0]),
     bakeTransform(new THREE.CapsuleGeometry(0.016, 0.036, 4, 6), [0.112, -0.082, -0.332], [0, 0, Math.PI * 0.5]),
     bakeTransform(new THREE.CapsuleGeometry(0.012, 0.028, 4, 6), [0.114, -0.058, -0.295], [0.5, 0, -0.5]),
-    // Left tactical gloved hand gripping vertical foregrip
     bakeTransform(new THREE.BoxGeometry(0.05, 0.066, 0.06), [0.112, -0.088, -0.462], [0.15, 0.25, 0]),
     bakeTransform(new THREE.CapsuleGeometry(0.016, 0.036, 4, 6), [0.134, -0.086, -0.478], [0, 0, Math.PI * 0.5]),
     bakeTransform(new THREE.CapsuleGeometry(0.012, 0.028, 4, 6), [0.11, -0.056, -0.455], [0.4, 0, 0.6]),
   ];
-  const armGearMesh = new THREE.Mesh(trackGeo(mergePartGeos(armGearParts)), darkGearMat);
-  weaponPivot.add(armGearMesh);
+  const glovesMesh = new THREE.Mesh(trackGeo(mergePartGeos(gloveParts)), rigBlackMat);
+  weaponPivot.add(glovesMesh);
 
   // Merged Tactical 3D Paintball Marker (Receiver + Foregrip + Barrel(s) + Electronic Hopper + HPA Tank)
   const barrelLen = weaponId === 'sniper' ? 0.56 : 0.42;
@@ -1482,12 +1449,9 @@ export function createCharacterModel(
   const gy = -0.018;
   const gz = -0.37;
   const gunParts: THREE.BufferGeometry[] = [
-    // Machined receiver & pistol grip
     bakeTransform(new THREE.BoxGeometry(0.05, 0.066, 0.27), [gx, gy, gz]),
     bakeTransform(new THREE.BoxGeometry(0.036, 0.11, 0.048), [gx, gy - 0.072, gz + 0.055], [0.2, 0, 0]),
-    // Vertical regulator foregrip
     bakeTransform(new THREE.CylinderGeometry(0.016, 0.014, 0.11, 8), [gx, gy - 0.066, gz - 0.09]),
-    // Electronic teardrop loader hopper & feed neck
     bakeTransform(new THREE.CylinderGeometry(0.015, 0.015, 0.05, 8), [gx + 0.008, gy + 0.054, gz - 0.03]),
     bakeTransform(
       new THREE.SphereGeometry(0.064, 12, 10),
@@ -1495,7 +1459,6 @@ export function createCharacterModel(
       [0, 0, 0],
       [0.82, 0.72, 1.44]
     ),
-    // Rear HPA compressed air tank tucked firmly into shoulder pocket
     bakeTransform(
       new THREE.CapsuleGeometry(0.044, 0.145, 5, 10),
       [gx, gy - 0.062, gz + 0.195],
@@ -1541,7 +1504,7 @@ export function createCharacterModel(
   muzzleFlash.visible = false;
   weaponPivot.add(muzzleFlash);
 
-  // Dynamic 3D glossy paint hit stains stuck directly onto struck region (helmet, chest plate, shoulder, flank)
+  // Dynamic 3D glossy paint hit stains stuck directly onto struck region (mask, jersey, chest rig, shoulder)
   const stainGroup = new THREE.Group();
   upperBody.add(stainGroup);
   const stainMeshes: THREE.Mesh[] = [];
@@ -1622,7 +1585,7 @@ export function createCharacterModel(
     weaponPivot,
     muzzleFlash,
     stainGroup,
-    hitFlashMaterials: [shirtMat, vestMat],
+    hitFlashMaterials: [jerseyMat, armPadMat],
     addPaintStain,
     clearPaintStains,
     dispose: () => {

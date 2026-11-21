@@ -21,6 +21,7 @@ import {
   findCoverPosition,
   findIncomingDodgeVector,
   hasLineOfSight,
+  pointHitsAnyBunker,
   resolveCircleBunkerCollision,
 } from './physics';
 import {
@@ -214,6 +215,17 @@ export class PaintballEngine {
 
   private players: PlayerEntity[] = [];
   private characterRigs = new Map<string, CharacterModelRig>();
+  private locoStates = new Map<
+    string,
+    {
+      actualVx: number;
+      actualVy: number;
+      legsYaw: number;
+      stuckTimer: number;
+      avoidSign: number;
+      backpedaling: boolean;
+    }
+  >();
   private fpWeaponRig: FirstPersonWeaponRig | null = null;
   private fpWeaponKey = '';
 
@@ -623,6 +635,7 @@ export class PaintballEngine {
       rig.dispose();
     }
     this.characterRigs.clear();
+    this.locoStates.clear();
   }
 
   public setProfile(profile: PlayerProfile): void {
@@ -1567,7 +1580,9 @@ export class PaintballEngine {
       this.updateBotAI(p, dt);
     }
 
-    // Apply movement & resolve bunker collisions
+    // Apply movement & resolve bunker + teammate body collisions
+    const prevX = p.x;
+    const prevY = p.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
@@ -1579,13 +1594,44 @@ export class PaintballEngine {
       }
     }
 
+    // Soft character-to-character separation so operators never stack or slide inside each other
+    for (const other of this.players) {
+      if (other === p || !other.alive) continue;
+      const sx = p.x - other.x;
+      const sy = p.y - other.y;
+      const dSq = sx * sx + sy * sy;
+      const minSep = p.radius + other.radius + 4;
+      if (dSq > 1e-4 && dSq < minSep * minSep) {
+        const d = Math.sqrt(dSq);
+        const push = (minSep - d) * 0.5;
+        p.x += (sx / d) * push;
+        p.y += (sy / d) * push;
+      }
+    }
+
     const clamped = clampToField(p.x, p.y, p.radius);
     p.x = clamped.x;
     p.y = clamped.y;
 
-    const speed = Math.hypot(p.vx, p.vy);
-    if (speed > 18) {
-      p.walkPhase += dt * (speed / 28);
+    // Measure ACTUAL post-collision ground velocity so blocked characters never run/slide in place!
+    const invDt = dt > 1e-4 ? 1 / dt : 60;
+    const rawVx = (p.x - prevX) * invDt;
+    const rawVy = (p.y - prevY) * invDt;
+    const loco = this.getLocoState(p);
+    const velSmooth = 1 - Math.exp(-18 * dt);
+    loco.actualVx += (rawVx - loco.actualVx) * velSmooth;
+    loco.actualVy += (rawVy - loco.actualVy) * velSmooth;
+
+    const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
+    if (actualSpeed > 12) {
+      const fwdDot =
+        (loco.actualVx * Math.cos(p.aimAngle) + loco.actualVy * Math.sin(p.aimAngle)) /
+        actualSpeed;
+      loco.backpedaling = fwdDot < -0.35;
+      const phaseDir = loco.backpedaling ? -1 : 1;
+      // Lock 1 full 2-step gait cycle (2*PI) to 2.05m of actual ground travel -> zero foot skating!
+      const stepMeters = actualSpeed * WORLD_SCALE * dt;
+      p.walkPhase += phaseDir * (stepMeters / 2.05) * Math.PI * 2;
       if (p.isHuman) {
         p.stepTimer -= dt;
         if (p.stepTimer <= 0) {
@@ -1593,7 +1639,25 @@ export class PaintballEngine {
           paintballAudio.playFootstep(this.arena.theme.surfaceType);
         }
       }
+    } else {
+      loco.backpedaling = false;
     }
+  }
+
+  private getLocoState(p: PlayerEntity) {
+    let state = this.locoStates.get(p.id);
+    if (!state) {
+      state = {
+        actualVx: 0,
+        actualVy: 0,
+        legsYaw: Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle)),
+        stuckTimer: 0,
+        avoidSign: p.spawnY % 2 === 0 ? 1 : -1,
+        backpedaling: false,
+      };
+      this.locoStates.set(p.id, state);
+    }
+    return state;
   }
 
   private updateHumanControls(p: PlayerEntity, dt: number): void {
@@ -1759,13 +1823,25 @@ export class PaintballEngine {
         p.aiStateTimer = 1.6;
         p.crouching = false;
       } else if (p.aiState === 'cover') {
-        // Peek out from bunker to shoot
+        // Peek out from bunker to shoot (choose an unobstructed flank!)
         p.aiState = 'peek';
         p.aiPeekSign = Math.random() > 0.5 ? 1 : -1;
         const toEnemyAngle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
-        const perpX = -Math.sin(toEnemyAngle) * p.aiPeekSign;
-        const perpY = Math.cos(toEnemyAngle) * p.aiPeekSign;
-        const peekPos = clampToField(p.x + perpX * 72, p.y + perpY * 72, p.radius);
+        const perpX = -Math.sin(toEnemyAngle);
+        const perpY = Math.cos(toEnemyAngle);
+        let peekPos = clampToField(
+          p.x + perpX * p.aiPeekSign * 74,
+          p.y + perpY * p.aiPeekSign * 74,
+          p.radius + 2
+        );
+        if (pointHitsAnyBunker(peekPos.x, peekPos.y, p.radius + 4, this.arena.bunkers)) {
+          p.aiPeekSign = -p.aiPeekSign;
+          peekPos = clampToField(
+            p.x + perpX * p.aiPeekSign * 74,
+            p.y + perpY * p.aiPeekSign * 74,
+            p.radius + 2
+          );
+        }
         p.aiTargetX = peekPos.x;
         p.aiTargetY = peekPos.y;
         p.aiStateTimer = 1.05 + Math.random() * 0.85;
@@ -1789,21 +1865,83 @@ export class PaintballEngine {
       }
     }
 
-    // Steer smoothly toward AI target
+    // Steer smoothly around bunkers toward AI target (prevents getting pinned & sliding in place)
+    const loco = this.getLocoState(p);
+    const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
     const dx = p.aiTargetX - p.x;
     const dy = p.aiTargetY - p.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 14) {
+    if (dist > 16) {
+      let dirX = dx / dist;
+      let dirY = dy / dist;
+
+      const probeDist = Math.min(34, dist * 0.8);
+      if (
+        pointHitsAnyBunker(
+          p.x + dirX * probeDist,
+          p.y + dirY * probeDist,
+          p.radius + 4,
+          this.arena.bunkers
+        )
+      ) {
+        const leftX = -dirY;
+        const leftY = dirX;
+        const rightX = dirY;
+        const rightY = -dirX;
+        const leftBlocked = !!pointHitsAnyBunker(
+          p.x + (dirX * 0.38 + leftX * 0.92) * 34,
+          p.y + (dirY * 0.38 + leftY * 0.92) * 34,
+          p.radius + 2,
+          this.arena.bunkers
+        );
+        const rightBlocked = !!pointHitsAnyBunker(
+          p.x + (dirX * 0.38 + rightX * 0.92) * 34,
+          p.y + (dirY * 0.38 + rightY * 0.92) * 34,
+          p.radius + 2,
+          this.arena.bunkers
+        );
+        if (!leftBlocked && rightBlocked) loco.avoidSign = 1;
+        else if (!rightBlocked && leftBlocked) loco.avoidSign = -1;
+
+        const sx = loco.avoidSign > 0 ? leftX : rightX;
+        const sy = loco.avoidSign > 0 ? leftY : rightY;
+        const steerX = dirX * 0.32 + sx * 0.95;
+        const steerY = dirY * 0.32 + sy * 0.95;
+        const sLen = Math.hypot(steerX, steerY) || 1;
+        dirX = steerX / sLen;
+        dirY = steerY / sLen;
+      }
+
+      if (actualSpeed < 22) {
+        loco.stuckTimer += dt;
+        if (loco.stuckTimer > 0.42) {
+          loco.stuckTimer = 0;
+          loco.avoidSign = -loco.avoidSign;
+          const escAngle = Math.atan2(dy, dx) + loco.avoidSign * 1.4;
+          const esc = clampToField(
+            p.x + Math.cos(escAngle) * 95,
+            p.y + Math.sin(escAngle) * 95,
+            p.radius + 4
+          );
+          p.aiTargetX = esc.x;
+          p.aiTargetY = esc.y;
+          p.aiStateTimer = 0.65;
+        }
+      } else {
+        loco.stuckTimer = Math.max(0, loco.stuckTimer - dt * 2);
+      }
+
       const moveMult = p.aiState === 'dodge' ? 1.18 : 1.0;
-      const targetVx = (dx / dist) * speed * moveMult;
-      const targetVy = (dy / dist) * speed * moveMult;
-      const blend = 1 - Math.exp(-10 * dt);
+      const targetVx = dirX * speed * moveMult;
+      const targetVy = dirY * speed * moveMult;
+      const blend = 1 - Math.exp(-11 * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
       p.crouching = false;
     } else {
-      p.vx *= 0.78;
-      p.vy *= 0.78;
+      loco.stuckTimer = 0;
+      p.vx *= 0.75;
+      p.vy *= 0.75;
       if (p.aiState === 'cover') {
         p.crouching = true;
       }
@@ -2341,6 +2479,7 @@ export class PaintballEngine {
     p.crouching = false;
     p.spawnProtectionTimer = 1.6;
     p.paintStains = [];
+    this.locoStates.delete(p.id);
 
     const rig = this.characterRigs.get(p.id);
     if (rig) {
@@ -2580,6 +2719,13 @@ export class PaintballEngine {
   }
 
   private update3DCharacterModels(dt: number): void {
+    const wrapAngle = (a: number): number => {
+      let r = a;
+      while (r > Math.PI) r -= Math.PI * 2;
+      while (r < -Math.PI) r += Math.PI * 2;
+      return r;
+    };
+
     for (const p of this.players) {
       const rig = this.characterRigs.get(p.id);
       if (!rig) continue;
@@ -2592,22 +2738,43 @@ export class PaintballEngine {
       rig.root.visible = true;
       rig.root.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
 
-      // Rotate character so front (-Z) faces p.aimAngle (cos=X, sin=Z)
+      const loco = this.getLocoState(p);
+      const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
+      const stride = actualSpeed > 12 ? THREE.MathUtils.clamp(actualSpeed / 160, 0.25, 1) : 0;
+
+      // Split Lower-Body / Upper-Body Yaw: legs orient naturally toward direction of travel while torso & rifle aim at enemy!
+      const aimYaw = Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle));
+      let targetLegsAngle = p.aimAngle;
+      if (actualSpeed > 18) {
+        const moveAngle = Math.atan2(loco.actualVy, loco.actualVx);
+        const relMove = wrapAngle(moveAngle - p.aimAngle);
+        if (Math.abs(relMove) <= Math.PI * 0.65) {
+          targetLegsAngle = p.aimAngle + THREE.MathUtils.clamp(relMove, -1.18, 1.18);
+        } else {
+          // Backpedaling: align legs along reverse path while gait phase steps backwards
+          const revRel = wrapAngle(relMove - Math.PI);
+          targetLegsAngle = p.aimAngle + THREE.MathUtils.clamp(revRel, -0.75, 0.75);
+        }
+      }
+      const targetLegsYaw = Math.atan2(-Math.cos(targetLegsAngle), -Math.sin(targetLegsAngle));
+      const yawDiff = wrapAngle(targetLegsYaw - loco.legsYaw);
+      loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-12 * dt)));
+      rig.root.rotation.y = loco.legsYaw;
+
+      // Counter-twist torso so weapon always points squarely toward p.aimAngle
+      const upperAimTwist = THREE.MathUtils.clamp(wrapAngle(aimYaw - loco.legsYaw), -1.25, 1.25);
+
+      const phase = p.walkPhase;
+      const maxSwing = 0.72;
+      const swing = Math.sin(phase) * maxSwing * stride;
+
+      // Athletic lateral banking when strafing
       const fwdX = Math.cos(p.aimAngle);
       const fwdZ = Math.sin(p.aimAngle);
-      rig.root.rotation.y = Math.atan2(-fwdX, -fwdZ);
-
-      // Fluid human locomotion: hip swing + knee flexion + ankle heel-roll + natural lateral banking
-      const speed = Math.hypot(p.vx, p.vy);
-      const stride = Math.min(1, speed / 185);
-      const phase = p.walkPhase * 1.48;
-      const swing = Math.sin(phase) * 0.64 * stride;
-
-      // Project movement velocity onto character's right vector for authentic athletic strafe banking!
       const rightX = -fwdZ;
       const rightZ = fwdX;
-      const strafeVel = (p.vx * rightX + p.vy * rightZ) / 220;
-      const lateralLean = Math.max(-0.14, Math.min(0.14, -strafeVel * 0.12));
+      const strafeVel = (loco.actualVx * rightX + loco.actualVy * rightZ) / 200;
+      const lateralLean = Math.max(-0.12, Math.min(0.12, -strafeVel * 0.1));
 
       if (p.crouching) {
         // Athletic tactical kneeling/crouching behind bunkers
@@ -2620,69 +2787,76 @@ export class PaintballEngine {
         rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, 0.52, 12, dt);
         rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, 0.58, 12, dt);
       } else {
-        rig.leftLeg.position.y = THREE.MathUtils.damp(rig.leftLeg.position.y, 0.91, 12, dt);
-        rig.rightLeg.position.y = THREE.MathUtils.damp(rig.rightLeg.position.y, 0.91, 12, dt);
-        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, swing, 16, dt);
-        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -swing, 16, dt);
+        // Biomechanically grounded hip drop: hips lower as legs scissor open so planted boot stays glued to y = 0!
+        const hipGroundY = 0.91 - (1 - Math.cos(swing)) * 0.44;
+        rig.leftLeg.position.y = THREE.MathUtils.damp(rig.leftLeg.position.y, hipGroundY, 16, dt);
+        rig.rightLeg.position.y = THREE.MathUtils.damp(rig.rightLeg.position.y, hipGroundY, 16, dt);
+        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, swing, 18, dt);
+        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -swing, 18, dt);
 
-        // Organic knee lift & heel push-off ankle flex
-        const lKneeBend = -Math.max(0, -Math.cos(phase)) * 0.92 * stride - 0.1;
-        const rKneeBend = -Math.max(0, Math.cos(phase)) * 0.92 * stride - 0.1;
-        rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, lKneeBend, 16, dt);
-        rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, rKneeBend, 16, dt);
+        // Correct human knee lift timing: bend knee during SWING-THROUGH (foot lifting off ground), extend during STANCE (foot pushing dirt)!
+        const cosP = Math.cos(phase);
+        const lSwingLift = loco.backpedaling ? Math.max(0, -cosP) : Math.max(0, cosP);
+        const rSwingLift = loco.backpedaling ? Math.max(0, cosP) : Math.max(0, -cosP);
+        const stanceFlex = 0.06 + 0.08 * stride;
+        const lKneeBend = -lSwingLift * 1.15 * stride - stanceFlex;
+        const rKneeBend = -rSwingLift * 1.15 * stride - stanceFlex;
+        rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, lKneeBend, 18, dt);
+        rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, rKneeBend, 18, dt);
 
-        const lFootPitch = Math.sin(phase - 0.7) * 0.34 * stride;
-        const rFootPitch = -Math.sin(phase - 0.7) * 0.34 * stride;
-        rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, lFootPitch, 16, dt);
-        rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, rFootPitch, 16, dt);
+        // Natural heel-strike & toe-off ankle roll
+        const footDir = loco.backpedaling ? -1 : 1;
+        const lFootPitch = -Math.sin(phase - 0.55) * 0.36 * stride * footDir;
+        const rFootPitch = Math.sin(phase - 0.55) * 0.36 * stride * footDir;
+        rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, lFootPitch, 18, dt);
+        rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, rFootPitch, 18, dt);
       }
 
-      // Natural human breathing, subtle side-to-side hip weight shift, forward sprint lean & counter-twist
-      const breath = Math.sin(this.elapsedTime * 2.6 + p.walkPhase) * 0.014;
-      const targetUpperY = p.crouching
-        ? 0.62 + breath
-        : 0.9 + Math.abs(Math.sin(phase)) * 0.052 * stride + breath;
-      rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, targetUpperY, 12, dt);
+      // Natural human breathing, grounded pelvis drop, forward sprint lean & counter-twist toward aim
+      const breath = Math.sin(this.elapsedTime * 2.6 + p.walkPhase) * 0.012;
+      const hipGroundY = 0.91 - (1 - Math.cos(swing)) * 0.44;
+      const targetUpperY = p.crouching ? 0.62 + breath : hipGroundY - 0.01 + breath;
+      rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, targetUpperY, 16, dt);
       rig.upperBody.position.x = THREE.MathUtils.damp(
         rig.upperBody.position.x,
-        Math.sin(phase) * 0.028 * stride,
-        12,
+        Math.sin(phase) * 0.024 * stride,
+        14,
         dt
       );
       rig.upperBody.rotation.x = THREE.MathUtils.damp(
         rig.upperBody.rotation.x,
-        p.crouching ? -0.24 : -0.13 * stride,
+        p.crouching ? -0.24 : -0.14 * stride,
         10,
         dt
       );
       rig.upperBody.rotation.y = THREE.MathUtils.damp(
         rig.upperBody.rotation.y,
-        0.16 - Math.sin(phase) * 0.08 * stride,
-        10,
+        upperAimTwist + 0.12 - Math.sin(phase) * 0.07 * stride,
+        14,
         dt
       );
       rig.upperBody.rotation.z = THREE.MathUtils.damp(rig.upperBody.rotation.z, lateralLean, 10, dt);
 
-      // Human head counter-stabilization + subtle organic wilderness scanning glance
+      // Head tracks aim line cleanly + subtle scanning glance when holding cover
       const scanGlance =
-        stride < 0.2 ? Math.sin(this.elapsedTime * 1.15 + p.spawnY * 0.03) * 0.09 : 0;
+        stride < 0.15 ? Math.sin(this.elapsedTime * 1.15 + p.spawnY * 0.03) * 0.09 : 0;
       rig.headGroup.rotation.y = THREE.MathUtils.damp(
         rig.headGroup.rotation.y,
-        -0.14 + Math.sin(phase) * 0.06 * stride + scanGlance,
+        -0.1 + Math.sin(phase) * 0.05 * stride + scanGlance,
         10,
         dt
       );
       rig.headGroup.rotation.x = THREE.MathUtils.damp(
         rig.headGroup.rotation.x,
-        p.crouching ? 0.16 : 0.05 * stride + breath * 1.35,
+        p.crouching ? 0.16 : 0.06 * stride + breath * 1.2,
         10,
         dt
       );
 
       // Dynamic human arm/marker bounce, breathing & recoil kick
-      rig.weaponPivot.position.y = 0.52 + breath * 0.7 + Math.abs(Math.sin(phase)) * 0.015 * stride;
+      rig.weaponPivot.position.y = 0.52 + breath * 0.7 - (1 - Math.cos(swing)) * 0.04;
       rig.weaponPivot.position.z = -0.03 + p.recoilOffset * 0.055;
-      rig.weaponPivot.rotation.z = Math.sin(phase) * 0.035 * stride;
+      rig.weaponPivot.rotation.z = Math.sin(phase) * 0.032 * stride;
       rig.muzzleFlash.visible = p.muzzleFlashTimer > 0;
       if (rig.muzzleFlash.visible) {
         rig.muzzleFlash.rotation.z += dt * 30;

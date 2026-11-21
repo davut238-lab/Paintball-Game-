@@ -1829,3 +1829,258 @@ export function createOperatorFaceTexture(
   baseTex.needsUpdate = true;
   return baseTex;
 }
+
+/**
+ * Procedural heather-grey / charcoal ribbed knit paintball headwrap & bandana texture
+ * matching real pro tournament/woodsball headwear.
+ */
+export function createHeadwrapTexture(
+  baseHex: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(baseHex.charCodeAt(1) * 173 + 911);
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Horizontal ribbed heather knit wrap ridges & cloth folds
+  for (let y = 0; y < size; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, y, size, 2.5);
+  }
+
+  // Soft diagonal folded fabric creases across the wrap
+  for (let i = 0; i < 14; i++) {
+    const fy = rand() * size;
+    const g = ctx.createLinearGradient(0, fy, 0, fy + 22);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.32)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.12)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, fy, size, 22);
+  }
+
+  // Heather knit yarn speckle
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(235,240,245,0.11)' : 'rgba(12,14,16,0.2)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural sublimated athletic pro paintball jersey texture:
+ * Matte charcoal-black athletic base with vivid sublimated smoke/nebula/splatter
+ * shoulder & upper-chest graphic panels (Electric Cyan/Blue-Emerald for Blue Team;
+ * Vibrant Crimson-Red/Flame-Orange for Red Team) + moisture-wicking micro-mesh & cloth folds.
+ */
+export function createPaintballJerseyTexture(
+  team: 'blue' | 'red',
+  variantIndex: number,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom((team === 'blue' ? 401 : 809) + variantIndex * 97);
+
+  // Sleek athletic matte-black base jersey
+  ctx.fillStyle = '#14171B';
+  ctx.fillRect(0, 0, w, h);
+
+  // Vivid sublimated pro paintball graphic smoke & energy clouds across upper torso & shoulders
+  const colors =
+    team === 'blue'
+      ? variantIndex % 2 === 0
+        ? ['rgba(0, 212, 255, 0.88)', 'rgba(16, 185, 129, 0.78)', 'rgba(37, 99, 235, 0.85)', 'rgba(165, 243, 252, 0.72)']
+        : ['rgba(14, 165, 233, 0.9)', 'rgba(6, 182, 212, 0.82)', 'rgba(29, 78, 216, 0.84)', 'rgba(186, 230, 253, 0.7)']
+      : variantIndex % 2 === 0
+        ? ['rgba(239, 35, 35, 0.92)', 'rgba(249, 115, 22, 0.82)', 'rgba(185, 28, 28, 0.88)', 'rgba(254, 202, 202, 0.65)']
+        : ['rgba(220, 38, 38, 0.92)', 'rgba(234, 88, 12, 0.8)', 'rgba(153, 27, 27, 0.88)', 'rgba(253, 186, 116, 0.68)'];
+
+  // Concentrated luminous graphic clouds across shoulders/chest/back (top 68% of UV height)
+  for (let i = 0; i < 62; i++) {
+    const cx = rand() * w;
+    const cy = h * (0.04 + rand() * 0.72);
+    const rad = 18 + rand() * 54;
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+    grad.addColorStop(0, colors[i % colors.length]);
+    grad.addColorStop(0.55, colors[(i + 1) % colors.length].replace(/0\.\d+\)/, '0.35)'));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sharp athletic pro-jersey diagonal speed slashes & geometric honeycomb mesh accents
+  ctx.strokeStyle = team === 'blue' ? 'rgba(103, 232, 249, 0.55)' : 'rgba(252, 165, 165, 0.55)';
+  ctx.lineWidth = 3;
+  for (let s = 0; s < 5; s++) {
+    const sx = w * (0.1 + s * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(sx, 14);
+    ctx.lineTo(sx + 48, h * 0.78);
+    ctx.stroke();
+  }
+
+  // Moisture-wicking athletic jersey micro-mesh pore pattern
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  for (let y = 0; y < h; y += 4) {
+    for (let x = (y % 8 === 0 ? 0 : 2); x < w; x += 6) {
+      ctx.fillRect(x, y, 2, 1.5);
+    }
+  }
+
+  // Organic jersey drape folds & shadow creases
+  for (let i = 0; i < 24; i++) {
+    const fx = rand() * w;
+    const fy = rand() * h;
+    const fw = 18 + rand() * 44;
+    const fh = 32 + rand() * 88;
+    const g = ctx.createLinearGradient(fx, fy, fx + fw, fy + 16);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.34)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.08)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(fx, fy, fw, fh);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural black HK-Army-style padded paintball elbow & forearm compression sleeve texture
+ * featuring the crisp white geometric "X" elbow pad emblem and sleek white forearm stripe.
+ */
+export function createPaintballArmPadTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(5507);
+
+  // Matte-black neoprene & stretch compression fabric
+  ctx.fillStyle = '#171A1F';
+  ctx.fillRect(0, 0, size, size);
+
+  // Padded elbow panel stitching & quilted foam texture
+  ctx.fillStyle = '#20242B';
+  ctx.fillRect(size * 0.16, size * 0.12, size * 0.68, size * 0.36);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(size * 0.16, size * 0.12, size * 0.68, size * 0.36);
+
+  // Sleek vertical white athletic speed stripe along lower forearm
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.fillRect(size * 0.485, size * 0.54, size * 0.03, size * 0.4);
+  ctx.fillRect(size * 0.24, size * 0.54, size * 0.018, size * 0.36);
+  ctx.fillRect(size * 0.742, size * 0.54, size * 0.018, size * 0.36);
+
+  // Iconic bold white pro paintball "X" chevron emblem on the elbow pad (repeated around outer faces so always visible!)
+  const drawXLogo = (cx: number, cy: number, s: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = '#F1F5F9';
+    ctx.strokeStyle = '#0F1115';
+    ctx.lineWidth = 2;
+    for (const ang of [Math.PI * 0.25, -Math.PI * 0.25]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillRect(-s * 0.22, -s, s * 0.44, s * 2);
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+  drawXLogo(size * 0.5, size * 0.3, 26);
+  drawXLogo(size * 0.12, size * 0.3, 22);
+  drawXLogo(size * 0.88, size * 0.3, 22);
+
+  // Compression fabric wrinkle shading & micro grain
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural athletic pro paintball jogger pants texture:
+ * Matte charcoal-black technical stretch fabric with vivid team-colored sublimated
+ * side panels/stripes, articulated knee flex ribbing, and realistic outdoor dust.
+ */
+export function createPaintballPantsTexture(
+  team: 'blue' | 'red',
+  anisotropy: number
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(team === 'blue' ? 9127 : 9643);
+
+  ctx.fillStyle = '#181B20';
+  ctx.fillRect(0, 0, size, size);
+
+  // Vibrant team-colored sublimated athletic side stripes & splatter accents down outer legs
+  const accentA = team === 'blue' ? '#0EA5E9' : '#E52421';
+  const accentB = team === 'blue' ? '#10B981' : '#F97316';
+  ctx.fillStyle = accentA;
+  ctx.fillRect(size * 0.2, 0, size * 0.14, size * 0.82);
+  ctx.fillRect(size * 0.66, 0, size * 0.14, size * 0.82);
+
+  // Dynamic athletic splatter overlay on the team side panels
+  for (let i = 0; i < 24; i++) {
+    const px = (i % 2 === 0 ? 0.27 : 0.73) * size + (rand() - 0.5) * 28;
+    const py = rand() * size * 0.78;
+    const r = 8 + rand() * 20;
+    const g = ctx.createRadialGradient(px, py, 1, px, py, r);
+    g.addColorStop(0, i % 2 === 0 ? accentB : accentA);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Deep realistic athletic jogger creases & knee flex seams
+  for (let i = 0; i < 22; i++) {
+    const y = rand() * size;
+    const h = 10 + rand() * 18;
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, 'rgba(0,0,0,0.34)');
+    g.addColorStop(0.8, 'rgba(255,255,255,0.06)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y, size, h);
+  }
+
+  // Subtle field dust near ankles
+  const dust = ctx.createLinearGradient(0, size * 0.76, 0, size);
+  dust.addColorStop(0, 'rgba(116, 98, 74, 0)');
+  dust.addColorStop(1, 'rgba(116, 98, 74, 0.44)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, size * 0.76, size, size * 0.24);
+
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.15)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
