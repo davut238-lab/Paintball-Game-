@@ -154,43 +154,57 @@ function getArenaAtmosphere(arena: ArenaDef): {
     };
   }
   if (arena.id === 'woodland_fort') {
-    // Misty cool mountain pine forest daylight
+    // Misty cool mountain pine forest daylight (matched seamlessly to sky horizon #C2D7DC)
     return {
-      skyColor: 0x9ec0cc,
-      fogColor: 0xa6c6c8,
-      fogDensity: 0.0085,
+      skyColor: 0xc2d7dc,
+      fogColor: 0xc2d7dc,
+      fogDensity: 0.0074,
       sunColor: 0xffe9c2,
       sunIntensity: 2.55,
       sunPos: [26, 32, 20],
       hemiSky: 0xd8eef8,
-      hemiGround: 0x3f4e2e,
+      hemiGround: 0x3b492c,
       hemiIntensity: 1.05,
     };
   }
   if (arena.id === 'champions_dome') {
-    // Golden-hour amber alpine sunset summit
+    // Golden-hour amber alpine sunset summit (matched seamlessly to sky horizon #DF986A)
     return {
-      skyColor: 0xd68c5c,
-      fogColor: 0xc28a68,
-      fogDensity: 0.0076,
+      skyColor: 0xdf986a,
+      fogColor: 0xd89368,
+      fogDensity: 0.0068,
       sunColor: 0xffc478,
       sunIntensity: 2.75,
       sunPos: [38, 16, 22],
       hemiSky: 0xffd7b0,
       hemiGround: 0x393c28,
-      hemiIntensity: 0.95,
+      hemiIntensity: 0.96,
     };
   }
-  // Warm golden sunlit woodland paintball park daylight with upper-left sunbeam angle & dusty golden haze
+  if (arena.id === 'pro_speedball') {
+    // Bright crisp alpine meadow tournament afternoon (matched seamlessly to sky horizon #CBE2F2)
+    return {
+      skyColor: 0xcbe2f2,
+      fogColor: 0xc8dfee,
+      fogDensity: 0.0058,
+      sunColor: 0xfff0cc,
+      sunIntensity: 2.8,
+      sunPos: [-26, 32, -20],
+      hemiSky: 0xe6f2ff,
+      hemiGround: 0x455834,
+      hemiIntensity: 1.06,
+    };
+  }
+  // Sunlit mountain-valley woodland paintball park daylight (matched seamlessly to sky horizon #CDDDE2)
   return {
-    skyColor: 0xc2baa0,
-    fogColor: 0xc2b89c,
-    fogDensity: 0.0072,
-    sunColor: 0xffe4b2,
-    sunIntensity: 2.85,
+    skyColor: 0xcddde2,
+    fogColor: 0xc9d7d8,
+    fogDensity: 0.0062,
+    sunColor: 0xffe6ba,
+    sunIntensity: 2.82,
     sunPos: [-28, 28, -22],
-    hemiSky: 0xfff3d8,
-    hemiGround: 0x544a36,
+    hemiSky: 0xedf6fa,
+    hemiGround: 0x4d4736,
     hemiIntensity: 1.05,
   };
 }
@@ -406,10 +420,10 @@ export class PaintballEngine {
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.pmremGenerator.compileEquirectangularShader();
 
-    // Camera (First-Person perspective with extended far plane for 225m sky dome & alpine ridges)
+    // Camera (First-Person perspective with extended far plane for 290m sky dome & layered alpine ranges)
     const w = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h = Math.max(240, this.container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 280);
+    this.camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 360);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 

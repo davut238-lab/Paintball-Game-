@@ -1182,20 +1182,23 @@ export function createTerrainDetailTexture(anisotropy: number): THREE.CanvasText
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom(7331);
 
-  ctx.fillStyle = '#C8C8C4';
+  ctx.fillStyle = '#B8B6AC';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 160; i++) {
+  // Broad organic forest-floor mottling (moss tufts, pine-needle humus, gravel patches, soil loam)
+  for (let i = 0; i < 220; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 18 + rand() * 74;
+    const r = 16 + rand() * 78;
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
     const tone =
-      i % 3 === 0
-        ? 'rgba(232, 236, 224, 0.34)'
-        : i % 3 === 1
-          ? 'rgba(132, 138, 124, 0.34)'
-          : 'rgba(176, 168, 148, 0.28)';
+      i % 4 === 0
+        ? 'rgba(222, 226, 208, 0.36)'
+        : i % 4 === 1
+          ? 'rgba(98, 108, 86, 0.38)'
+          : i % 4 === 2
+            ? 'rgba(138, 118, 92, 0.34)'
+            : 'rgba(66, 74, 54, 0.32)';
     g.addColorStop(0, tone);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
@@ -1204,14 +1207,24 @@ export function createTerrainDetailTexture(anisotropy: number): THREE.CanvasText
     ctx.fill();
   }
 
-  for (let i = 0; i < 11000; i++) {
+  // Fine fallen pine needles, gravel stones, clover blades & soil micro-grain
+  for (let i = 0; i < 16000; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,250,0.14)' : 'rgba(55,60,48,0.18)';
-    ctx.fillRect(x, y, 2 + rand() * 3, 2 + rand() * 4);
+    const r = rand();
+    if (r < 0.32) {
+      ctx.fillStyle = 'rgba(42, 46, 34, 0.24)';
+      ctx.fillRect(x, y, 2.2, 4.4);
+    } else if (r < 0.65) {
+      ctx.fillStyle = 'rgba(235, 232, 218, 0.16)';
+      ctx.fillRect(x, y, 2.6, 2.2);
+    } else {
+      ctx.fillStyle = 'rgba(116, 94, 66, 0.22)';
+      ctx.fillRect(x, y, 4.8, 1.5);
+    }
   }
 
-  return finalizeTexture(canvas, anisotropy, 22, 22, true);
+  return finalizeTexture(canvas, anisotropy, 28, 28, true);
 }
 
 /**
@@ -1444,35 +1457,35 @@ export function createPineBoughTexture(anisotropy: number): THREE.CanvasTexture 
 
   ctx.clearRect(0, 0, size, size);
 
-  // Dense overlapping conifer bough fronds hanging downward along the cone UV (v=1 tip -> v=0 feathery skirt)
-  const fronds = 34;
+  // Dense overlapping realistic dark-spruce & Douglas-fir bough fronds hanging downward along cone UV
+  const fronds = 38;
   for (let f = 0; f < fronds; f++) {
     const fx = (f / fronds) * size + (rand() - 0.5) * 16;
-    const topY = rand() * size * 0.25;
+    const topY = rand() * size * 0.22;
     const botY = size * (0.76 + rand() * 0.22);
 
-    // Subtle dark woody branch stem
-    ctx.strokeStyle = 'rgba(54, 38, 24, 0.72)';
-    ctx.lineWidth = 3;
+    // Dark weathered woody branch stem
+    ctx.strokeStyle = 'rgba(44, 31, 20, 0.82)';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(fx, topY);
     ctx.lineTo(fx + (rand() - 0.5) * 18, botY - 12);
     ctx.stroke();
 
-    // Fine radiating pine needles along both sides of the bough
-    const steps = 38;
+    // Fine natural dark-olive & deep evergreen pine needles along both sides of bough
+    const steps = 40;
     for (let s = 0; s < steps; s++) {
       const t = s / steps;
       const ny = topY + t * (botY - topY);
-      const spread = 14 + Math.sin(t * Math.PI) * 32 + rand() * 14;
-      const shade = 0.72 + t * 0.34;
+      const spread = 14 + Math.sin(t * Math.PI) * 34 + rand() * 14;
+      const shade = 0.62 + t * 0.42;
 
       for (const side of [-1, 1]) {
         const nx = fx + side * spread * (0.45 + rand() * 0.65);
         const endY = ny + 12 + rand() * 20;
-        const rC = Math.round((78 + rand() * 34) * shade);
-        const gC = Math.round((132 + rand() * 44) * shade);
-        const bC = Math.round((64 + rand() * 26) * shade);
+        const rC = Math.round((46 + rand() * 26) * shade);
+        const gC = Math.round((78 + rand() * 34) * shade);
+        const bC = Math.round((40 + rand() * 20) * shade);
         ctx.strokeStyle = `rgb(${rC}, ${gC}, ${bC})`;
         ctx.lineWidth = 2.6 + rand() * 2.2;
         ctx.beginPath();
@@ -1483,14 +1496,14 @@ export function createPineBoughTexture(anisotropy: number): THREE.CanvasTexture 
     }
   }
 
-  // Deep interior canopy volume fill across upper 72% so trunk doesn't awkwardly show through top cone
-  const coreGrad = ctx.createLinearGradient(0, 0, 0, size * 0.76);
-  coreGrad.addColorStop(0, 'rgba(72, 118, 56, 0.92)');
-  coreGrad.addColorStop(0.65, 'rgba(64, 106, 48, 0.78)');
-  coreGrad.addColorStop(1, 'rgba(64, 106, 48, 0)');
+  // Deep shaded interior evergreen canopy fill across upper 78% for rich realistic tree depth
+  const coreGrad = ctx.createLinearGradient(0, 0, 0, size * 0.78);
+  coreGrad.addColorStop(0, 'rgba(34, 58, 30, 0.96)');
+  coreGrad.addColorStop(0.68, 'rgba(28, 48, 25, 0.86)');
+  coreGrad.addColorStop(1, 'rgba(28, 48, 25, 0)');
   ctx.globalCompositeOperation = 'destination-over';
   ctx.fillStyle = coreGrad;
-  ctx.fillRect(0, 0, size, size * 0.76);
+  ctx.fillRect(0, 0, size, size * 0.78);
   ctx.globalCompositeOperation = 'source-over';
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -2468,3 +2481,310 @@ export function createPaintballPantsTexture(
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);
 }
+
+/**
+ * Tileable dense 3D broadleaf oak/beech foliage texture for sculpted volumetric tree canopies
+ * (rich layered organic leaves + dark interior shadow crevices -> zero flat-card edges!).
+ */
+export function createLeafCanopyVolumeTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(6789);
+
+  // Deep shadowed interior canopy base
+  ctx.fillStyle = '#20331A';
+  ctx.fillRect(0, 0, size, size);
+
+  // Layered multi-scale organic leaves (wrapped around edges for seamless tiling)
+  for (let i = 0; i < 620; i++) {
+    const lx = rand() * size;
+    const ly = rand() * size;
+    const rot = rand() * Math.PI * 2;
+    const len = 16 + rand() * 22;
+    const wid = 9 + rand() * 11;
+    const layer = i / 620; // 0 = deep shadow leaves, 1 = sunlit outer leaves
+    const lum = 0.42 + layer * 0.68 + (rand() - 0.5) * 0.16;
+    const rC = Math.min(255, Math.round((62 + rand() * 26) * lum));
+    const gC = Math.min(255, Math.round((102 + rand() * 34) * lum));
+    const bC = Math.min(255, Math.round((44 + rand() * 18) * lum));
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = lx + ox;
+        const py = ly + oy;
+        if (px < -30 || px > size + 30 || py < -30 || py > size + 30) continue;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.fillStyle = `rgb(${rC}, ${gC}, ${bC})`;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.5, 0);
+        ctx.quadraticCurveTo(0, -wid * 0.72, len * 0.5, 0);
+        ctx.quadraticCurveTo(0, wid * 0.72, -len * 0.5, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  return finalizeTexture(canvas, anisotropy, 2, 2, true);
+}
+
+/**
+ * Procedural pale silver-birch / highland poplar bark texture with dark horizontal lenticels & mossy base.
+ */
+export function createBirchBarkTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(3109);
+
+  ctx.fillStyle = '#C9C4B8';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical peeling cream-grey bark bands
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(155, 148, 134, 0.28)' : 'rgba(236, 232, 222, 0.25)';
+    ctx.fillRect(x, 0, 4 + rand() * 12, size);
+  }
+
+  // Characteristic dark horizontal birch lenticels & bark scars
+  for (let i = 0; i < 95; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 10 + rand() * 38;
+    const h = 1.6 + rand() * 4.2;
+    ctx.fillStyle = rand() > 0.25 ? 'rgba(38, 34, 30, 0.78)' : 'rgba(72, 58, 44, 0.55)';
+    ctx.fillRect(x, y, w, h);
+  }
+
+  // Dark fissured corky bark & moss near lower trunk base
+  const baseGrad = ctx.createLinearGradient(0, size * 0.72, 0, size);
+  baseGrad.addColorStop(0, 'rgba(42, 36, 30, 0)');
+  baseGrad.addColorStop(1, 'rgba(36, 34, 26, 0.85)');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, size * 0.72, size, size * 0.28);
+
+  return finalizeTexture(canvas, anisotropy, 1, 2, true);
+}
+
+/**
+ * Weathered corrugated steel panel texture for shipping containers, staging pavilion roofs & park sheds.
+ */
+export function createCorrugatedMetalTexture(
+  baseHex: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(baseHex.charCodeAt(1) * 257 + baseHex.charCodeAt(3) * 61);
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Crisp vertical corrugated steel rib shading (lit ridge + deep trough shadow)
+  const ribs = 16;
+  const ribW = size / ribs;
+  for (let i = 0; i < ribs; i++) {
+    const x = i * ribW;
+    const g = ctx.createLinearGradient(x, 0, x + ribW, 0);
+    g.addColorStop(0.0, 'rgba(0, 0, 0, 0.34)');
+    g.addColorStop(0.22, 'rgba(255, 255, 255, 0.14)');
+    g.addColorStop(0.5, 'rgba(255, 255, 255, 0.05)');
+    g.addColorStop(0.74, 'rgba(0, 0, 0, 0.28)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.36)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, ribW, size);
+  }
+
+  // Sun-faded weathering streaks & oxidized rust patches
+  for (let i = 0; i < 65; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 14 + rand() * 54;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(
+      0,
+      i % 3 === 0 ? 'rgba(132, 62, 26, 0.32)' : i % 3 === 1 ? 'rgba(22, 26, 30, 0.22)' : 'rgba(235, 238, 240, 0.1)'
+    );
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Lower muddy splash grime along container bottom
+  const mud = ctx.createLinearGradient(0, size * 0.78, 0, size);
+  mud.addColorStop(0, 'rgba(72, 58, 40, 0)');
+  mud.addColorStop(1, 'rgba(64, 52, 36, 0.56)');
+  ctx.fillStyle = mud;
+  ctx.fillRect(0, size * 0.78, size, size * 0.22);
+
+  // Subtle horizontal structural weld seam
+  ctx.fillStyle = 'rgba(12, 16, 20, 0.42)';
+  ctx.fillRect(0, size * 0.06, size, 4);
+  ctx.fillRect(0, size * 0.94, size, 4);
+
+  return finalizeTexture(canvas, anisotropy, 2, 1, true);
+}
+
+/**
+ * Photorealistic stratified alpine mountain slope & forested foothill horizon texture
+ * (replaces flat vertex-colored mountain cylinders with craggy rock strata, gullies & dark pine bands!).
+ */
+export function createMountainSlopeTexture(
+  isSunset: boolean,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(isSunset ? 4219 : 7127);
+
+  // Vertical elevation gradient: dark forested base -> rocky slate cliff band -> sunlit granite/alpine crest
+  const baseGrad = ctx.createLinearGradient(0, h, 0, 0);
+  if (isSunset) {
+    baseGrad.addColorStop(0.0, '#2C3328');
+    baseGrad.addColorStop(0.35, '#46443F');
+    baseGrad.addColorStop(0.68, '#7A6862');
+    baseGrad.addColorStop(1.0, '#C8A692');
+  } else {
+    baseGrad.addColorStop(0.0, '#2A3F2B');
+    baseGrad.addColorStop(0.34, '#3D4F46');
+    baseGrad.addColorStop(0.66, '#677882');
+    baseGrad.addColorStop(1.0, '#BAC9D4');
+  }
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal eroded granite ravines, ridge shadow faces & sunlit cliff facets
+  for (let i = 0; i < 190; i++) {
+    const x = rand() * w;
+    const y = rand() * h * 0.85;
+    const len = 60 + rand() * 165;
+    const dir = rand() > 0.5 ? 1 : -1;
+    const isShadow = rand() > 0.46;
+    ctx.strokeStyle = isShadow
+      ? isSunset
+        ? 'rgba(28, 22, 34, 0.34)'
+        : 'rgba(24, 36, 48, 0.34)'
+      : isSunset
+        ? 'rgba(242, 186, 146, 0.24)'
+        : 'rgba(218, 232, 242, 0.22)';
+    ctx.lineWidth = 4 + rand() * 16;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dir * (30 + rand() * 70), y + len);
+    ctx.stroke();
+  }
+
+  // Dense lower-slope alpine pine forest stippling across bottom 48%
+  for (let i = 0; i < 6500; i++) {
+    const x = rand() * w;
+    const y = h * (0.46 + Math.pow(rand(), 0.72) * 0.54);
+    const dark = rand() > 0.4;
+    ctx.fillStyle = dark
+      ? isSunset
+        ? 'rgba(24, 30, 22, 0.42)'
+        : 'rgba(22, 38, 24, 0.45)'
+      : isSunset
+        ? 'rgba(54, 60, 42, 0.3)'
+        : 'rgba(46, 70, 44, 0.34)';
+    ctx.fillRect(x, y, 2.5 + rand() * 3.5, 4 + rand() * 7);
+  }
+
+  // Subtle rocky scree & snow-dusted upper gullies near top 26%
+  for (let i = 0; i < 48; i++) {
+    const x = rand() * w;
+    const y = rand() * h * 0.28;
+    const rx = 18 + rand() * 52;
+    const ry = 8 + rand() * 24;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    g.addColorStop(0, isSunset ? 'rgba(245, 212, 188, 0.36)' : 'rgba(236, 244, 250, 0.42)');
+    g.addColorStop(1, 'rgba(236, 244, 250, 0)');
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return finalizeTexture(canvas, anisotropy, 6, 1, true);
+}
+
+/**
+ * Weathered outdoor paintball park perimeter safety & venue banner texture hung along safety netting.
+ */
+export function createParkBannerTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(5417);
+
+  ctx.fillStyle = '#182128';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle hazard stripe edges
+  ctx.fillStyle = '#EAB308';
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillRect(0, h - 10, w, 10);
+
+  // Diagonal tactical graphic slash
+  ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(0, 10);
+  ctx.lineTo(118, 10);
+  ctx.lineTo(86, h - 10);
+  ctx.lineTo(0, h - 10);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(w, 10);
+  ctx.lineTo(w - 118, 10);
+  ctx.lineTo(w - 86, h - 10);
+  ctx.lineTo(w, h - 10);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp stenciled park text
+  ctx.fillStyle = '#F1F5F9';
+  ctx.font = '800 34px "Barlow Condensed", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PAINTBALL ARENA · PRO FIELD', w * 0.5, h * 0.44);
+
+  ctx.fillStyle = '#FACC15';
+  ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MASKE ZORUNLU · GÜVENLİ BÖLGE', w * 0.5, h * 0.74);
+
+  // Subtle outdoor dust & weathered PVC fold wear
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(120, 106, 84, 0.16)' : 'rgba(0, 0, 0, 0.16)';
+    ctx.fillRect(rand() * w, rand() * h, 3, 2);
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
