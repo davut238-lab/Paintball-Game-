@@ -30,7 +30,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   if (hud.gameState === 'PAUSED') {
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#060D09]/82 p-5">
-        <div className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#0D1712] p-6 sm:p-7">
+        <div className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#0D1712] p-6 sm:p-7 text-center">
           <h2 className="font-display text-4xl font-extrabold tracking-wide text-white">
             OYUN DURAKLATILDI
           </h2>
@@ -102,7 +102,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#060D09]/85 p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#0D1712] p-6 sm:p-7">
+      <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#0D1712] p-6 sm:p-7 text-center">
         <div className="text-xs font-semibold text-slate-400">
           Maç Tamamlandı · Skor {summary.blueScore} — {summary.redScore}
         </div>
@@ -115,20 +115,18 @@ export const MatchModal: React.FC<MatchModalProps> = ({
         </h2>
 
         {/* Gold Earned Highlight */}
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-amber-400/25 bg-amber-950/30 px-4 py-3">
-          <div>
-            <div className="text-xs text-amber-200/80">Kazanılan Altın</div>
-            <div className="text-[11px] text-slate-400">
-              Eleme +{summary.elimGold} · Maç Ödülü +{summary.matchBonusGold}
-            </div>
-          </div>
-          <div className="font-mono-num text-2xl font-bold text-amber-400">
+        <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-amber-400/25 bg-amber-950/30 px-4 py-3 text-center">
+          <div className="text-xs text-amber-200/80">Kazanılan Altın</div>
+          <div className="mt-0.5 font-mono-num text-2xl font-bold text-amber-400">
             +{summary.goldEarned} Altın
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            Eleme +{summary.elimGold} · Maç Ödülü +{summary.matchBonusGold}
           </div>
         </div>
 
         {/* Stats Row */}
-        <div className="mt-4 grid grid-cols-3 gap-3 border-y border-white/10 py-3.5">
+        <div className="mt-4 grid grid-cols-3 gap-3 border-y border-white/10 py-3.5 text-center">
           <div>
             <div className="text-xs text-slate-400">Eleme</div>
             <div className="mt-0.5 font-mono-num text-xl font-bold text-white">

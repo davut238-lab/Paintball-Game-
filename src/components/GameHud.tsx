@@ -296,33 +296,35 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Top Row: Kill Feed (left), Scoreboard (center), Audio + Pause (right) */}
-      <div className="flex items-start justify-between gap-2 px-3 pt-2.5 sm:px-5 sm:pt-3.5">
-        <div className="hidden md:block w-56 space-y-1">
-          {hud.killFeed.map((item) => (
-            <div
-              key={item.id}
-              className="inline-flex items-center gap-1.5 rounded bg-[#0A130E]/90 px-2.5 py-1 text-[11px] font-medium border border-white/10"
-            >
-              <span
-                className={
-                  item.attackerTeam === 'blue'
-                    ? 'text-sky-400 font-semibold'
-                    : 'text-red-400 font-semibold'
-                }
+      {/* Top Row: Kill Feed (left), Scoreboard (dead-center), Audio + Pause (right) */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 px-3 pt-2.5 sm:px-5 sm:pt-3.5">
+        <div className="min-w-0 space-y-1">
+          <div className="hidden md:flex flex-col items-start space-y-1">
+            {hud.killFeed.map((item) => (
+              <div
+                key={item.id}
+                className="inline-flex items-center gap-1.5 rounded bg-[#0A130E]/90 px-2.5 py-1 text-[11px] font-medium border border-white/10"
               >
-                {item.attackerName}
-              </span>
-              <span className="text-slate-400">eledi</span>
-              <span className={item.victimTeam === 'blue' ? 'text-sky-300' : 'text-red-300'}>
-                {item.victimName}
-              </span>
-            </div>
-          ))}
+                <span
+                  className={
+                    item.attackerTeam === 'blue'
+                      ? 'text-sky-400 font-semibold'
+                      : 'text-red-400 font-semibold'
+                  }
+                >
+                  {item.attackerName}
+                </span>
+                <span className="text-slate-400">eledi</span>
+                <span className={item.victimTeam === 'blue' ? 'text-sky-300' : 'text-red-300'}>
+                  {item.victimName}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Center: Clean Reference-Style Stacked Timer + Split Blue/Red Gradient Scoreboard */}
-        <div className="mx-auto md:mx-0 flex flex-col items-center">
+        <div className="justify-self-center flex flex-col items-center">
           <div className="rounded-t-md bg-black/75 px-4 py-0.5 border border-b-0 border-white/15">
             <span className="font-mono-num text-sm sm:text-base font-bold tracking-wider text-white leading-tight">
               {formatClock(hud.matchClockSec)}
@@ -372,7 +374,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Right: Audio Mute & Pause Buttons */}
-        <div className="pointer-events-auto flex items-center justify-end gap-2 md:w-56">
+        <div className="pointer-events-auto justify-self-end flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onToggleMute}
@@ -468,7 +470,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Clean Minimal Ammo Readout (185 / 200) + Compact HPA & 3-Hit Yelek Status */}
-      <div className="absolute top-[68px] left-1/2 -translate-x-1/2 md:top-auto md:left-auto md:translate-x-0 md:bottom-5 md:right-6 flex flex-col items-center md:items-end gap-1.5">
+      <div className="absolute top-[68px] left-1/2 -translate-x-1/2 md:top-auto md:left-auto md:translate-x-0 md:bottom-12 md:right-5 lg:bottom-5 lg:right-6 flex flex-col items-center md:items-end gap-1.5">
         {/* Crisp Large White Ammo Readout matching reference screenshot */}
         <div className="flex items-baseline gap-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
           {hud.playerReloadProgress > 0 ? (
@@ -544,9 +546,9 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Desktop FPS Controls Hint (Bottom-Left on desktop, hidden on phones) */}
+      {/* Desktop FPS Controls Hint (Centered at bottom on desktop, hidden on phones) */}
       {hud.gameState === 'PLAYING' && !hud.pointerLocked && (
-        <div className="hidden md:block absolute bottom-4 left-5 rounded-lg border border-white/10 bg-[#0A130E]/82 px-3 py-1.5 text-[11px] text-slate-300 whitespace-nowrap">
+        <div className="hidden md:block absolute bottom-3 left-1/2 -translate-x-1/2 rounded-lg border border-white/10 bg-[#0A130E]/82 px-3.5 py-1.5 text-center text-[11px] text-slate-300 whitespace-nowrap">
           WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · R: Doldur · Sağ Tık: Nişan
         </div>
       )}

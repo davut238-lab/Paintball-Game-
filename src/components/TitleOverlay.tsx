@@ -46,9 +46,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   const hopperSize = getUpgradedHopper(profile.upgrades);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-r from-[#070E0A]/94 via-[#070E0A]/80 to-[#070E0A]/30">
+    <div className="fixed inset-0 z-30 flex flex-col justify-between bg-[radial-gradient(ellipse_at_center,rgba(7,14,10,0.88)_0%,rgba(7,14,10,0.68)_58%,rgba(7,14,10,0.88)_100%)]">
       {/* Top Bar: Gold Balance + Sound Mute */}
-      <div className="flex items-center justify-between px-4 pt-4 sm:px-8 sm:pt-6">
+      <div className="mx-auto flex w-full max-w-4xl items-center justify-between px-4 pt-4 sm:px-8 sm:pt-6">
         <div className="flex items-center gap-3">
           {view !== 'main' && (
             <button
@@ -86,12 +86,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
       {/* Main Content Area */}
       {view === 'main' && (
-        <div className="px-5 sm:px-14 max-w-xl my-auto">
+        <div className="mx-auto my-auto flex w-full max-w-xl flex-col items-center px-5 text-center">
           {/* Bespoke inline SVG Title Lockup: PAINTBALL ARENA */}
-          <div className="mb-4 sm:mb-5">
+          <div className="mb-4 sm:mb-5 flex w-full justify-center">
             <svg
-              viewBox="0 0 490 116"
-              className="w-full max-w-[430px] h-auto overflow-visible"
+              viewBox="0 0 492 116"
+              className="mx-auto block w-full max-w-[440px] h-auto overflow-visible"
               role="img"
               aria-label="Paintball Arena"
             >
@@ -139,13 +139,13 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             </svg>
           </div>
 
-          <p className="mb-5 text-sm leading-relaxed text-slate-300 max-w-md">
+          <p className="mx-auto mb-5 max-w-md text-center text-sm leading-relaxed text-slate-300">
             Silahını kuşan, şişme siperlerin arkasına eğilip refleks nişangahla nişan al, Kırmızı
             Takımı boya toplarıyla ele ve ekipmanını güçlendir.
           </p>
 
           {/* Quiet Current Loadout Summary (zero-pill clean metadata) */}
-          <div className="mb-6 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
+          <div className="mb-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
             <span className="font-semibold text-white">{activeArena.name}</span>
             <span className="text-slate-500" aria-hidden="true">·</span>
             <span>{activeArena.difficultyLabel}</span>
@@ -156,7 +156,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
 
           {/* Primary Action Stack */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-md">
+          <div className="mx-auto flex w-full max-w-md flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => onStartMatch(arenaId)}
@@ -167,7 +167,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           </div>
 
           {/* Secondary Menu Navigation: Bölüm Seç & Mağaza */}
-          <div className="mt-3 grid grid-cols-2 gap-3 max-w-md">
+          <div className="mx-auto mt-3 grid w-full max-w-md grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setView('levels')}
@@ -193,18 +193,16 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       {view === 'levels' && (
         <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
           <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[78vh] flex flex-col">
-            <div className="flex items-baseline justify-between mb-4">
-              <div>
-                <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
-                  BÖLÜM SEÇ
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Zorluk arttıkça maç sonu altın ödülü büyür
-                </p>
-              </div>
-              <span className="text-xs font-mono-num text-slate-400">
-                {profile.completedArenas.length}/5 Tamamlandı
-              </span>
+            <div className="mb-4 flex flex-col items-center text-center">
+              <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
+                BÖLÜM SEÇ
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Zorluk arttıkça maç sonu altın ödülü büyür ·{' '}
+                <span className="font-mono-num text-slate-300">
+                  {profile.completedArenas.length}/5 Tamamlandı
+                </span>
+              </p>
             </div>
 
             <div className="scroll-panel overflow-y-auto space-y-2.5 pr-1">
@@ -273,7 +271,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       {view === 'shop' && (
         <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
           <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[80vh] flex flex-col">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div className="mb-4 flex flex-col items-center gap-3 text-center">
               <div>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
                   MAĞAZA
@@ -284,7 +282,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </div>
 
               {/* Shop Category Tabs */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1 border border-white/10">
+              <div className="grid w-full max-w-md grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1 border border-white/10">
                 {(
                   [
                     ['upgrades', 'Yükseltmeler'],
@@ -493,8 +491,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
       )}
 
-      {/* Single flat control-hint line at bottom */}
-      <div className="px-5 sm:px-14 pb-4 pt-2">
+      {/* Single flat control-hint line centered at bottom */}
+      <div className="mx-auto w-full max-w-4xl px-5 pb-4 pt-2 text-center">
         <p className="text-[11px] sm:text-xs text-slate-400 tracking-wide">
           WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · Sol Tık: Ateş · Sağ Tık: Nişan · R: Doldur
         </p>
