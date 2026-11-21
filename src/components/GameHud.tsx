@@ -52,7 +52,10 @@ export const GameHud: React.FC<GameHudProps> = ({
         ? 'Lekeli'
         : 'Kritik';
 
-  const gapPx = hud.isAiming ? 4 : hud.isSprinting ? 16 : hud.isCrouching ? 8 : 11;
+  const gapPx = Math.round(4 + hud.crosshairSpread * 24);
+  const tickLenPx = hud.isSprinting ? 12 : hud.isCrouching ? 9 : 10;
+  const fogLevel = Math.min(1, hud.maskFog * 0.78 + hud.breathPulse * 0.34);
+  const fogClearStop = Math.max(38, Math.round(52 - hud.breathPulse * 10 - hud.maskFog * 8));
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
@@ -78,14 +81,38 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       </svg>
 
-      {/* Dynamic Thermal Mask Lens Fogging (Buğulanma) while sprinting */}
-      {hud.maskFog > 0.02 && (
+      {/* Near-Miss Suppression: Zero-Readback GPU Peripheral Focus Shift & Adrenaline Tunnel Vignette */}
+      {(hud.suppression > 0.02 || hud.adrenaline > 0.25) && (
+        <div
+          className="absolute inset-0 pointer-events-none transition-opacity duration-75"
+          style={{
+            opacity: Math.min(1, hud.suppression * 0.95 + Math.max(0, hud.adrenaline - 0.25) * 0.34),
+            background: `radial-gradient(ellipse ${Math.round(68 - hud.suppression * 14)}% ${Math.round(
+              68 - hud.suppression * 14
+            )}% at center, rgba(0,0,0,0) 40%, rgba(15,23,42,${(
+              hud.suppression * 0.42 +
+              hud.adrenaline * 0.14
+            ).toFixed(2)}) 78%, rgba(2,6,23,${(
+              hud.suppression * 0.68 +
+              hud.adrenaline * 0.2
+            ).toFixed(2)}) 100%)`,
+            boxShadow:
+              hud.suppression > 0.08
+                ? `inset 0 0 ${Math.round(hud.suppression * 95)}px rgba(56, 189, 248, ${(
+                    hud.suppression * 0.22
+                  ).toFixed(2)})`
+                : undefined,
+          }}
+        />
+      )}
+
+      {/* Breath-Synchronized Thermal Mask Lens Condensation (Buğulanma) while sprinting or in combat */}
+      {fogLevel > 0.02 && (
         <div
           className="absolute inset-0 pointer-events-none transition-opacity duration-150"
           style={{
-            opacity: Math.min(0.75, hud.maskFog * 0.82),
-            background:
-              'radial-gradient(ellipse at center, rgba(226,238,248,0) 46%, rgba(214,230,242,0.22) 76%, rgba(235,244,250,0.48) 100%)',
+            opacity: Math.min(0.82, fogLevel * 0.86),
+            background: `radial-gradient(ellipse at center, rgba(226,238,248,0) ${fogClearStop}%, rgba(214,230,242,0.24) 76%, rgba(235,244,250,0.54) 100%)`,
           }}
         />
       )}
@@ -102,97 +129,139 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Glossy Dripping Red Paint Splashes on Mask Visor Edges When Hit */}
-      {hud.playerAlive && hud.playerStainLevel >= 1 && (
+      {/* Realistic Gravity-Streaming Paint Drips on Mask Glass When Hit */}
+      {hud.playerAlive && (hud.visorDrips.length > 0 || hud.playerStainLevel >= 1) && (
         <svg
           className="absolute inset-0 h-full w-full pointer-events-none"
           preserveAspectRatio="none"
           viewBox="0 0 1440 900"
           aria-hidden="true"
         >
-          <g opacity={hud.playerStainLevel >= 2 ? 0.56 : 0.36}>
-            <path
-              d="M36 74 C22 52, 42 26, 68 38 C86 24, 114 44, 102 68 C118 82, 98 110, 74 98 C72 126, 68 158, 62 172 C56 156, 56 120, 54 98 C30 104, 22 86, 36 74 Z"
-              fill="#DC2626"
-            />
-            <ellipse
-              cx="62"
-              cy="56"
-              rx="12"
-              ry="6"
-              transform="rotate(-24 62 56)"
-              fill="#FCA5A5"
-              opacity="0.65"
-            />
-            <circle cx="122" cy="54" r="6" fill="#EF4444" />
-            <circle cx="108" cy="116" r="4.5" fill="#DC2626" />
-          </g>
-          <g opacity={hud.playerStainLevel >= 2 ? 0.52 : 0.32}>
-            <path
-              d="M1374 786 C1356 762, 1384 734, 1410 752 C1434 748, 1440 784, 1424 808 C1430 838, 1396 854, 1378 832 C1354 842, 1344 808, 1374 786 Z"
-              fill="#DC2626"
-            />
-            <ellipse
-              cx="1392"
-              cy="774"
-              rx="10"
-              ry="5"
-              transform="rotate(-20 1392 774)"
-              fill="#FCA5A5"
-              opacity="0.6"
-            />
-            <circle cx="1338" cy="828" r="7" fill="#EF4444" />
-          </g>
+          {/* Live animated paint drips sliding downward with gravity */}
+          {hud.visorDrips.map((drip) => {
+            const cx = (drip.xPct / 100) * 1440;
+            const cy = (drip.yPct / 100) * 900;
+            const r = drip.size;
+            const streakLen = drip.dripProgress * (58 + drip.seed * 115);
+            const sideStreakLen = Math.max(0, (drip.dripProgress - 0.18) * (36 + drip.seed * 68));
+            const tipY = cy + r * 0.55 + streakLen;
+            const sideX = cx + (drip.seed > 0.5 ? r * 0.46 : -r * 0.46);
+            const sideTipY = cy + r * 0.48 + sideStreakLen;
+            const rot = (drip.seed - 0.5) * 32;
 
+            return (
+              <g key={drip.id} opacity={drip.opacity}>
+                {/* Primary gravity paint run & teardrop bead */}
+                {streakLen > 2 && (
+                  <>
+                    <path
+                      d={`M ${cx - r * 0.22} ${cy + r * 0.35} C ${cx - r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx - r * 0.12} ${tipY - 10}, ${cx - r * 0.11} ${tipY} A ${r * 0.11} ${r * 0.14} 0 1 0 ${cx + r * 0.11} ${tipY} C ${cx + r * 0.12} ${tipY - 10}, ${cx + r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx + r * 0.22} ${cy + r * 0.35} Z`}
+                      fill={drip.color}
+                    />
+                    <ellipse
+                      cx={cx - r * 0.03}
+                      cy={tipY - 2}
+                      rx={r * 0.045}
+                      ry={r * 0.07}
+                      fill={drip.highlight}
+                      opacity="0.72"
+                    />
+                  </>
+                )}
+
+                {/* Secondary thinner drip trail */}
+                {sideStreakLen > 3 && (
+                  <path
+                    d={`M ${sideX - r * 0.09} ${cy + r * 0.35} L ${sideX - r * 0.06} ${sideTipY} A ${r * 0.06} ${r * 0.08} 0 1 0 ${sideX + r * 0.06} ${sideTipY} L ${sideX + r * 0.09} ${cy + r * 0.35} Z`}
+                    fill={drip.color}
+                    opacity="0.9"
+                  />
+                )}
+
+                {/* Glossy irregular paint splat impact core */}
+                <g transform={`translate(${cx} ${cy}) rotate(${rot})`}>
+                  <path
+                    d={`M ${-r * 0.82} ${-r * 0.14} C ${-r * 1.05} ${-r * 0.62}, ${-r * 0.35} ${-r * 1.08}, ${r * 0.12} ${-r * 0.78} C ${r * 0.62} ${-r * 1.02}, ${r * 1.12} ${-r * 0.44}, ${r * 0.84} ${r * 0.08} C ${r * 1.04} ${r * 0.52}, ${r * 0.48} ${r * 0.94}, ${0} ${r * 0.76} C ${-r * 0.52} ${r * 0.96}, ${-r * 1.02} ${r * 0.42}, ${-r * 0.82} ${-r * 0.14} Z`}
+                    fill={drip.color}
+                  />
+                  {/* Wet specular glass highlight */}
+                  <ellipse
+                    cx={-r * 0.22}
+                    cy={-r * 0.26}
+                    rx={r * 0.32}
+                    ry={r * 0.15}
+                    transform="rotate(-24)"
+                    fill={drip.highlight}
+                    opacity="0.68"
+                  />
+                  {/* Satellite impact droplets */}
+                  <circle cx={r * 1.15} cy={-r * 0.42} r={r * 0.14} fill={drip.color} />
+                  <circle cx={-r * 1.08} cy={r * 0.52} r={r * 0.11} fill={drip.color} />
+                  <circle cx={r * 0.72} cy={r * 0.92} r={r * 0.09} fill={drip.highlight} opacity="0.85" />
+                </g>
+              </g>
+            );
+          })}
+
+          {/* Subtle persistent edge residue when integrity is reduced */}
+          {hud.playerStainLevel >= 1 && (
+            <g opacity={hud.playerStainLevel >= 2 ? 0.38 : 0.22}>
+              <path
+                d="M36 74 C22 52, 42 26, 68 38 C86 24, 114 44, 102 68 C118 82, 98 110, 74 98 C72 126, 68 158, 62 172 C56 156, 56 120, 54 98 C30 104, 22 86, 36 74 Z"
+                fill="#DC2626"
+              />
+              <ellipse
+                cx="62"
+                cy="56"
+                rx="12"
+                ry="6"
+                transform="rotate(-24 62 56)"
+                fill="#FCA5A5"
+                opacity="0.65"
+              />
+            </g>
+          )}
           {hud.playerStainLevel >= 2 && (
-            <>
-              <g opacity="0.54">
-                <path
-                  d="M1354 88 C1342 64, 1372 44, 1396 60 C1418 54, 1434 82, 1414 102 C1424 128, 1396 144, 1380 124 C1376 164, 1372 204, 1366 218 C1360 202, 1360 156, 1358 122 C1334 124, 1334 98, 1354 88 Z"
-                  fill="#B91C1C"
-                />
-                <ellipse
-                  cx="1384"
-                  cy="78"
-                  rx="11"
-                  ry="5"
-                  transform="rotate(-18 1384 78)"
-                  fill="#FCA5A5"
-                  opacity="0.6"
-                />
-              </g>
-              <g opacity="0.48">
-                <path
-                  d="M52 798 C34 776, 62 746, 92 764 C118 756, 134 788, 114 814 C122 842, 88 860, 68 836 C42 846, 28 818, 52 798 Z"
-                  fill="#DC2626"
-                />
-              </g>
-            </>
+            <g opacity="0.38">
+              <path
+                d="M1354 88 C1342 64, 1372 44, 1396 60 C1418 54, 1434 82, 1414 102 C1424 128, 1396 144, 1380 124 C1376 164, 1372 204, 1366 218 C1360 202, 1360 156, 1358 122 C1334 124, 1334 98, 1354 88 Z"
+                fill="#B91C1C"
+              />
+              <ellipse
+                cx="1384"
+                cy="78"
+                rx="11"
+                ry="5"
+                transform="rotate(-18 1384 78)"
+                fill="#FCA5A5"
+                opacity="0.6"
+              />
+            </g>
           )}
         </svg>
       )}
 
-      {/* First-Person Dynamic Center Crosshair + Hitmarker */}
+      {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker */}
       {hud.gameState === 'PLAYING' && hud.playerAlive && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-          {/* Outer tactical ticks (hidden/tightened cleanly when looking down reflex optic) */}
+          {/* Outer dynamic tactical ticks reacting to movement, sprint, jump & firing bloom */}
           {!hud.isAiming && (
             <>
               <div
-                className="absolute left-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
-                style={{ bottom: `${gapPx}px` }}
+                className="absolute left-1/2 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                style={{ bottom: `${gapPx}px`, height: `${tickLenPx}px` }}
               />
               <div
-                className="absolute left-1/2 h-2.5 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
-                style={{ top: `${gapPx}px` }}
+                className="absolute left-1/2 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                style={{ top: `${gapPx}px`, height: `${tickLenPx}px` }}
               />
               <div
-                className="absolute top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
-                style={{ right: `${gapPx}px` }}
+                className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                style={{ right: `${gapPx}px`, width: `${tickLenPx}px` }}
               />
               <div
-                className="absolute top-1/2 h-[2px] w-2.5 -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
-                style={{ left: `${gapPx}px` }}
+                className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                style={{ left: `${gapPx}px`, width: `${tickLenPx}px` }}
               />
             </>
           )}

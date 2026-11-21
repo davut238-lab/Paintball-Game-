@@ -275,6 +275,18 @@ export interface MatchSummary {
   arenaId: ArenaId;
 }
 
+export interface VisorPaintDrip {
+  id: number;
+  xPct: number; // 4..96 screen horizontal percent
+  yPct: number; // 6..84 screen vertical percent
+  size: number; // px radius
+  color: string;
+  highlight: string;
+  dripProgress: number; // 0..1 downward gravity drip streak progress
+  opacity: number; // 0..1 fade over time
+  seed: number;
+}
+
 export interface HudSnapshot {
   gameState: GameState;
   arenaId: ArenaId;
@@ -295,7 +307,12 @@ export interface HudSnapshot {
   playerReloadProgress: number; // 0..1
   playerSlideReady: number; // 0..1
   playerStainLevel: number; // 0, 1, 2
-  maskFog: number; // 0..1 thermal lens condensation while sprinting
+  maskFog: number; // 0..1 thermal lens condensation
+  breathPulse: number; // 0..1 synchronized exhale mist pulse on visor edges
+  suppression: number; // 0..1 near-miss suppression / momentary focus blur
+  adrenaline: number; // 0..1 combat / sprint adrenaline intensity
+  crosshairSpread: number; // 0..1 dynamic movement & firing reticle expansion
+  visorDrips: VisorPaintDrip[];
   isSprinting: boolean;
   leanDir: number; // -1..1 cover lean
   isAiming: boolean;

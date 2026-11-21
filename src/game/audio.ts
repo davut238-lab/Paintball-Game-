@@ -11,9 +11,17 @@ export type ImpactSurface =
   | 'hit'
   | 'elim';
 
+export type SpatialPos = [number, number, number];
+
 class PaintballAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private indoorReverbBuffer: AudioBuffer | null = null;
+  private outdoorReverbBuffer: AudioBuffer | null = null;
+  private masterGain: GainNode | null = null;
+  private convolver: ConvolverNode | null = null;
+  private reverbReturn: GainNode | null = null;
+  private isIndoorSpace: boolean = false;
   private muted: boolean = false;
   private windSource: AudioBufferSourceNode | null = null;
   private windGain: GainNode | null = null;
@@ -60,28 +68,155 @@ class PaintballAudio {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.createNoiseBuffer();
+      this.initReverbBus();
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
   }
 
+  /**
+   * Switch real-time convolution acoustics between cavernous indoor concrete warehouse
+   * and open-air woodland slapback reverb.
+   */
+  public setAcousticSpace(isIndoor: boolean): void {
+    this.isIndoorSpace = isIndoor;
+    if (!this.ctx || !this.convolver || !this.reverbReturn) return;
+    const targetBuf = isIndoor ? this.indoorReverbBuffer : this.outdoorReverbBuffer;
+    if (targetBuf && this.convolver.buffer !== targetBuf) {
+      this.convolver.buffer = targetBuf;
+    }
+    this.reverbReturn.gain.setTargetAtTime(isIndoor ? 0.56 : 0.2, this.ctx.currentTime, 0.08);
+  }
+
+  /**
+   * Sync Web Audio 3D AudioListener every frame to the player's camera position & facing basis
+   * so headphones convey accurate directional PannerNode gunshot & impact positioning.
+   */
+  public updateListener(
+    px: number,
+    py: number,
+    pz: number,
+    fwdX: number,
+    fwdY: number,
+    fwdZ: number,
+    upX: number,
+    upY: number,
+    upZ: number
+  ): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const listener = this.ctx.listener;
+    try {
+      if (listener.positionX) {
+        // Direct .value assignment avoids unbounded AudioParam automation timeline buildup!
+        listener.positionX.value = px;
+        listener.positionY.value = py;
+        listener.positionZ.value = pz;
+        listener.forwardX.value = fwdX;
+        listener.forwardY.value = fwdY;
+        listener.forwardZ.value = fwdZ;
+        listener.upX.value = upX;
+        listener.upY.value = upY;
+        listener.upZ.value = upZ;
+      } else {
+        // Legacy Safari / older Web Audio fallback
+        (listener as unknown as { setPosition: (x: number, y: number, z: number) => void }).setPosition(
+          px,
+          py,
+          pz
+        );
+        (
+          listener as unknown as {
+            setOrientation: (
+              fx: number,
+              fy: number,
+              fz: number,
+              ux: number,
+              uy: number,
+              uz: number
+            ) => void;
+          }
+        ).setOrientation(fwdX, fwdY, fwdZ, upX, upY, upZ);
+      }
+    } catch {
+      // Ignore unsupported listener parameter updates
+    }
+  }
+
   private createNoiseBuffer(): void {
     if (!this.ctx) return;
     const sampleRate = this.ctx.sampleRate;
-    const length = sampleRate * 1.2;
+    const length = Math.floor(sampleRate * 1.4);
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
-    // Slightly pink-weighted noise for realistic pneumatic air & turf rustle
+    // Slightly pink-weighted noise for realistic pneumatic air, footsteps & turf rustle
     let b0 = 0;
     let b1 = 0;
     for (let i = 0; i < length; i++) {
       const white = Math.random() * 2 - 1;
       b0 = 0.85 * b0 + white * 0.15;
       b1 = 0.55 * b1 + white * 0.45;
-      data[i] = Math.max(-1, Math.min(1, (white * 0.45 + b1 * 0.35 + b0 * 0.4)));
+      data[i] = Math.max(-1, Math.min(1, white * 0.45 + b1 * 0.35 + b0 * 0.4));
     }
     this.noiseBuffer = buffer;
+  }
+
+  private createReverbImpulse(durationSec: number, decay: number, earlyReflections: boolean): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const sr = this.ctx.sampleRate;
+    const len = Math.floor(sr * durationSec);
+    const ir = this.ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const env = Math.pow(1 - t, decay);
+        const white = Math.random() * 2 - 1;
+        // Progressive high-frequency air/wall absorption as tail decays
+        const smooth = 0.25 + t * 0.62;
+        lp = lp * smooth + white * (1 - smooth);
+        data[i] = lp * env * 0.72;
+      }
+      if (earlyReflections) {
+        // Distinct hard concrete warehouse wall & ceiling early reflections
+        const tapMs = ch === 0 ? [14, 29, 47, 71, 108] : [18, 34, 53, 79, 118];
+        tapMs.forEach((ms, idx) => {
+          const sampleIdx = Math.floor((ms / 1000) * sr);
+          if (sampleIdx < len) {
+            data[sampleIdx] += (0.58 - idx * 0.09) * (idx % 2 === 0 ? 1 : -1);
+          }
+        });
+      }
+    }
+    return ir;
+  }
+
+  private initReverbBus(): void {
+    if (!this.ctx) return;
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = 0.94;
+    this.masterGain.connect(this.ctx.destination);
+
+    this.indoorReverbBuffer = this.createReverbImpulse(1.55, 2.55, true);
+    this.outdoorReverbBuffer = this.createReverbImpulse(0.45, 3.8, false);
+
+    this.convolver = this.ctx.createConvolver();
+    this.convolver.buffer = this.isIndoorSpace
+      ? this.indoorReverbBuffer
+      : this.outdoorReverbBuffer;
+
+    // Gentle high-pass on reverb tail so low-end stays tight and punchy
+    const reverbHp = this.ctx.createBiquadFilter();
+    reverbHp.type = 'highpass';
+    reverbHp.frequency.value = 180;
+
+    this.reverbReturn = this.ctx.createGain();
+    this.reverbReturn.gain.value = this.isIndoorSpace ? 0.56 : 0.2;
+
+    this.convolver.connect(reverbHp);
+    reverbHp.connect(this.reverbReturn);
+    this.reverbReturn.connect(this.masterGain);
   }
 
   private ensureReady(): AudioContext | null {
@@ -94,18 +229,82 @@ class PaintballAudio {
   }
 
   /**
-   * Realistic electro-pneumatic HPA paintball marker foley:
+   * Routes a sound source through a 3D HRTF PannerNode (when spatialPos is provided)
+   * and feeds both the dry master output and the real-time ConvolverNode reverb bus.
+   */
+  private routeOutput(
+    ctx: AudioContext,
+    sourceOut: AudioNode,
+    spatialPos?: SpatialPos,
+    reverbAmount = 0.32
+  ): void {
+    const dest = this.masterGain ?? ctx.destination;
+    let busNode: AudioNode = sourceOut;
+    let panner: PannerNode | null = null;
+    let sendGain: GainNode | null = null;
+
+    if (spatialPos && typeof ctx.createPanner === 'function') {
+      panner = ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 3.8;
+      panner.maxDistance = 62;
+      panner.rolloffFactor = 1.15;
+      if (panner.positionX) {
+        panner.positionX.value = spatialPos[0];
+        panner.positionY.value = spatialPos[1];
+        panner.positionZ.value = spatialPos[2];
+      } else {
+        panner.setPosition(spatialPos[0], spatialPos[1], spatialPos[2]);
+      }
+      sourceOut.connect(panner);
+      busNode = panner;
+    }
+
+    busNode.connect(dest);
+
+    if (this.convolver && reverbAmount > 0.01) {
+      sendGain = ctx.createGain();
+      sendGain.gain.value = reverbAmount * (this.isIndoorSpace ? 1.15 : 0.65);
+      busNode.connect(sendGain);
+      sendGain.connect(this.convolver);
+    }
+
+    // Disconnect short-lived spatial PannerNode & sendGain after transient playback finishes so HRTF nodes never pile up
+    window.setTimeout(() => {
+      try {
+        sourceOut.disconnect();
+        panner?.disconnect();
+        sendGain?.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }, 750);
+  }
+
+  /**
+   * Realistic electro-pneumatic HPA paintball marker foley with 3D directional panning & warehouse reverb:
    * 1) Mechanical bolt transient click
    * 2) Compressed air barrel pop (low resonant thwup)
    * 3) Ported barrel air hiss tail
    */
-  public playShot(weapon: WeaponId, isPlayer: boolean): void {
+  public playShot(weapon: WeaponId, isPlayer: boolean, spatialPos?: SpatialPos): void {
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
 
     const now = ctx.currentTime;
-    const vol = isPlayer ? 0.26 : 0.095;
+    // Spatialized remote bots use higher source gain because inverse-distance PannerNode attenuates realistically
+    const vol = isPlayer ? 0.27 : spatialPos ? 0.34 : 0.1;
     const pitchJitter = 0.94 + Math.random() * 0.12;
+
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    this.routeOutput(
+      ctx,
+      mixBus,
+      isPlayer ? undefined : spatialPos,
+      this.isIndoorSpace ? 0.65 : 0.28
+    );
 
     // 1. Sub-chamber HPA air thwup
     const body = ctx.createOscillator();
@@ -125,7 +324,7 @@ class PaintballAudio {
     bodyGain.gain.setValueAtTime(vol * 1.05, now);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
     body.connect(bodyGain);
-    bodyGain.connect(ctx.destination);
+    bodyGain.connect(mixBus);
     body.start(now);
     body.stop(now + 0.088);
 
@@ -138,7 +337,7 @@ class PaintballAudio {
     boltGain.gain.setValueAtTime(vol * 0.22, now);
     boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
     bolt.connect(boltGain);
-    boltGain.connect(ctx.destination);
+    boltGain.connect(mixBus);
     bolt.start(now);
     bolt.stop(now + 0.02);
 
@@ -160,19 +359,15 @@ class PaintballAudio {
 
     air.connect(filter);
     filter.connect(airGain);
-    airGain.connect(ctx.destination);
+    airGain.connect(mixBus);
     air.start(now, Math.random() * 0.4);
     air.stop(now + 0.11);
   }
 
   /**
-   * Surface-aware realistic paintball impact:
-   * - 'bunker': Hollow PVC vinyl thump + wet gelatin break
-   * - 'crate': Solid woody thock + wet gelatin break
-   * - 'wall': Hard concrete slap + wet splash
-   * - 'hit' / 'elim': Heavy jersey splack + clear elimination confirm
+   * Surface-aware realistic paintball impact with 3D spatial panning & real-time reverb.
    */
-  public playSplat(surface: ImpactSurface, isNearPlayer = true): void {
+  public playSplat(surface: ImpactSurface, isNearPlayer = true, spatialPos?: SpatialPos): void {
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
 
@@ -181,10 +376,22 @@ class PaintballAudio {
       surface === 'elim'
         ? 0.3
         : surface === 'hit'
-          ? 0.23
-          : isNearPlayer
-            ? 0.13
-            : 0.055;
+          ? 0.24
+          : spatialPos
+            ? 0.28
+            : isNearPlayer
+              ? 0.14
+              : 0.06;
+
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    const useSpatial = surface !== 'hit' && surface !== 'elim' ? spatialPos : undefined;
+    this.routeOutput(
+      ctx,
+      mixBus,
+      useSpatial,
+      surface === 'elim' ? 0.42 : this.isIndoorSpace ? 0.52 : 0.22
+    );
 
     // 1. Wet gelatin paintball shell burst (*splack*)
     const noise = ctx.createBufferSource();
@@ -202,13 +409,12 @@ class PaintballAudio {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(mixBus);
     noise.start(now, Math.random() * 0.5);
     noise.stop(now + 0.135);
 
     // 2. Surface acoustic body resonance
     if (surface === 'bunker') {
-      // Inflatable PVC hollow drum thump
       const pvc = ctx.createOscillator();
       const pvcGain = ctx.createGain();
       pvc.type = 'sine';
@@ -217,11 +423,10 @@ class PaintballAudio {
       pvcGain.gain.setValueAtTime(baseVol * 0.95, now);
       pvcGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       pvc.connect(pvcGain);
-      pvcGain.connect(ctx.destination);
+      pvcGain.connect(mixBus);
       pvc.start(now);
       pvc.stop(now + 0.13);
     } else if (surface === 'crate' || surface === 'log') {
-      // Wooden crate or dense pine timber log knock (*thock*)
       const wood = ctx.createOscillator();
       const wGain = ctx.createGain();
       wood.type = 'triangle';
@@ -231,11 +436,10 @@ class PaintballAudio {
       wGain.gain.setValueAtTime(baseVol * 0.88, now);
       wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
       wood.connect(wGain);
-      wGain.connect(ctx.destination);
+      wGain.connect(mixBus);
       wood.start(now);
       wood.stop(now + 0.08);
     } else if (surface === 'barrel') {
-      // Metallic steel drum resonant clang (*bong-tink*)
       const metal = ctx.createOscillator();
       const mGain = ctx.createGain();
       metal.type = 'triangle';
@@ -244,11 +448,10 @@ class PaintballAudio {
       mGain.gain.setValueAtTime(baseVol * 0.9, now);
       mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
       metal.connect(mGain);
-      mGain.connect(ctx.destination);
+      mGain.connect(mixBus);
       metal.start(now);
       metal.stop(now + 0.17);
-    } else if (surface === 'concrete' || surface === 'rock') {
-      // Hard granite rock / concrete stone slap
+    } else if (surface === 'concrete' || surface === 'rock' || surface === 'wall') {
       const stone = ctx.createOscillator();
       const stGain = ctx.createGain();
       stone.type = 'sine';
@@ -258,11 +461,10 @@ class PaintballAudio {
       stGain.gain.setValueAtTime(baseVol * 0.82, now);
       stGain.gain.exponentialRampToValueAtTime(0.001, now + 0.058);
       stone.connect(stGain);
-      stGain.connect(ctx.destination);
+      stGain.connect(mixBus);
       stone.start(now);
       stone.stop(now + 0.065);
     } else if (surface === 'hit' || surface === 'elim') {
-      // Heavy chest/mask thump
       const thud = ctx.createOscillator();
       const tGain = ctx.createGain();
       thud.type = 'sine';
@@ -271,7 +473,7 @@ class PaintballAudio {
       tGain.gain.setValueAtTime(baseVol * 0.8, now);
       tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
       thud.connect(tGain);
-      tGain.connect(ctx.destination);
+      tGain.connect(mixBus);
       thud.start(now);
       thud.stop(now + 0.1);
     }
@@ -285,10 +487,86 @@ class PaintballAudio {
       pGain.gain.setValueAtTime(0.13, now + 0.025);
       pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       ping.connect(pGain);
-      pGain.connect(ctx.destination);
+      pGain.connect(this.masterGain ?? ctx.destination);
       ping.start(now + 0.025);
       ping.stop(now + 0.21);
     }
+  }
+
+  /**
+   * High-velocity paintball near-miss Doppler whiz-by ("vınlama") spatially positioned beside the player's ear.
+   */
+  public playNearMiss(spatialPos?: SpatialPos): void {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    this.routeOutput(ctx, mixBus, spatialPos, this.isIndoorSpace ? 0.35 : 0.12);
+
+    // 1. Air-shear Doppler whoosh
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3200 + Math.random() * 550, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.15);
+    filter.Q.setValueAtTime(3.2, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.24, now + 0.032);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(mixBus);
+    noise.start(now, Math.random() * 0.4);
+    noise.stop(now + 0.19);
+
+    // 2. Subtle high-speed gelatin zip whistle
+    const zip = ctx.createOscillator();
+    const zGain = ctx.createGain();
+    zip.type = 'sine';
+    zip.frequency.setValueAtTime(1650 + Math.random() * 320, now);
+    zip.frequency.exponentialRampToValueAtTime(420, now + 0.12);
+    zGain.gain.setValueAtTime(0.001, now);
+    zGain.gain.linearRampToValueAtTime(0.085, now + 0.02);
+    zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    zip.connect(zGain);
+    zGain.connect(mixBus);
+    zip.start(now);
+    zip.stop(now + 0.14);
+  }
+
+  /**
+   * Deep adrenaline / suppression dual-pulse heartbeat ("lub-dub") felt inside the thermal mask.
+   */
+  public playHeartbeat(intensity: number): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0.15, Math.min(1, intensity));
+    const dest = this.masterGain ?? ctx.destination;
+
+    const triggerBeat = (offset: number, startHz: number, peakVol: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startHz, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(31, now + offset + 0.12);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.linearRampToValueAtTime(peakVol, now + offset + 0.022);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.16);
+    };
+
+    triggerBeat(0, 66, 0.18 * clamped);
+    triggerBeat(0.175, 55, 0.125 * clamped);
   }
 
   public playSlide(): void {
@@ -311,44 +589,85 @@ class PaintballAudio {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    this.routeOutput(ctx, gain, undefined, this.isIndoorSpace ? 0.32 : 0.08);
     noise.start(now, Math.random() * 0.3);
     noise.stop(now + 0.3);
   }
 
-  public playFootstep(surface: 'turf' | 'woodland' | 'concrete'): void {
+  /**
+   * Speed-responsive synthesized footsteps with crisp concrete heel/sole thump + grit
+   * (or soft woodland soil/turf crunch outdoors) routed into hall reverb!
+   */
+  public playFootstep(
+    surface: 'turf' | 'woodland' | 'concrete',
+    speedRatio = 0.75,
+    isSprinting = false
+  ): void {
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+    const spd = Math.max(0.3, Math.min(1.45, speedRatio));
+    const sprintMult = isSprinting ? 1.32 : 1.0;
 
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    this.routeOutput(
+      ctx,
+      mixBus,
+      undefined,
+      surface === 'concrete' || this.isIndoorSpace ? 0.42 : 0.09
+    );
+
+    // 1. Sole grit / surface scuff noise
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    const baseFreq = surface === 'concrete' ? 920 : surface === 'woodland' ? 560 : 420;
-    filter.frequency.setValueAtTime(baseFreq * (0.9 + Math.random() * 0.2), now);
-    filter.Q.setValueAtTime(surface === 'concrete' ? 1.8 : 1.1, now);
+    const baseFreq = surface === 'concrete' ? 1280 : surface === 'woodland' ? 620 : 460;
+    filter.frequency.setValueAtTime(
+      baseFreq * (0.88 + Math.random() * 0.24) * (0.9 + spd * 0.18),
+      now
+    );
+    filter.Q.setValueAtTime(surface === 'concrete' ? 2.1 : 1.15, now);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.036, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    const vol = (surface === 'concrete' ? 0.068 : 0.046) * spd * sprintMult;
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (surface === 'concrete' ? 0.048 : 0.068));
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(mixBus);
     noise.start(now, Math.random() * 0.6);
-    noise.stop(now + 0.065);
+    noise.stop(now + 0.075);
+
+    // 2. Hard rubber cleat heel impact thud (especially distinct & punchy on concrete warehouse floor!)
+    const heel = ctx.createOscillator();
+    const hGain = ctx.createGain();
+    heel.type = surface === 'concrete' ? 'triangle' : 'sine';
+    const heelStart = (surface === 'concrete' ? 195 : 112) * (0.92 + Math.random() * 0.16);
+    heel.frequency.setValueAtTime(heelStart, now);
+    heel.frequency.exponentialRampToValueAtTime(surface === 'concrete' ? 64 : 44, now + 0.042);
+
+    const heelVol = (surface === 'concrete' ? 0.075 : 0.036) * spd * sprintMult;
+    hGain.gain.setValueAtTime(heelVol, now);
+    hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+
+    heel.connect(hGain);
+    hGain.connect(mixBus);
+    heel.start(now);
+    heel.stop(now + 0.055);
   }
 
   /**
-   * Paintball grazing bunker / metal barrel ricochet bounce ("boing-twack").
+   * Paintball grazing bunker / metal barrel ricochet bounce ("boing-twack") with 3D spatial positioning.
    */
-  public playRicochet(isNearPlayer = true): void {
+  public playRicochet(isNearPlayer = true, spatialPos?: SpatialPos): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const vol = isNearPlayer ? 0.16 : 0.065;
+    const vol = spatialPos ? 0.26 : isNearPlayer ? 0.16 : 0.065;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -362,38 +681,39 @@ class PaintballAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    this.routeOutput(ctx, gain, spatialPos, this.isIndoorSpace ? 0.52 : 0.18);
     osc.start(now);
     osc.stop(now + 0.16);
   }
 
   /**
-   * Rhythmic enclosed-mask sprint breathing (inhale/exhale filtered pink air).
+   * Rhythmic enclosed-mask breathing (inhale/exhale filtered pink air) scaling with sprint & adrenaline.
    */
   public playBreath(intensity: number, exhale: boolean): void {
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
-    const dur = exhale ? 0.34 : 0.28;
-    const vol = Math.min(0.11, 0.032 + intensity * 0.065);
+    const clamped = Math.max(0.15, Math.min(1, intensity));
+    const dur = (exhale ? 0.34 : 0.27) * (1.08 - clamped * 0.22);
+    const vol = Math.min(0.125, 0.032 + clamped * 0.078);
 
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(exhale ? 680 : 940, now);
-    filter.frequency.exponentialRampToValueAtTime(exhale ? 420 : 640, now + dur);
-    filter.Q.setValueAtTime(1.8, now);
+    filter.frequency.setValueAtTime(exhale ? 660 : 960, now);
+    filter.frequency.exponentialRampToValueAtTime(exhale ? 400 : 620, now + dur);
+    filter.Q.setValueAtTime(1.85, now);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + dur * 0.32);
+    gain.gain.linearRampToValueAtTime(vol, now + dur * 0.3);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.masterGain ?? ctx.destination);
     noise.start(now, Math.random() * 0.4);
     noise.stop(now + dur + 0.02);
   }
@@ -411,27 +731,48 @@ class PaintballAudio {
     gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    this.routeOutput(ctx, gain, undefined, this.isIndoorSpace ? 0.2 : 0.05);
     osc.start(now);
     osc.stop(now + 0.1);
   }
 
-  public playLand(): void {
+  public playLand(impactScale = 1.0): void {
     const ctx = this.ensureReady();
     if (!ctx || !this.noiseBuffer) return;
     const now = ctx.currentTime;
+    const imp = Math.max(0.5, Math.min(1.4, impactScale));
+
+    const mixBus = ctx.createGain();
+    mixBus.gain.value = 1.0;
+    this.routeOutput(ctx, mixBus, undefined, this.isIndoorSpace ? 0.48 : 0.12);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(120, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.frequency.setValueAtTime(128, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+    gain.gain.setValueAtTime(0.14 * imp, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(mixBus);
     osc.start(now);
-    osc.stop(now + 0.11);
+    osc.stop(now + 0.13);
+
+    // Subtle boot grit crunch on touchdown
+    const grit = ctx.createBufferSource();
+    grit.buffer = this.noiseBuffer;
+    const gFilt = ctx.createBiquadFilter();
+    gFilt.type = 'bandpass';
+    gFilt.frequency.setValueAtTime(this.isIndoorSpace ? 1150 : 540, now);
+    gFilt.Q.value = 1.4;
+    const gGain = ctx.createGain();
+    gGain.gain.setValueAtTime(0.08 * imp, now);
+    gGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    grit.connect(gFilt);
+    gFilt.connect(gGain);
+    gGain.connect(mixBus);
+    grit.start(now, Math.random() * 0.4);
+    grit.stop(now + 0.09);
   }
 
   /**
@@ -442,8 +783,8 @@ class PaintballAudio {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
 
-    // 1. Pod lid open snap
     const snap = ctx.createOscillator();
     const sGain = ctx.createGain();
     snap.type = 'triangle';
@@ -452,11 +793,10 @@ class PaintballAudio {
     sGain.gain.setValueAtTime(0.09, now);
     sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
     snap.connect(sGain);
-    sGain.connect(ctx.destination);
+    sGain.connect(dest);
     snap.start(now);
     snap.stop(now + 0.04);
 
-    // 2. Cascading paintballs pouring into plastic hopper
     const rattleTimes = [0.09, 0.14, 0.19, 0.25, 0.31, 0.38];
     rattleTimes.forEach((offset, idx) => {
       const ball = ctx.createOscillator();
@@ -467,12 +807,11 @@ class PaintballAudio {
       bGain.gain.setValueAtTime(0.045, now + offset);
       bGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.028);
       ball.connect(bGain);
-      bGain.connect(ctx.destination);
+      bGain.connect(dest);
       ball.start(now + offset);
       ball.stop(now + offset + 0.03);
     });
 
-    // 3. Hopper lid snap close
     const shut = ctx.createOscillator();
     const shGain = ctx.createGain();
     shut.type = 'square';
@@ -481,7 +820,7 @@ class PaintballAudio {
     shGain.gain.setValueAtTime(0.06, now + 0.52);
     shGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
     shut.connect(shGain);
-    shGain.connect(ctx.destination);
+    shGain.connect(dest);
     shut.start(now + 0.52);
     shut.stop(now + 0.57);
   }
@@ -490,6 +829,7 @@ class PaintballAudio {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
     [523.25, 659.25, 880].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -498,7 +838,7 @@ class PaintballAudio {
       gain.gain.setValueAtTime(0.11, now + i * 0.055);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.14);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(now + i * 0.055);
       osc.stop(now + i * 0.055 + 0.15);
     });
@@ -508,6 +848,7 @@ class PaintballAudio {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
     [392, 587.33].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -516,7 +857,7 @@ class PaintballAudio {
       gain.gain.setValueAtTime(0.1, now + i * 0.07);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.14);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(now + i * 0.07);
       osc.stop(now + i * 0.07 + 0.15);
     });
@@ -526,6 +867,7 @@ class PaintballAudio {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
     [587.33, 880, 1174.66].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -534,7 +876,7 @@ class PaintballAudio {
       gain.gain.setValueAtTime(0.095, now + i * 0.06);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.16);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(now + i * 0.06);
       osc.stop(now + i * 0.06 + 0.17);
     });
@@ -544,6 +886,7 @@ class PaintballAudio {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
     const notes = victory ? [392, 523.25, 659.25, 783.99] : [330, 293.66, 246.94];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -553,7 +896,7 @@ class PaintballAudio {
       gain.gain.setValueAtTime(victory ? 0.12 : 0.075, now + i * 0.09);
       gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.25);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(now + i * 0.09);
       osc.stop(now + i * 0.09 + 0.27);
     });
@@ -594,7 +937,7 @@ class PaintballAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.masterGain ?? ctx.destination);
     src.start();
 
     this.windSource = src;
@@ -638,6 +981,7 @@ class PaintballAudio {
     const now = ctx.currentTime;
     const notes = 2 + Math.floor(Math.random() * 2);
     const baseFreq = 2250 + Math.random() * 1150;
+    const dest = this.masterGain ?? ctx.destination;
 
     for (let i = 0; i < notes; i++) {
       const start = now + i * 0.13;
@@ -653,7 +997,7 @@ class PaintballAudio {
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(start);
       osc.stop(start + 0.12);
     }
