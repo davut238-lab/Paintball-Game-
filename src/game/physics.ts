@@ -212,11 +212,42 @@ export function hasLineOfSight(
   return true;
 }
 
+export function hasStandingLineOfSight(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  bunkers: BunkerDef[]
+): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 10) return true;
+  const steps = Math.ceil(dist / 16);
+  const stepX = dx / steps;
+  const stepY = dy / steps;
+  for (let s = 1; s < steps; s++) {
+    const px = x1 + stepX * s;
+    const py = y1 + stepY * s;
+    const hit = pointHitsAnyBunker(px, py, 3, bunkers);
+    // Standing operators can see and shoot over waist-high cover (tire stacks, spools, barrels, low logs)
+    if (hit && hit.tall) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function clampToField(x: number, y: number, radius: number): Vec2 {
   return {
     x: Math.max(WALL_THICKNESS + radius, Math.min(WORLD_WIDTH - WALL_THICKNESS - radius, x)),
     y: Math.max(WALL_THICKNESS + radius, Math.min(WORLD_HEIGHT - WALL_THICKNESS - radius, y)),
   };
+}
+
+export interface FindCoverOptions {
+  urgentUnderFire?: boolean;
+  occupiedPositions?: Vec2[];
 }
 
 export function findCoverPosition(
@@ -226,12 +257,18 @@ export function findCoverPosition(
   threatY: number,
   bunkers: BunkerDef[],
   team: TeamId,
-  aggression: number
-): { x: number; y: number; bunkerId: string } {
+  aggression: number,
+  options?: FindCoverOptions
+): { x: number; y: number; bunkerId: string; isTallCover: boolean; bunkerKind: BunkerDef['kind'] } {
+  const urgent = options?.urgentUnderFire ?? false;
+  const occupied = options?.occupiedPositions;
+
   let bestScore = -Infinity;
   let bestX = botX;
   let bestY = botY;
   let bestId = bunkers[0]?.id ?? '';
+  let bestTall = bunkers[0]?.tall ?? true;
+  let bestKind: BunkerDef['kind'] = bunkers[0]?.kind ?? 'hut';
 
   for (const b of bunkers) {
     const dx = b.x - threatX;
@@ -240,45 +277,79 @@ export function findCoverPosition(
     const nx = dx / dist;
     const ny = dy / dist;
 
-    const standOff = Math.max(b.w, b.h) * 0.56 + 24;
+    // Tuck tightly behind the safe shadow face of the bunker (away from threat)
+    const standOff = Math.max(b.w, b.h) * 0.54 + 21;
     const rawX = b.x + nx * standOff;
     const rawY = b.y + ny * standOff;
     const clamped = clampToField(rawX, rawY, 22);
 
-    if (pointHitsAnyBunker(clamped.x, clamped.y, 18, bunkers)) continue;
+    if (pointHitsAnyBunker(clamped.x, clamped.y, 17, bunkers)) continue;
 
     const distFromBot = Math.hypot(clamped.x - botX, clamped.y - botY);
     const forwardProgress =
       team === 'blue' ? clamped.x / WORLD_WIDTH : 1 - clamped.x / WORLD_WIDTH;
 
     const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
-    const idealDist = aggression > 0.65 ? 270 : 420;
-    const distPenalty = Math.abs(distToThreat - idealDist) * 0.25;
+    const idealDist = urgent ? 360 : aggression > 0.65 ? 265 : 405;
+    const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.24);
 
+    // Strongly verify that this cover actually breaks direct line of sight from the shooter
+    const blocksLos = !hasLineOfSight(clamped.x, clamped.y, threatX, threatY, bunkers);
+    const losBonus = blocksLos ? (urgent ? 210 : 135) : -120;
+
+    // Prioritize wooden huts (ahşap kulübe) & tire stacks (lastik yığını), then solid barricades & spools
     const bunkerCoverBonus =
       b.kind === 'tree'
-        ? -45
-        : b.kind === 'hut' || b.kind === 'shield' || b.kind === 'tires'
-          ? 48
-          : b.tall
-            ? 32
-            : 12;
+        ? urgent
+          ? -120
+          : -65
+        : b.kind === 'hut'
+          ? 96
+          : b.kind === 'tires'
+            ? 92
+            : b.kind === 'shield'
+              ? 74
+              : b.kind === 'spool' || b.kind === 'crate' || b.kind === 'concrete'
+                ? 60
+                : b.kind === 'barrel' || b.kind === 'log' || b.kind === 'rock'
+                  ? 48
+                  : b.tall
+                    ? 36
+                    : 18;
+
+    // Spread bots across different huts & tire stacks instead of stacking on the same cover
+    let crowdPenalty = 0;
+    if (occupied) {
+      for (let i = 0; i < occupied.length; i++) {
+        const od = Math.hypot(clamped.x - occupied[i].x, clamped.y - occupied[i].y);
+        if (od < 72) {
+          crowdPenalty += (72 - od) * 2.4;
+        }
+      }
+    }
+
+    const proximityWeight = urgent ? 1.18 : 0.56;
+    const progressWeight = urgent ? 55 : 180 + aggression * 175;
 
     const score =
-      forwardProgress * (210 + aggression * 190) -
-      distFromBot * 0.48 -
+      forwardProgress * progressWeight -
+      distFromBot * proximityWeight -
       distPenalty +
-      bunkerCoverBonus;
+      losBonus +
+      bunkerCoverBonus -
+      crowdPenalty;
 
     if (score > bestScore) {
       bestScore = score;
       bestX = clamped.x;
       bestY = clamped.y;
       bestId = b.id;
+      bestTall = b.tall;
+      bestKind = b.kind;
     }
   }
 
-  return { x: bestX, y: bestY, bunkerId: bestId };
+  return { x: bestX, y: bestY, bunkerId: bestId, isTallCover: bestTall, bunkerKind: bestKind };
 }
 
 /**

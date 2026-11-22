@@ -25,6 +25,7 @@ import {
   findCoverPosition,
   findIncomingDodgeVector,
   hasLineOfSight,
+  hasStandingLineOfSight,
   pointHitsAnyBunker,
   resolveCircleBunkerCollision,
 } from './physics';
@@ -44,7 +45,7 @@ import {
   toWorldX,
   toWorldZ,
 } from './threeModels';
-import { createSplatterTextures } from './threeTextures';
+import { createSoftPuffTexture, createSplatterTextures } from './threeTextures';
 import {
   ArenaDef,
   ArenaId,
@@ -59,6 +60,7 @@ import {
   PowerUpItem,
   PowerUpKind,
   TeamId,
+  Vec2,
   VisorPaintDrip,
   WeaponId,
 } from './types';
@@ -81,6 +83,8 @@ interface Projectile3D {
   nearMissed: boolean;
   mesh: THREE.Mesh;
   mat: THREE.MeshStandardMaterial;
+  trailMesh: THREE.Mesh;
+  trailMat: THREE.MeshBasicMaterial;
 }
 
 interface Droplet3D {
@@ -97,12 +101,35 @@ interface Droplet3D {
   mat: THREE.MeshBasicMaterial;
 }
 
+interface Puff3D {
+  active: boolean;
+  wx: number;
+  wy: number;
+  wz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+  baseOpacity: number;
+  drag: number;
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+}
+
 interface Decal3D {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
   createdAt: number;
   maxAge: number;
   active: boolean;
+  baseY: number;
+  baseScaleX: number;
+  baseScaleY: number;
+  isVertical: boolean;
+  dripFactor: number;
 }
 
 // Pre-allocated math helpers for zero per-frame GC allocations
@@ -111,6 +138,7 @@ const _vecB = new THREE.Vector3();
 const _normalVec = new THREE.Vector3();
 const _upVec = new THREE.Vector3(0, 1, 0);
 const _lookTarget = new THREE.Vector3();
+const _trailQuat = new THREE.Quaternion();
 
 // Zero-allocation Analytical 2-Bone IK constants & scratch objects (exact match to createCharacterModel bone lengths)
 const IK_LEG_L1 = 0.42; // Hip -> Knee
@@ -131,10 +159,21 @@ const _ikPole = new THREE.Vector3();
 const _ikHandTarget = new THREE.Vector3();
 const _ikWeaponQuat = new THREE.Quaternion();
 const _ikQuatInv = new THREE.Quaternion();
-const _ikFootOut = { y: IK_FOOT_SOLE_H, z: 0, pitch: 0 };
+const IK_STANCE_RATIO = 0.56;
+const _ikFootOut = { y: IK_FOOT_SOLE_H, z: 0, pitch: 0, inStance: true };
 
 /**
- * Computes a grounded procedural foot target (y, z, sole pitch) in root space for a normalized gait phase u in [0, 1).
+ * Exact anatomical stride span in meters matched to real world travel speed (m/s) and crouch posture.
+ * Shared between walkPhase integration and Leg IK so stance travel === world travel -> ZERO foot sliding!
+ */
+function computeAnatomicalStepSpan(worldSpeed: number, crouchBlend: number): number {
+  const speedT = THREE.MathUtils.clamp(worldSpeed / 4.8, 0, 1);
+  const baseSpan = THREE.MathUtils.lerp(0.28, 0.74, speedT);
+  return baseSpan * THREE.MathUtils.lerp(1.0, 0.62, crouchBlend);
+}
+
+/**
+ * Computes a grounded procedural foot target (y, z, sole pitch, inStance) in root space for gait phase u in [0, 1).
  * Stance phase (u in [0, 0.56)) keeps the cleat flat on y = 0 moving rearward to match forward ground velocity -> zero skating!
  * Swing phase (u in [0.56, 1.0)) lifts the foot along a natural curved clearance arc with knee flexion & heel-strike preparation.
  */
@@ -142,39 +181,41 @@ function computeProceduralFootTarget(
   uRaw: number,
   stepSpan: number,
   stride: number,
+  sprintBlend: number,
   backpedaling: boolean,
-  out: { y: number; z: number; pitch: number }
+  out: { y: number; z: number; pitch: number; inStance: boolean }
 ): void {
   const u = ((uRaw % 1) + 1) % 1;
-  const stanceRatio = 0.56;
   const dirSign = backpedaling ? -1 : 1;
 
-  if (u < stanceRatio) {
+  if (u < IK_STANCE_RATIO) {
     // Planted Stance Phase: cleat sole locked onto dirt at y = 0
-    const st = u / stanceRatio; // 0 = heel-strike front, 1 = toe-off rear
+    const st = u / IK_STANCE_RATIO; // 0 = heel-strike front, 1 = toe-off rear
+    out.inStance = true;
     out.z = (-0.5 + st) * stepSpan * dirSign;
     out.y = IK_FOOT_SOLE_H;
     if (st < 0.16) {
       // Heel-strike roll down to flat sole
       const t = st / 0.16;
-      out.pitch = 0.24 * (1 - t) * stride * dirSign;
+      out.pitch = (0.24 + 0.08 * sprintBlend) * (1 - t) * stride * dirSign;
     } else if (st > 0.78) {
       // Toe-off heel lift pushing dirt backward
       const t = (st - 0.78) / 0.22;
-      out.pitch = -0.36 * t * stride * dirSign;
-      out.y = IK_FOOT_SOLE_H + 0.022 * t * stride;
+      out.pitch = -(0.36 + 0.1 * sprintBlend) * t * stride * dirSign;
+      out.y = IK_FOOT_SOLE_H + (0.022 + 0.012 * sprintBlend) * t * stride;
     } else {
       out.pitch = 0;
     }
   } else {
     // Swing-Through Phase: foot lifts smoothly off ground & knees bend deeply via 2-bone IK
-    const sw = (u - stanceRatio) / (1 - stanceRatio);
+    const sw = (u - IK_STANCE_RATIO) / (1 - IK_STANCE_RATIO);
     const swEase = sw * sw * (3 - 2 * sw);
+    out.inStance = false;
     out.z = (0.5 - swEase) * stepSpan * dirSign;
-    const arc = Math.pow(Math.max(0, Math.sin(sw * Math.PI)), 1.15);
-    out.y = IK_FOOT_SOLE_H + arc * (0.155 * stride + 0.02);
+    const arc = Math.pow(Math.max(0, Math.sin(sw * Math.PI)), 1.12);
+    out.y = IK_FOOT_SOLE_H + arc * ((0.145 + 0.075 * sprintBlend) * stride + 0.018);
     // Smooth ankle transition from toe-off push -> mid-swing clearance -> heel-strike reach
-    out.pitch = THREE.MathUtils.lerp(-0.36, 0.24, swEase) * stride * dirSign;
+    out.pitch = THREE.MathUtils.lerp(-0.38, 0.26, swEase) * stride * dirSign;
   }
 }
 
@@ -433,6 +474,27 @@ export class PaintballEngine {
       lastStepIdx: number;
       crouchBlend: number;
       strideBlend: number;
+      sprintBlend: number;
+      strafeBank: number;
+      // World-space planted foot locking for 0.00m ground slip
+      leftPlanted: boolean;
+      leftPlantWx: number;
+      leftPlantWz: number;
+      rightPlanted: boolean;
+      rightPlantWx: number;
+      rightPlantWz: number;
+      // Tactical combat AI state (under-fire cover reflex, crouch pop-up & left-right strafing)
+      underFireTimer: number;
+      threatX: number;
+      threatY: number;
+      coverIsLow: boolean;
+      coverCyclePhase: 'duck' | 'popup';
+      coverCycleTimer: number;
+      strafeDir: number;
+      strafeSwitchTimer: number;
+      evadeCrouchTimer: number;
+      urgentSprint: boolean;
+      aimBraceBlend: number;
     }
   >();
   private fpWeaponRig: FirstPersonWeaponRig | null = null;
@@ -446,9 +508,14 @@ export class PaintballEngine {
   private projectilePool: Projectile3D[] = [];
   private activePaintballData: Paintball[] = [];
   private sharedBallGeo: THREE.SphereGeometry;
+  private sharedTrailGeo: THREE.CylinderGeometry;
 
   private droplets: Droplet3D[] = [];
   private sharedDropletGeo: THREE.SphereGeometry;
+
+  // Pooled HPA compressed-air muzzle smoke puffs & boot-kick ground dust clouds (zero per-frame GC!)
+  private puffs: Puff3D[] = [];
+  private puffTex: THREE.CanvasTexture;
 
   private splatterTextures: THREE.CanvasTexture[];
   private sharedDecalGeo: THREE.PlaneGeometry;
@@ -515,6 +582,9 @@ export class PaintballEngine {
   private firingSpreadBloom = 0;
   private visorDrips: VisorPaintDrip[] = [];
   private nextVisorDripId = 1;
+  private visorWipeDelay = 0;
+  private visorWipeProgress = 0; // 0 when idle, 0..1 animated glove sweeping visor clean
+  private visorWipeDir = 1;
   private playerHpaPsi = 3000;
   private readonly playerMaxHpaPsi = 3000;
   private adsBlend = 0;
@@ -657,9 +727,11 @@ export class PaintballEngine {
 
     // Shared pooled geometries & splatter textures
     this.sharedBallGeo = new THREE.SphereGeometry(0.11, 10, 10);
+    this.sharedTrailGeo = new THREE.CylinderGeometry(0.042, 0.008, 1.0, 6, 1, true);
     this.sharedDropletGeo = new THREE.SphereGeometry(0.055, 6, 6);
     this.sharedDecalGeo = new THREE.PlaneGeometry(1, 1);
     this.splatterTextures = createSplatterTextures();
+    this.puffTex = createSoftPuffTexture();
 
     this.initPools();
     this.initForestPollen();
@@ -675,7 +747,7 @@ export class PaintballEngine {
   }
 
   private initPools(): void {
-    // Projectile pool (56 simultaneous paintballs)
+    // Projectile pool (56 simultaneous paintballs + velocity-aligned aerodynamic air-tracer streaks)
     for (let i = 0; i < 56; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: 0x0ea5e9,
@@ -687,6 +759,19 @@ export class PaintballEngine {
       const mesh = new THREE.Mesh(this.sharedBallGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
+
+      const trailMat = new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const trailMesh = new THREE.Mesh(this.sharedTrailGeo, trailMat);
+      trailMesh.visible = false;
+      this.scene.add(trailMesh);
+
       this.projectilePool.push({
         data: {
           id: 0,
@@ -715,6 +800,8 @@ export class PaintballEngine {
         nearMissed: false,
         mesh,
         mat,
+        trailMesh,
+        trailMat,
       });
     }
 
@@ -744,7 +831,39 @@ export class PaintballEngine {
       });
     }
 
-    // Bounded fading 3D paint splatter decals pool
+    // Soft smoke & woodland boot-dust puff sprite pool (HPA muzzle air mist + footsteps dust)
+    const puffCount = this.isSoftwareGl ? 32 : 64;
+    for (let i = 0; i < puffCount; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.puffTex,
+        color: 0xeef2f6,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.puffs.push({
+        active: false,
+        wx: 0,
+        wy: 0,
+        wz: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.5,
+        startScale: 0.2,
+        endScale: 0.7,
+        baseOpacity: 0.35,
+        drag: 3.5,
+        sprite,
+        mat,
+      });
+    }
+
+    // Bounded fading & live-dripping 3D paint splatter decals pool
     for (let i = 0; i < this.maxDecals; i++) {
       const tex = this.splatterTextures[i % this.splatterTextures.length];
       const mat = new THREE.MeshBasicMaterial({
@@ -768,6 +887,11 @@ export class PaintballEngine {
         createdAt: 0,
         maxAge: 28,
         active: false,
+        baseY: 0,
+        baseScaleX: 0.5,
+        baseScaleY: 0.5,
+        isVertical: false,
+        dripFactor: 0.35,
       });
     }
   }
@@ -947,11 +1071,16 @@ export class PaintballEngine {
       const p = this.projectiles.pop()!;
       p.data.alive = false;
       p.mesh.visible = false;
+      p.trailMesh.visible = false;
       this.projectilePool.push(p);
     }
     for (const dr of this.droplets) {
       dr.active = false;
       dr.mesh.visible = false;
+    }
+    for (const pf of this.puffs) {
+      pf.active = false;
+      pf.sprite.visible = false;
     }
   }
 
@@ -1023,6 +1152,8 @@ export class PaintballEngine {
     this.breathPulse = 0;
     this.firingSpreadBloom = 0;
     this.visorDrips = [];
+    this.visorWipeDelay = 0;
+    this.visorWipeProgress = 0;
     this.setupMatchEntities(true);
 
     this.bannerText = this.arena.name;
@@ -1065,6 +1196,8 @@ export class PaintballEngine {
     this.breathPulse = 0;
     this.firingSpreadBloom = 0;
     this.visorDrips = [];
+    this.visorWipeDelay = 0;
+    this.visorWipeProgress = 0;
     this.setupMatchEntities(false);
     this.emitHud(true);
   }
@@ -1115,7 +1248,7 @@ export class PaintballEngine {
     const isAiming = this.isPlayerAiming();
     const sens = (isAiming ? 0.0022 : 0.004) * this.lookSensitivity;
     this.yaw -= dxPx * sens;
-    this.pitch = Math.max(-0.88, Math.min(0.88, this.pitch - dyPx * sens));
+    this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dyPx * sens));
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
     this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - dxPx * 0.00028));
@@ -1213,19 +1346,27 @@ export class PaintballEngine {
     this.pollenTex?.dispose();
     for (const p of [...this.projectiles, ...this.projectilePool]) {
       this.scene.remove(p.mesh);
+      this.scene.remove(p.trailMesh);
       p.mat.dispose();
+      p.trailMat.dispose();
     }
     for (const dr of this.droplets) {
       this.scene.remove(dr.mesh);
       dr.mat.dispose();
+    }
+    for (const pf of this.puffs) {
+      this.scene.remove(pf.sprite);
+      pf.mat.dispose();
     }
     for (const d of this.decals) {
       this.scene.remove(d.mesh);
       d.mat.dispose();
     }
     for (const t of this.splatterTextures) t.dispose();
+    this.puffTex.dispose();
 
     this.sharedBallGeo.dispose();
+    this.sharedTrailGeo.dispose();
     this.sharedDropletGeo.dispose();
     this.sharedDecalGeo.dispose();
     this.composer?.dispose();
@@ -1377,6 +1518,8 @@ export class PaintballEngine {
     this.adrenaline = 0;
     this.firingSpreadBloom = 0;
     this.visorDrips = [];
+    this.visorWipeDelay = 0;
+    this.visorWipeProgress = 0;
     this.playerHpaPsi = this.playerMaxHpaPsi;
     this.adsBlend = 0;
     this.recoilKick = 0;
@@ -1627,7 +1770,7 @@ export class PaintballEngine {
       if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) return;
       const sens = (this.isPlayerAiming() ? 0.00125 : 0.00225) * this.lookSensitivity;
       this.yaw -= e.movementX * sens;
-      this.pitch = Math.max(-0.92, Math.min(0.92, this.pitch - e.movementY * sens));
+      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - e.movementY * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - e.movementX * 0.0002));
@@ -1646,7 +1789,7 @@ export class PaintballEngine {
       this.lastHoverValid = true;
       const sens = (this.isPlayerAiming() ? 0.0017 : 0.0031) * this.lookSensitivity;
       this.yaw -= dx * sens;
-      this.pitch = Math.max(-0.92, Math.min(0.92, this.pitch - dy * sens));
+      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - dx * 0.00022));
@@ -1669,7 +1812,7 @@ export class PaintballEngine {
       const dy = THREE.MathUtils.clamp(e.clientY - this.lastHoverY, -260, 260);
       const sens = (this.isPlayerAiming() ? 0.00145 : 0.00265) * this.lookSensitivity;
       this.yaw -= dx * sens;
-      this.pitch = Math.max(-0.88, Math.min(0.88, this.pitch - dy * sens));
+      this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.028, Math.min(0.028, this.swayX - dx * 0.00018));
@@ -1937,17 +2080,40 @@ export class PaintballEngine {
       this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
     }
 
-    // Animate gravity-streaming paint drips sliding down the mask glass
+    // Animate gravity-streaming paint drips + automatic gloved-hand visor wipe after brief delay!
     if (this.visorDrips.length > 0) {
       for (let i = this.visorDrips.length - 1; i >= 0; i--) {
         const d = this.visorDrips[i];
-        d.dripProgress = Math.min(1, d.dripProgress + dt * (0.22 + (d.seed % 0.14)));
-        if (d.dripProgress > 0.72) {
-          d.opacity = Math.max(0, d.opacity - dt * 0.085);
-          if (d.opacity <= 0.02) {
+        d.dripProgress = Math.min(1, d.dripProgress + dt * (0.26 + (d.seed % 0.14)));
+      }
+      if (this.visorWipeProgress <= 0 && this.gameState === 'PLAYING') {
+        this.visorWipeDelay -= dt;
+        if (this.visorWipeDelay <= 0) {
+          this.visorWipeProgress = 0.008;
+          this.visorWipeDir = this.visorWipeDir > 0 ? -1 : 1;
+          paintballAudio.playVisorWipe();
+        }
+      }
+    }
+    if (this.visorWipeProgress > 0) {
+      this.visorWipeProgress += dt / 0.68;
+      // Smoothly clear every paint drip as the gloved hand sweeps across its screen X coordinate
+      const ease = this.visorWipeProgress * this.visorWipeProgress * (3 - 2 * this.visorWipeProgress);
+      const sweepPct = this.visorWipeDir > 0 ? ease * 114 - 7 : 107 - ease * 114;
+      for (let i = this.visorDrips.length - 1; i >= 0; i--) {
+        const d = this.visorDrips[i];
+        const passed = this.visorWipeDir > 0 ? sweepPct >= d.xPct - 4 : sweepPct <= d.xPct + 4;
+        if (passed) {
+          d.opacity = Math.max(0, d.opacity - dt * 11.5);
+          if (d.opacity <= 0.03) {
             this.visorDrips.splice(i, 1);
           }
         }
+      }
+      if (this.visorWipeProgress >= 1) {
+        this.visorWipeProgress = 0;
+        this.visorDrips = [];
+        this.emitHud(true);
       }
     }
 
@@ -2016,6 +2182,7 @@ export class PaintballEngine {
     this.updatePowerUps(dt);
     this.updateProjectiles(dt);
     this.updateDroplets(dt);
+    this.updatePuffs(dt);
     this.updateDecalsFade();
     this.updateForestPollen();
     this.update3DCharacterModels(dt);
@@ -2028,7 +2195,8 @@ export class PaintballEngine {
     }
 
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.1) {
+    const hudInterval = this.visorWipeProgress > 0 ? 0.032 : 0.1;
+    if (this.hudEmitAccum >= hudInterval) {
       this.hudEmitAccum = 0;
       this.emitHud(false);
     }
@@ -2114,22 +2282,32 @@ export class PaintballEngine {
     loco.actualVy += (rawVy - loco.actualVy) * velSmooth;
 
     const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
-    if (actualSpeed > 10) {
+    if (actualSpeed > 8) {
       const fwdDot =
         (loco.actualVx * Math.cos(p.aimAngle) + loco.actualVy * Math.sin(p.aimAngle)) /
         actualSpeed;
       // Only treat as backpedaling when actually facing & shooting while stepping backward
-      loco.backpedaling = fwdDot < -0.52 && (p.isHuman || p.aiState === 'peek' || p.muzzleFlashTimer > 0);
+      loco.backpedaling =
+        fwdDot < -0.55 && (p.isHuman || p.aiState === 'peek' || p.muzzleFlashTimer > 0);
       const phaseDir = loco.backpedaling ? -1 : 1;
-      // Lock 1 full 2-step gait cycle (2*PI) to 1.72m of actual ground travel -> grounded boots, zero skating!
-      const stepMeters = actualSpeed * WORLD_SCALE * dt;
-      p.walkPhase += phaseDir * (stepMeters / 1.72) * Math.PI * 2;
+      // Exact kinematic no-slip synchronization: during stanceRatio (0.56), world travel === stepSpan!
+      const worldSpeed = actualSpeed * WORLD_SCALE;
+      const stepSpan = computeAnatomicalStepSpan(worldSpeed, loco.crouchBlend);
+      const cycleMeters = Math.max(0.36, stepSpan / IK_STANCE_RATIO);
+      p.walkPhase += phaseDir * ((worldSpeed * dt) / cycleMeters) * Math.PI * 2;
       if (p.isHuman && this.playerJumpY <= 0.04) {
         const stepHalf = Math.floor(p.walkPhase / Math.PI);
         if (stepHalf !== this.lastHumanStepHalf) {
           this.lastHumanStepHalf = stepHalf;
           const speedRatio = Math.min(1.4, actualSpeed / BASE_MOVE_SPEED_2D);
           paintballAudio.playFootstep(this.arena.theme.surfaceType, speedRatio, this.isSprinting);
+          if (this.arena.theme.surfaceType !== 'concrete' && speedRatio > 0.35) {
+            this.spawnBootDustPuff(
+              toWorldX(p.x) + (Math.random() - 0.5) * 0.25,
+              toWorldZ(p.y) + (Math.random() - 0.5) * 0.25,
+              this.isSprinting ? 1.15 : 0.72
+            );
+          }
         }
       }
     } else {
@@ -2140,22 +2318,51 @@ export class PaintballEngine {
   private getLocoState(p: PlayerEntity) {
     let state = this.locoStates.get(p.id);
     if (!state) {
+      const sideInit = (Math.round(p.spawnY) % 2 === 0 ? 1 : -1) as 1 | -1;
       state = {
         actualVx: 0,
         actualVy: 0,
         legsYaw: Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle)),
         stuckTimer: 0,
-        avoidSign: p.spawnY % 2 === 0 ? 1 : -1,
+        avoidSign: sideInit,
         backpedaling: false,
         springY: 0,
         springVel: 0,
         lastStepIdx: Math.floor(p.walkPhase / Math.PI),
         crouchBlend: p.crouching ? 1 : 0,
         strideBlend: 0,
+        sprintBlend: 0,
+        strafeBank: 0,
+        leftPlanted: false,
+        leftPlantWx: toWorldX(p.x),
+        leftPlantWz: toWorldZ(p.y),
+        rightPlanted: false,
+        rightPlantWx: toWorldX(p.x),
+        rightPlantWz: toWorldZ(p.y),
+        underFireTimer: 0,
+        threatX: p.team === 'blue' ? WORLD_WIDTH * 0.8 : WORLD_WIDTH * 0.2,
+        threatY: WORLD_HEIGHT * 0.5,
+        coverIsLow: false,
+        coverCyclePhase: 'duck',
+        coverCycleTimer: 0.7 + Math.random() * 0.5,
+        strafeDir: sideInit,
+        strafeSwitchTimer: 0.8 + Math.random() * 0.6,
+        evadeCrouchTimer: 0,
+        urgentSprint: false,
+        aimBraceBlend: 0,
       };
       this.locoStates.set(p.id, state);
     }
     return state;
+  }
+
+  private collectTeammateCoverPositions(p: PlayerEntity): Vec2[] {
+    const out: Vec2[] = [];
+    for (const other of this.players) {
+      if (other === p || !other.alive || other.team !== p.team) continue;
+      out.push({ x: other.aiTargetX || other.x, y: other.aiTargetY || other.y });
+    }
+    return out;
   }
 
   private updateHumanControls(p: PlayerEntity, dt: number): void {
@@ -2243,6 +2450,12 @@ export class PaintballEngine {
           this.landSpringVel = -Math.min(2.45, impactSpeed * 0.28);
           this.landPitchKick = Math.min(0.082, impactSpeed * 0.0085);
           paintballAudio.playLand(Math.min(1.35, impactSpeed / 7.2));
+          if (this.arena.theme.surfaceType !== 'concrete') {
+            const hx = toWorldX(p.x);
+            const hz = toWorldZ(p.y);
+            this.spawnBootDustPuff(hx - 0.18, hz, 1.3);
+            this.spawnBootDustPuff(hx + 0.18, hz, 1.3);
+          }
         }
       }
     }
@@ -2289,7 +2502,7 @@ export class PaintballEngine {
 
   private updateBotAI(p: PlayerEntity, dt: number): void {
     const weapon = WEAPONS[p.weaponId];
-    // Realistic human tactical pace (~4.6 m/s jog between bunkers, ~2.8 m/s cautious peek -> zero ant-scurrying!)
+    // Realistic human tactical pace: ~4.5 m/s jog, ~5.6 m/s urgent sprint-to-cover, ~2.9 m/s tactical strafe
     const speedBase = BASE_MOVE_SPEED_2D * 0.68 * weapon.moveSpeedMult * this.arena.aiSpeedMult;
     const speed = p.speedBoostTimer > 0 ? speedBase * 1.18 : speedBase;
     p.aiDodgeCooldown = Math.max(0, p.aiDodgeCooldown - dt);
@@ -2314,60 +2527,83 @@ export class PaintballEngine {
     }
 
     const loco = this.getLocoState(p);
+    loco.underFireTimer = Math.max(0, loco.underFireTimer - dt);
+    loco.evadeCrouchTimer = Math.max(0, loco.evadeCrouchTimer - dt);
+    loco.strafeSwitchTimer -= dt;
+
     const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
     const dxToTarget = p.aiTargetX - p.x;
     const dyToTarget = p.aiTargetY - p.y;
     const distToTarget = Math.hypot(dxToTarget, dyToTarget);
-    const los = hasLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
+    const fullLos = hasLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
+    const standingLos = hasStandingLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
 
-    // Calm tactical cover-duck if exposed in the open under incoming fire (with 2.8s cooldown — never dizzying zigzag spam!)
-    if (
-      p.aiDodgeCooldown <= 0 &&
-      p.aiState !== 'cover' &&
-      los &&
-      this.arena.aiDodgeSkill > 0.2
-    ) {
-      const incoming = findIncomingDodgeVector(p.x, p.y, p.team, this.activePaintballData);
-      if (incoming && Math.random() < this.arena.aiDodgeSkill * 0.22) {
-        const safeCover = findCoverPosition(
-          p.x,
-          p.y,
-          enemy.x,
-          enemy.y,
-          this.arena.bunkers,
-          p.team,
-          0.35
-        );
-        p.aiState = 'cover';
-        p.aiTargetX = safeCover.x;
-        p.aiTargetY = safeCover.y;
-        p.aiStateTimer = 2.0 + Math.random() * 1.1;
-        p.aiDodgeCooldown = 2.8;
-        p.aiPeekCount = 0;
-      }
+    // Detect incoming projectiles aimed directly at this bot -> triggers immediate under-fire reflex
+    const incoming = findIncomingDodgeVector(p.x, p.y, p.team, this.activePaintballData);
+    if (incoming) {
+      loco.underFireTimer = Math.max(loco.underFireTimer, 2.2);
+      loco.threatX = enemy.x;
+      loco.threatY = enemy.y;
     }
 
+    // 1. UNDER-FIRE COVER REFLEX: Immediately sprint to nearest wooden hut or tire stack when taking fire in the open!
+    const exposedUnderFire =
+      loco.underFireTimer > 0.35 &&
+      fullLos &&
+      (p.aiState !== 'cover' || distToTarget > 32) &&
+      p.aiDodgeCooldown <= 0;
+
+    if (exposedUnderFire) {
+      const occupied = this.collectTeammateCoverPositions(p);
+      const safeCover = findCoverPosition(
+        p.x,
+        p.y,
+        loco.threatX || enemy.x,
+        loco.threatY || enemy.y,
+        this.arena.bunkers,
+        p.team,
+        0.25,
+        { urgentUnderFire: true, occupiedPositions: occupied }
+      );
+      p.aiState = 'cover';
+      p.aiTargetX = safeCover.x;
+      p.aiTargetY = safeCover.y;
+      p.aiStateTimer = 2.6 + Math.random() * 1.4;
+      p.aiDodgeCooldown = 1.9;
+      p.aiPeekCount = 0;
+      loco.urgentSprint = true;
+      loco.coverIsLow = !safeCover.isTallCover;
+      loco.coverCyclePhase = 'duck';
+      loco.coverCycleTimer = 0.75 + Math.random() * 0.55;
+      p.crouching = false;
+    }
+
+    // 2. HIGH-LEVEL TACTICAL STATE TRANSITIONS
     p.aiStateTimer -= dt;
     if (p.aiStateTimer <= 0) {
-      // Check for nearby active powerup only if close and safe
       const nearbyPu = this.powerUps.find(
-        (pu) => pu.active && Math.hypot(pu.x - p.x, pu.y - p.y) < 210
+        (pu) => pu.active && Math.hypot(pu.x - p.x, pu.y - p.y) < 195
       );
-      if (nearbyPu && (p.ammo < 10 || Math.random() < 0.22)) {
+      if (nearbyPu && loco.underFireTimer <= 0 && (p.ammo < 12 || Math.random() < 0.2)) {
         p.aiState = 'powerup';
         p.aiTargetX = nearbyPu.x;
         p.aiTargetY = nearbyPu.y;
         p.aiStateTimer = 2.4;
+        loco.urgentSprint = false;
         p.crouching = false;
-      } else if (p.aiState === 'cover' && p.aiPeekCount < 2) {
-        // Deliberate, realistic side-step peek just past the bunker edge (1.6m) then plant feet to fire
+      } else if (p.aiState === 'cover' && p.aiPeekCount < 2 && p.reloadTimer <= 0) {
+        // Side-step out past a tall wooden hut / barricade OR engage with lateral strafe maneuvers
         p.aiState = 'peek';
         p.aiPeekCount += 1;
         p.aiPeekSign = p.aiPeekCount === 1 ? (Math.random() > 0.5 ? 1 : -1) : -p.aiPeekSign;
+        loco.strafeDir = p.aiPeekSign;
+        loco.strafeSwitchTimer = 0.75 + Math.random() * 0.55;
+        loco.urgentSprint = false;
+
         const toEnemyAngle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
         const perpX = -Math.sin(toEnemyAngle);
         const perpY = Math.cos(toEnemyAngle);
-        const peekDist = 42;
+        const peekDist = 48;
         let peekPos = clampToField(
           p.x + perpX * p.aiPeekSign * peekDist,
           p.y + perpY * p.aiPeekSign * peekDist,
@@ -2375,6 +2611,7 @@ export class PaintballEngine {
         );
         if (pointHitsAnyBunker(peekPos.x, peekPos.y, p.radius + 4, this.arena.bunkers)) {
           p.aiPeekSign = -p.aiPeekSign;
+          loco.strafeDir = p.aiPeekSign;
           peekPos = clampToField(
             p.x + perpX * p.aiPeekSign * peekDist,
             p.y + perpY * p.aiPeekSign * peekDist,
@@ -2383,11 +2620,12 @@ export class PaintballEngine {
         }
         p.aiTargetX = peekPos.x;
         p.aiTargetY = peekPos.y;
-        p.aiStateTimer = 1.65 + Math.random() * 0.85;
+        p.aiStateTimer = 1.7 + Math.random() * 0.9;
         p.crouching = false;
       } else {
-        // Reposition cleanly from cover to cover with realistic hold durations (2.0–3.3s)
-        const aggression = p.role === 'rusher' ? 0.78 : p.role === 'flanker' ? 0.62 : 0.4;
+        // Reposition cleanly from cover to cover (wooden huts, tire stacks, barricades, spools)
+        const aggression = p.role === 'rusher' ? 0.78 : p.role === 'flanker' ? 0.62 : 0.42;
+        const occupied = this.collectTeammateCoverPositions(p);
         const cover = findCoverPosition(
           p.x,
           p.y,
@@ -2395,25 +2633,149 @@ export class PaintballEngine {
           enemy.y,
           this.arena.bunkers,
           p.team,
-          aggression
+          aggression,
+          { urgentUnderFire: loco.underFireTimer > 0.2, occupiedPositions: occupied }
         );
         p.aiState = 'cover';
         p.aiTargetX = cover.x;
         p.aiTargetY = cover.y;
-        p.aiStateTimer = 2.1 + Math.random() * 1.3;
+        p.aiStateTimer = 2.6 + Math.random() * 1.6;
         p.aiPeekCount = 0;
+        loco.urgentSprint = loco.underFireTimer > 0.2;
+        loco.coverIsLow = !cover.isTallCover;
+        loco.coverCyclePhase = 'duck';
+        loco.coverCycleTimer = 0.7 + Math.random() * 0.55;
       }
     }
 
-    // Plant feet firmly when peeking with clear LOS, or once arrived at cover/target
-    const holdPeekShot = p.aiState === 'peek' && los && enemyDist < weapon.range * 1.05;
+    // 3. MOVEMENT EXECUTION: COVER CROUCH/POP-UP vs EVASIVE LEFT-RIGHT STRAFING vs COVER-TO-COVER ADVANCE
     const dx = p.aiTargetX - p.x;
     const dy = p.aiTargetY - p.y;
     const dist = Math.hypot(dx, dy);
+    const toEnemyAngle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+    const fwdEnemyX = Math.cos(toEnemyAngle);
+    const fwdEnemyY = Math.sin(toEnemyAngle);
+    const perpEnemyX = -Math.sin(toEnemyAngle);
+    const perpEnemyY = Math.cos(toEnemyAngle);
 
-    if (!holdPeekShot && dist > 16) {
+    const atCover = p.aiState === 'cover' && dist <= 26;
+    const activeStrafeEngage =
+      p.aiState === 'peek' && (fullLos || standingLos) && enemyDist < weapon.range * 1.08;
+
+    if (atCover) {
+      // Safely behind wooden hut / tire stack: brake cleanly & run realistic CROUCH-DOWN <-> STAND POP-UP cycle!
+      loco.stuckTimer = 0;
+      loco.urgentSprint = false;
+      const brake = Math.exp(-10 * dt);
+      p.vx *= brake;
+      p.vy *= brake;
+
+      loco.coverCycleTimer -= dt;
+      if (p.reloadTimer > 0) {
+        // Always duck low behind cover while reloading!
+        loco.coverCyclePhase = 'duck';
+        p.crouching = true;
+      } else if (loco.coverIsLow) {
+        // Behind tire stack / spool / barrel: alternate crouching safely down <-> popping up to shoot over cover!
+        if (loco.coverCycleTimer <= 0) {
+          if (loco.coverCyclePhase === 'duck') {
+            loco.coverCyclePhase = 'popup';
+            loco.coverCycleTimer = 0.9 + Math.random() * 0.6;
+          } else {
+            loco.coverCyclePhase = 'duck';
+            loco.coverCycleTimer = 0.65 + Math.random() * 0.55;
+          }
+        }
+        p.crouching = loco.coverCyclePhase === 'duck';
+        // Subtle lateral micro-shift while popped up over a tire stack so head position varies
+        if (loco.coverCyclePhase === 'popup' && standingLos) {
+          if (loco.strafeSwitchTimer <= 0) {
+            loco.strafeDir = -loco.strafeDir;
+            loco.strafeSwitchTimer = 0.65 + Math.random() * 0.45;
+          }
+          const shiftProbeX = p.x + perpEnemyX * loco.strafeDir * 24;
+          const shiftProbeY = p.y + perpEnemyY * loco.strafeDir * 24;
+          if (!pointHitsAnyBunker(shiftProbeX, shiftProbeY, p.radius + 2, this.arena.bunkers)) {
+            const blend = 1 - Math.exp(-7 * dt);
+            p.vx += (perpEnemyX * loco.strafeDir * speed * 0.34 - p.vx) * blend;
+            p.vy += (perpEnemyY * loco.strafeDir * speed * 0.34 - p.vy) * blend;
+          }
+        }
+      } else {
+        // Behind tall wooden hut / barricade: duck down while resting or under heavy fire, rise right before side-peeking
+        if (loco.coverCycleTimer <= 0) {
+          loco.coverCyclePhase = loco.coverCyclePhase === 'duck' ? 'popup' : 'duck';
+          loco.coverCycleTimer =
+            loco.coverCyclePhase === 'duck'
+              ? 0.75 + Math.random() * 0.5
+              : 0.55 + Math.random() * 0.4;
+        }
+        p.crouching = loco.coverCyclePhase === 'duck' || loco.underFireTimer > 1.0;
+      }
+    } else if (activeStrafeEngage) {
+      // ACTIVE LEFT-RIGHT EVASIVE STRAFE MANEUVERS during gunfights (hard to hit, never robotic standing still!)
+      loco.stuckTimer = 0;
+      loco.urgentSprint = false;
+
+      if (loco.strafeSwitchTimer <= 0) {
+        loco.strafeDir = -loco.strafeDir;
+        loco.strafeSwitchTimer = 0.65 + Math.random() * 0.65;
+        // Occasional mid-strafe tactical crouch-dip when exchanging fire!
+        if (
+          (loco.underFireTimer > 0 || Math.random() < 0.32) &&
+          loco.evadeCrouchTimer <= 0
+        ) {
+          loco.evadeCrouchTimer = 0.42 + Math.random() * 0.32;
+        }
+      }
+
+      // Check bunker / wall clearance in current strafe direction; flip smoothly if blocked
+      const strafeProbeX = p.x + perpEnemyX * loco.strafeDir * 36;
+      const strafeProbeY = p.y + perpEnemyY * loco.strafeDir * 36;
+      const outOfBounds =
+        strafeProbeX < WALL_THICKNESS + 24 ||
+        strafeProbeX > WORLD_WIDTH - WALL_THICKNESS - 24 ||
+        strafeProbeY < WALL_THICKNESS + 24 ||
+        strafeProbeY > WORLD_HEIGHT - WALL_THICKNESS - 24;
+      if (outOfBounds || pointHitsAnyBunker(strafeProbeX, strafeProbeY, p.radius + 4, this.arena.bunkers)) {
+        loco.strafeDir = -loco.strafeDir;
+        loco.strafeSwitchTimer = 0.7 + Math.random() * 0.5;
+      }
+
+      // Blend perpendicular strafe with gentle combat distance maintenance
+      const idealRange = p.role === 'rusher' ? 230 : p.role === 'flanker' ? 310 : 380;
+      const rangeBias = THREE.MathUtils.clamp((enemyDist - idealRange) / 260, -0.35, 0.35);
+      let moveX = perpEnemyX * loco.strafeDir * 0.94 + fwdEnemyX * rangeBias;
+      let moveY = perpEnemyY * loco.strafeDir * 0.94 + fwdEnemyY * rangeBias;
+      const mLen = Math.hypot(moveX, moveY) || 1;
+      moveX /= mLen;
+      moveY /= mLen;
+
+      p.crouching = loco.evadeCrouchTimer > 0;
+      const strafeSpeed = speed * (p.crouching ? 0.52 : 0.74);
+      const blend = 1 - Math.exp(-7.2 * dt);
+      p.vx += (moveX * strafeSpeed - p.vx) * blend;
+      p.vy += (moveY * strafeSpeed - p.vy) * blend;
+    } else if (dist > 16) {
+      // Tactical advance or urgent sprint to cover (with smooth evasive weave if exposed under fire)
       let dirX = dx / dist;
       let dirY = dy / dist;
+
+      // Subtle lateral evasive weave while crossing open ground under fire so bots don't run straight into bullets
+      if (fullLos && dist > 65 && (loco.underFireTimer > 0 || p.aiState === 'cover')) {
+        if (loco.strafeSwitchTimer <= 0) {
+          loco.strafeDir = -loco.strafeDir;
+          loco.strafeSwitchTimer = 0.75 + Math.random() * 0.55;
+        }
+        const weaveAmt = loco.urgentSprint ? 0.24 : 0.32;
+        const baseDirX = dirX;
+        const baseDirY = dirY;
+        dirX = baseDirX - baseDirY * loco.strafeDir * weaveAmt;
+        dirY = baseDirY + baseDirX * loco.strafeDir * weaveAmt;
+        const wLen = Math.hypot(dirX, dirY) || 1;
+        dirX /= wLen;
+        dirY /= wLen;
+      }
 
       const probeDist = Math.min(34, dist * 0.8);
       if (
@@ -2471,25 +2833,20 @@ export class PaintballEngine {
         loco.stuckTimer = Math.max(0, loco.stuckTimer - dt * 2);
       }
 
-      // Smooth human walk/jog speed scaling with gentle arrival deceleration
       const arrivalScale = dist < 44 ? 0.55 + (dist / 44) * 0.45 : 1.0;
-      const moveMult = (p.aiState === 'peek' ? 0.62 : 1.0) * arrivalScale;
-      const targetVx = dirX * speed * moveMult;
-      const targetVy = dirY * speed * moveMult;
-      const blend = 1 - Math.exp(-6.5 * dt);
+      const sprintMult = loco.urgentSprint ? 1.24 : p.aiState === 'peek' ? 0.72 : 1.0;
+      const targetVx = dirX * speed * sprintMult * arrivalScale;
+      const targetVy = dirY * speed * sprintMult * arrivalScale;
+      const blend = 1 - Math.exp(-(loco.urgentSprint ? 8.5 : 6.8) * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
       p.crouching = false;
     } else {
       loco.stuckTimer = 0;
+      loco.urgentSprint = false;
       const brake = Math.exp(-9.5 * dt);
       p.vx *= brake;
       p.vy *= brake;
-      if (p.aiState === 'cover' && distToTarget <= 22) {
-        p.crouching = true;
-      } else if (holdPeekShot) {
-        p.crouching = false;
-      }
     }
 
     // Smooth human aim tracking toward enemy (never instant robotic snapping)
@@ -2497,14 +2854,19 @@ export class PaintballEngine {
     let diff = desiredAngle - p.aimAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    p.aimAngle += diff * Math.min(1, dt * 5.2);
+    p.aimAngle += diff * Math.min(1, dt * 5.6);
     p.aimPitch = 0;
 
-    // Fire deliberate bursts when clear line of sight and facing target
-    if (los && enemyDist < weapon.range * 1.05 && Math.abs(diff) < 0.34) {
+    // Fire deliberate bursts when standing with clear shot over low cover OR full LOS in open/peek (never shoot into own cover while ducked!)
+    const canShootTarget =
+      !loco.urgentSprint &&
+      enemyDist < weapon.range * 1.06 &&
+      Math.abs(diff) < 0.36 &&
+      (fullLos || (!p.crouching && standingLos));
+
+    if (canShootTarget) {
       p.aiReactionTimer -= dt;
       if (p.aiReactionTimer <= 0) {
-        p.crouching = false;
         this.tryFireWeapon(p);
       }
     } else {
@@ -2667,6 +3029,11 @@ export class PaintballEngine {
         damage: spec.damage,
         maxRange: spec.range * WORLD_SCALE,
       });
+
+      // HPA Compressed-Air Muzzle Smoke / Vapor Puff bursting from barrel tip on shot!
+      if (i === 0) {
+        this.spawnMuzzleAirSmoke(startX, startY, startZ, dirX, dirY, dirZ, p.isHuman);
+      }
     }
 
     if (p.ammo <= 0) {
@@ -2715,6 +3082,13 @@ export class PaintballEngine {
     proj.mat.emissive.set(cfg.owner.paintLight);
     proj.mesh.position.set(cfg.wx, cfg.wy, cfg.wz);
     proj.mesh.visible = true;
+
+    // Velocity-aligned translucent paintball air-tracer streak behind the round
+    proj.trailMat.color.set(cfg.owner.paintLight);
+    proj.trailMat.opacity = 0.34;
+    proj.trailMesh.position.set(cfg.wx, cfg.wy, cfg.wz);
+    proj.trailMesh.scale.set(1, 0.2, 1);
+    proj.trailMesh.visible = true;
 
     this.projectiles.push(proj);
   }
@@ -2872,32 +3246,37 @@ export class PaintballEngine {
           const dSq = (p.wx - tx) * (p.wx - tx) + (p.wz - tz) * (p.wz - tz);
           const hitR = target.isHuman ? 0.56 : 0.64;
 
-          const maxH = target.crouching ? 1.32 : 1.92;
+          const maxH = target.crouching ? 1.16 : 1.92;
           if (p.wy >= 0.05 && p.wy <= maxH && dSq <= hitR * hitR) {
             this.applyPlayerHit(target, p);
             hit = true;
             break;
           }
 
-          // Near-miss suppression: enemy paintball zipping closely past the player's helmet/mask!
-          if (
-            target.isHuman &&
-            !p.nearMissed &&
-            this.gameState === 'PLAYING' &&
-            dSq > hitR * hitR &&
-            dSq < 5.6
-          ) {
-            const hy = this.currentEyeHeight + this.playerJumpY;
-            const dy = p.wy - hy;
-            const dist3D = Math.sqrt(dSq + dy * dy);
-            if (dist3D < 2.35) {
-              p.nearMissed = true;
-              this.suppression = Math.min(1, this.suppression + 0.58);
-              this.adrenaline = Math.min(1, this.adrenaline + 0.45);
-              this.shakeIntensity = Math.max(this.shakeIntensity, 0.018);
-              if (this.nearMissCooldown <= 0) {
-                this.nearMissCooldown = 0.16;
-                paintballAudio.playNearMiss([p.wx, p.wy, p.wz]);
+          // Near-miss suppression: enemy paintball zipping closely past the player OR a bot!
+          if (!p.nearMissed && dSq > hitR * hitR && dSq < 6.8) {
+            if (target.isHuman && this.gameState === 'PLAYING' && dSq < 5.6) {
+              const hy = this.currentEyeHeight + this.playerJumpY;
+              const dy = p.wy - hy;
+              const dist3D = Math.sqrt(dSq + dy * dy);
+              if (dist3D < 2.35) {
+                p.nearMissed = true;
+                this.suppression = Math.min(1, this.suppression + 0.58);
+                this.adrenaline = Math.min(1, this.adrenaline + 0.45);
+                this.shakeIntensity = Math.max(this.shakeIntensity, 0.018);
+                if (this.nearMissCooldown <= 0) {
+                  this.nearMissCooldown = 0.16;
+                  paintballAudio.playNearMiss([p.wx, p.wy, p.wz]);
+                }
+              }
+            } else if (!target.isHuman) {
+              // Bot senses incoming hostile fire whizzing past -> triggers under-fire cover reflex!
+              const botLoco = this.getLocoState(target);
+              const shooter = this.players.find((pl) => pl.id === p.data.ownerId);
+              botLoco.underFireTimer = Math.max(botLoco.underFireTimer, 2.6);
+              if (shooter) {
+                botLoco.threatX = shooter.x;
+                botLoco.threatY = shooter.y;
               }
             }
           }
@@ -2911,10 +3290,27 @@ export class PaintballEngine {
       if (hit) {
         p.data.alive = false;
         p.mesh.visible = false;
+        p.trailMesh.visible = false;
         this.projectiles.splice(i, 1);
         this.projectilePool.push(p);
       } else {
         p.mesh.position.set(p.wx, p.wy, p.wz);
+        // Orient aerodynamic paintball air-tracer streak smoothly along velocity vector
+        const spd = Math.hypot(p.vx, p.vy, p.vz);
+        if (spd > 1) {
+          const trailLen = Math.min(1.65, Math.max(0.28, p.data.traveled * 0.55), spd * 0.044);
+          const invS = 1 / spd;
+          _vecA.set(p.vx * invS, p.vy * invS, p.vz * invS);
+          p.trailMesh.position.set(
+            p.wx - _vecA.x * trailLen * 0.52,
+            p.wy - _vecA.y * trailLen * 0.52,
+            p.wz - _vecA.z * trailLen * 0.52
+          );
+          _trailQuat.setFromUnitVectors(_upVec, _vecA);
+          p.trailMesh.quaternion.copy(_trailQuat);
+          p.trailMesh.scale.set(1, trailLen, 1);
+          p.trailMat.opacity = Math.min(0.42, 0.16 + p.data.traveled * 0.06);
+        }
       }
     }
   }
@@ -2985,6 +3381,10 @@ export class PaintballEngine {
       if (this.visorDrips.length > 7) {
         this.visorDrips.splice(0, this.visorDrips.length - 7);
       }
+      // Schedule automatic gloved-hand visor wipe ~1.25s after impact so player sees splatter then wipes it clean!
+      if (this.visorWipeProgress <= 0) {
+        this.visorWipeDelay = 1.25;
+      }
       paintballAudio.playSplat('hit', true);
     }
 
@@ -2998,26 +3398,39 @@ export class PaintballEngine {
     if (target.hp <= 0) {
       this.eliminatePlayer(target, attacker);
     } else {
-      // Calm tactical retreat into nearby cover when struck (never frantic zigzag sprinting!)
-      if (!target.isHuman && target.aiDodgeCooldown <= 0) {
+      // Urgent tactical dash to the nearest wooden hut or tire stack when struck!
+      if (!target.isHuman) {
         const threatX = attacker ? attacker.x : to2DX(proj.wx);
         const threatY = attacker ? attacker.y : to2DY(proj.wz);
-        const newCover = findCoverPosition(
-          target.x + (Math.random() - 0.5) * 90,
-          target.y + (Math.random() - 0.5) * 90,
-          threatX,
-          threatY,
-          this.arena.bunkers,
-          target.team,
-          0.32
-        );
-        target.aiState = 'cover';
-        target.aiTargetX = newCover.x;
-        target.aiTargetY = newCover.y;
-        target.aiStateTimer = 1.9 + Math.random() * 0.9;
-        target.aiDodgeCooldown = 2.6;
-        target.aiPeekCount = 0;
-        target.crouching = false;
+        const targetLoco = this.getLocoState(target);
+        targetLoco.underFireTimer = 3.2;
+        targetLoco.threatX = threatX;
+        targetLoco.threatY = threatY;
+
+        if (target.aiDodgeCooldown <= 0) {
+          const occupied = this.collectTeammateCoverPositions(target);
+          const newCover = findCoverPosition(
+            target.x,
+            target.y,
+            threatX,
+            threatY,
+            this.arena.bunkers,
+            target.team,
+            0.25,
+            { urgentUnderFire: true, occupiedPositions: occupied }
+          );
+          target.aiState = 'cover';
+          target.aiTargetX = newCover.x;
+          target.aiTargetY = newCover.y;
+          target.aiStateTimer = 2.4 + Math.random() * 1.1;
+          target.aiDodgeCooldown = 2.0;
+          target.aiPeekCount = 0;
+          target.crouching = false;
+          targetLoco.urgentSprint = true;
+          targetLoco.coverIsLow = !newCover.isTallCover;
+          targetLoco.coverCyclePhase = 'duck';
+          targetLoco.coverCycleTimer = 0.85 + Math.random() * 0.55;
+        }
       }
       this.emitHud(true);
     }
@@ -3128,6 +3541,8 @@ export class PaintballEngine {
       this.adrenaline = 0;
       this.firingSpreadBloom = 0;
       this.visorDrips = [];
+      this.visorWipeDelay = 0;
+      this.visorWipeProgress = 0;
       this.playerHpaPsi = this.playerMaxHpaPsi;
       paintballAudio.playRespawn();
       this.emitHud(true);
@@ -3275,6 +3690,95 @@ export class PaintballEngine {
     }
   }
 
+  private spawnMuzzleAirSmoke(
+    wx: number,
+    wy: number,
+    wz: number,
+    dirX: number,
+    dirY: number,
+    dirZ: number,
+    isHuman: boolean
+  ): void {
+    const count = isHuman ? 2 : 1;
+    let spawned = 0;
+    for (let i = 0; i < this.puffs.length && spawned < count; i++) {
+      const pf = this.puffs[i];
+      if (pf.active) continue;
+      pf.active = true;
+      const fwdPush = isHuman ? 0.14 + spawned * 0.12 : 0.08;
+      pf.wx = wx + dirX * fwdPush + (Math.random() - 0.5) * 0.05;
+      pf.wy = wy + dirY * fwdPush + (Math.random() - 0.5) * 0.04;
+      pf.wz = wz + dirZ * fwdPush + (Math.random() - 0.5) * 0.05;
+      const spd = 2.2 + Math.random() * 1.9;
+      pf.vx = dirX * spd + (Math.random() - 0.5) * 0.65;
+      pf.vy = dirY * spd + 0.35 + Math.random() * 0.35;
+      pf.vz = dirZ * spd + (Math.random() - 0.5) * 0.65;
+      pf.life = 0;
+      pf.maxLife = 0.28 + Math.random() * 0.18;
+      pf.startScale = isHuman ? 0.11 : 0.15;
+      pf.endScale = isHuman ? 0.44 : 0.56;
+      pf.baseOpacity = isHuman ? 0.3 : 0.26;
+      pf.drag = 5.4;
+      pf.mat.color.setHex(0xe8eef4);
+      pf.mat.opacity = pf.baseOpacity;
+      pf.sprite.position.set(pf.wx, pf.wy, pf.wz);
+      pf.sprite.scale.setScalar(pf.startScale);
+      pf.sprite.visible = true;
+      spawned++;
+    }
+  }
+
+  private spawnBootDustPuff(wx: number, wz: number, intensity = 1.0): void {
+    for (let i = 0; i < this.puffs.length; i++) {
+      const pf = this.puffs[i];
+      if (pf.active) continue;
+      pf.active = true;
+      pf.wx = wx;
+      pf.wy = 0.09;
+      pf.wz = wz;
+      pf.vx = (Math.random() - 0.5) * 0.9 * intensity;
+      pf.vy = (0.35 + Math.random() * 0.42) * intensity;
+      pf.vz = (Math.random() - 0.5) * 0.9 * intensity;
+      pf.life = 0;
+      pf.maxLife = 0.48 + Math.random() * 0.28;
+      pf.startScale = 0.22 * intensity;
+      pf.endScale = 0.78 * intensity;
+      pf.baseOpacity = Math.min(0.36, 0.24 * intensity);
+      pf.drag = 2.8;
+      pf.mat.color.setHex(this.arena.theme.surfaceType === 'woodland' ? 0xb59572 : 0xa59b80);
+      pf.mat.opacity = pf.baseOpacity;
+      pf.sprite.position.set(pf.wx, pf.wy, pf.wz);
+      pf.sprite.scale.setScalar(pf.startScale);
+      pf.sprite.visible = true;
+      return;
+    }
+  }
+
+  private updatePuffs(dt: number): void {
+    for (let i = 0; i < this.puffs.length; i++) {
+      const pf = this.puffs[i];
+      if (!pf.active) continue;
+      pf.life += dt;
+      if (pf.life >= pf.maxLife) {
+        pf.active = false;
+        pf.sprite.visible = false;
+        continue;
+      }
+      const t = pf.life / pf.maxLife;
+      const damp = Math.exp(-pf.drag * dt);
+      pf.vx *= damp;
+      pf.vy = pf.vy * damp + 0.28 * dt;
+      pf.vz *= damp;
+      pf.wx += pf.vx * dt;
+      pf.wy += pf.vy * dt;
+      pf.wz += pf.vz * dt;
+      pf.sprite.position.set(pf.wx, pf.wy, pf.wz);
+      const sc = THREE.MathUtils.lerp(pf.startScale, pf.endScale, Math.pow(t, 0.65));
+      pf.sprite.scale.setScalar(sc);
+      pf.mat.opacity = pf.baseOpacity * (1 - t) * (1 - t * 0.35);
+    }
+  }
+
   private spawnDecal3D(
     wx: number,
     wy: number,
@@ -3288,25 +3792,32 @@ export class PaintballEngine {
     const slot = this.decals[this.decalCursor];
     this.decalCursor = (this.decalCursor + 1) % this.decals.length;
 
+    const isVert = Math.abs(ny) < 0.5;
     slot.active = true;
     slot.createdAt = this.elapsedTime;
     slot.maxAge = this.isCompactDevice ? 22 : 34;
+    slot.baseY = wy + ny * 0.018;
+    slot.baseScaleX = size;
+    slot.baseScaleY = size * (0.95 + Math.random() * 0.26);
+    slot.isVertical = isVert;
+    slot.dripFactor = isVert ? 0.28 + Math.random() * 0.24 : 0;
 
     slot.mat.color.set(colorHex);
-    slot.mat.opacity = 0.92;
+    slot.mat.opacity = 0.94;
 
-    slot.mesh.position.set(wx + nx * 0.018, wy + ny * 0.018, wz + nz * 0.018);
+    slot.mesh.position.set(wx + nx * 0.018, slot.baseY, wz + nz * 0.018);
     _normalVec.set(nx, ny, nz).normalize();
     _lookTarget.copy(slot.mesh.position).add(_normalVec);
     slot.mesh.up.copy(Math.abs(ny) > 0.9 ? _vecA.set(1, 0, 0) : _upVec);
     slot.mesh.lookAt(_lookTarget);
-    // Keep vertical surface decals upright so downward gravity paint drips run vertically!
-    if (Math.abs(ny) < 0.5) {
-      slot.mesh.rotateZ((Math.random() - 0.5) * 0.22);
+    // Keep vertical bunker decals upright so live downward gravity paint drips run straight down!
+    if (isVert) {
+      slot.mesh.rotateZ((Math.random() - 0.5) * 0.18);
     } else {
       slot.mesh.rotateZ(Math.random() * Math.PI * 2);
     }
-    slot.mesh.scale.set(size, size * (0.95 + Math.random() * 0.28), 1);
+    // Start compact and burst outward on impact
+    slot.mesh.scale.set(slot.baseScaleX * 0.58, slot.baseScaleY * 0.58, 1);
     slot.mesh.visible = true;
   }
 
@@ -3318,8 +3829,26 @@ export class PaintballEngine {
       if (age >= d.maxAge) {
         d.active = false;
         d.mesh.visible = false;
-      } else if (age > d.maxAge - 5) {
-        d.mat.opacity = 0.92 * ((d.maxAge - age) / 5);
+        continue;
+      }
+
+      // Live splash-spread expansion (0..0.11s) + vertical gravity paint dripping down bunkers (0.1..3.2s)
+      const spreadT = Math.min(1, age / 0.11);
+      const spreadEase = 0.58 + 0.42 * (1 - (1 - spreadT) * (1 - spreadT));
+      if (d.isVertical && age < 3.4) {
+        const dripT = Math.min(1, Math.max(0, (age - 0.08) / 2.8));
+        const dripEase = 1 - Math.pow(1 - dripT, 2);
+        const curScaleY = d.baseScaleY * spreadEase * (1 + d.dripFactor * dripEase);
+        const stretchDelta = curScaleY - d.baseScaleY * spreadEase;
+        d.mesh.scale.set(d.baseScaleX * spreadEase, curScaleY, 1);
+        // Anchor top edge so paint visibly runs downward under gravity!
+        d.mesh.position.y = d.baseY - stretchDelta * 0.42;
+      } else if (age < 0.2) {
+        d.mesh.scale.set(d.baseScaleX * spreadEase, d.baseScaleY * spreadEase, 1);
+      }
+
+      if (age > d.maxAge - 5) {
+        d.mat.opacity = 0.94 * ((d.maxAge - age) / 5);
       }
     }
   }
@@ -3361,38 +3890,81 @@ export class PaintballEngine {
       const rig = this.characterRigs.get(p.id);
       if (!rig) continue;
 
-      if (!p.alive || (p.isHuman && this.gameState === 'PLAYING')) {
+      if (!p.alive) {
         rig.root.visible = false;
         continue;
       }
 
+      // First-Person Full-Body Immersion: keep human player's camo torso, assault vest, knee pads & stepping legs visible when looking down!
+      const isFpHuman = p.isHuman && this.gameState === 'PLAYING';
       rig.root.visible = true;
-      rig.root.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
+      rig.headGroup.visible = !isFpHuman;
+      rig.leftShoulder.visible = !isFpHuman;
+      rig.rightShoulder.visible = !isFpHuman;
+      rig.weaponPivot.visible = !isFpHuman;
+
+      let rootWx = toWorldX(p.x);
+      let rootWz = toWorldZ(p.y);
+      let rootWy = 0;
+      if (isFpHuman) {
+        // Tuck lower-body slightly behind eye plane so looking down cleanly reveals chest plate-carrier, thighs & stepping boots without clipping!
+        const camFwdX = -Math.sin(this.yaw);
+        const camFwdZ = -Math.cos(this.yaw);
+        rootWx -= camFwdX * 0.19;
+        rootWz -= camFwdZ * 0.19;
+        rootWy = this.playerJumpY;
+      }
+      rig.root.position.set(rootWx, rootWy, rootWz);
 
       const loco = this.getLocoState(p);
       const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
-      const rawStride = actualSpeed > 10 ? THREE.MathUtils.clamp(actualSpeed / 128, 0.2, 1) : 0;
-      loco.strideBlend = THREE.MathUtils.damp(loco.strideBlend, rawStride, 10, dt);
-      const stride = loco.strideBlend;
+      const worldSpeed = actualSpeed * WORLD_SCALE;
+      const rawStride = actualSpeed > 8 ? THREE.MathUtils.clamp(worldSpeed / 4.4, 0.18, 1.15) : 0;
+      loco.strideBlend = THREE.MathUtils.damp(loco.strideBlend, rawStride, 11, dt);
+      const stride = Math.min(1, loco.strideBlend);
+      const speedNorm = THREE.MathUtils.clamp(worldSpeed / 4.6, 0, 1.25);
+
+      const targetSprint =
+        !p.crouching && (loco.urgentSprint || worldSpeed > 4.6) && stride > 0.55 ? 1 : 0;
+      loco.sprintBlend = THREE.MathUtils.damp(loco.sprintBlend, targetSprint, 9, dt);
+      const sprintB = loco.sprintBlend;
 
       // Smooth crouch blend + gentle downward spring compression when dropping into cover
       const prevCrouch = loco.crouchBlend;
-      loco.crouchBlend = THREE.MathUtils.damp(loco.crouchBlend, p.crouching ? 1 : 0, 10, dt);
+      loco.crouchBlend = THREE.MathUtils.damp(loco.crouchBlend, p.crouching ? 1 : 0, 11, dt);
       const crouch = loco.crouchBlend;
       if (p.crouching && prevCrouch < 0.25 && loco.crouchBlend >= 0.25) {
-        loco.springVel -= 0.45;
+        loco.springVel -= 0.52;
+      } else if (!p.crouching && prevCrouch > 0.75 && loco.crouchBlend <= 0.75) {
+        loco.springVel += 0.34; // Athletic upward pop-up impulse when rising from cover!
       }
+
+      // Compute lateral strafe velocity relative to aim angle for athletic torso banking
+      const aimRightX = -Math.sin(p.aimAngle);
+      const aimRightY = Math.cos(p.aimAngle);
+      const latSpeed2D = loco.actualVx * aimRightX + loco.actualVy * aimRightY;
+      const targetStrafeBank = THREE.MathUtils.clamp((latSpeed2D * WORLD_SCALE) / 4.5, -1, 1);
+      loco.strafeBank = THREE.MathUtils.damp(loco.strafeBank, targetStrafeBank, 9, dt);
 
       // Grounded Human Orientation: feet ALWAYS align cleanly with exact velocity vector -> ZERO skateboard sliding!
       const aimYaw = Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle));
       const isJoggingBetweenCover =
-        !p.isHuman && actualSpeed > 64 && p.aiState !== 'peek' && p.muzzleFlashTimer <= 0;
+        !p.isHuman &&
+        (loco.urgentSprint || (actualSpeed > 66 && p.aiState !== 'peek' && p.muzzleFlashTimer <= 0));
+
+      // Shoulder-Braced Aiming Blend: when engaging/aiming, brace rifle snugly into right shoulder with cheek-weld!
+      const wantsAimBrace =
+        !isJoggingBetweenCover &&
+        p.reloadTimer <= 0 &&
+        (p.muzzleFlashTimer > 0 || p.aiState === 'peek' || (p.aiState === 'cover' && !p.crouching) || stride < 0.35);
+      loco.aimBraceBlend = THREE.MathUtils.damp(loco.aimBraceBlend, wantsAimBrace ? 1 : 0, 10, dt);
+      const aimBrace = loco.aimBraceBlend;
 
       let targetLegsAngle = p.aimAngle;
-      if (actualSpeed > 22) {
+      if (actualSpeed > 18) {
         const moveAngle = Math.atan2(loco.actualVy, loco.actualVx);
         const relMove = wrapAngle(moveAngle - p.aimAngle);
-        if (loco.backpedaling && Math.abs(relMove) > Math.PI * 0.68) {
+        if (loco.backpedaling && Math.abs(relMove) > Math.PI * 0.65) {
           targetLegsAngle = wrapAngle(moveAngle + Math.PI);
         } else {
           targetLegsAngle = moveAngle;
@@ -3400,69 +3972,84 @@ export class PaintballEngine {
       }
       const targetLegsYaw = Math.atan2(-Math.cos(targetLegsAngle), -Math.sin(targetLegsAngle));
       const yawDiff = wrapAngle(targetLegsYaw - loco.legsYaw);
-      loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-16 * dt)));
+      loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-15 * dt)));
       rig.root.rotation.y = loco.legsYaw;
 
       const phase = p.walkPhase;
       const stepIdx = Math.floor(phase / Math.PI);
 
-      // 1. GROUND-IMPACT PELVIS SPRING PHYSICS ("yere bastığında yaylansın")
-      // Every heel-strike injects a physical downward impulse absorbed by the spring-damped pelvis & IK knees!
+      // 1. GROUND-IMPACT PELVIS SPRING PHYSICS + BOOT-KICK FOREST DUST PUFFS
       if (stride > 0.14 && stepIdx !== loco.lastStepIdx) {
         loco.lastStepIdx = stepIdx;
-        loco.springVel -= 0.46 + 0.56 * stride;
+        loco.springVel -= 0.38 + 0.56 * speedNorm + 0.28 * sprintB;
+        if (!p.isHuman && this.arena.theme.surfaceType !== 'concrete' && speedNorm > 0.45) {
+          this.spawnBootDustPuff(
+            rootWx + (Math.random() - 0.5) * 0.28,
+            rootWz + (Math.random() - 0.5) * 0.28,
+            0.65 + sprintB * 0.45
+          );
+        }
       } else if (stride <= 0.14) {
         loco.lastStepIdx = stepIdx;
       }
       const springAccel = -148 * loco.springY - 14.2 * loco.springVel;
       loco.springVel += springAccel * dt;
-      loco.springY = THREE.MathUtils.clamp(loco.springY + loco.springVel * dt, -0.095, 0.048);
+      loco.springY = THREE.MathUtils.clamp(loco.springY + loco.springVel * dt, -0.105, 0.052);
 
-      // 2. PELVIS & SHOULDER OPPOSITE-DIRECTION COUNTER-ROTATION & WEIGHT SHIFT
-      // rightLead = +1 when right foot is planted forward, -1 when left foot is planted forward
+      // 2. SPEED-SYNCHRONIZED PELVIS & SHOULDER COUNTER-ROTATION + NATURAL IDLE BREATHING
       const rightLead = Math.cos(phase);
       const weightPhase = Math.sin(phase);
-      const standFactor = 1 - crouch * 0.72;
-      const breath = Math.sin(this.elapsedTime * 2.4 + p.spawnY * 0.07) * 0.01;
+      const standFactor = 1 - crouch * 0.68;
+      const idleFactor = 1 - Math.min(1, stride * 1.4);
+      const breathWave = Math.sin(this.elapsedTime * (2.15 + (1 - idleFactor) * 1.2) + p.spawnY * 0.07);
+      const breath = breathWave * (0.012 + idleFactor * 0.008);
+      const swayAmp = (0.35 + 0.65 * speedNorm) * stride * standFactor;
 
-      // Pelvis twists WITH advancing leg, shifts over stance leg (+X on right mid-stance), tilts down on swing leg & bounces on foot impact!
-      const hipYaw = rightLead * 0.19 * stride * standFactor;
-      const hipRoll = weightPhase * 0.088 * stride * standFactor;
-      const pelvisX = weightPhase * 0.036 * stride * standFactor;
-      const gaitVaultY = -Math.cos(phase * 2) * 0.018 * stride * standFactor;
-      const standPelvisY = 0.872 - 0.034 * stride;
+      const hipYaw = rightLead * (0.18 + 0.08 * sprintB) * swayAmp;
+      const hipRoll = weightPhase * (0.082 + 0.032 * sprintB) * swayAmp;
+      const pelvisX = weightPhase * (0.034 + 0.014 * sprintB) * swayAmp;
+      const gaitVaultY = -Math.cos(phase * 2) * (0.016 + 0.012 * sprintB) * swayAmp;
+      const standPelvisY = 0.872 - 0.03 * speedNorm - 0.025 * sprintB;
       const pelvisY =
-        THREE.MathUtils.lerp(standPelvisY, 0.615, crouch) +
+        THREE.MathUtils.lerp(standPelvisY, 0.612, crouch) +
         loco.springY +
         gaitVaultY +
-        breath;
+        breath * 0.55;
 
-      rig.pelvisGroup.position.set(pelvisX, pelvisY, crouch * 0.04);
-      rig.pelvisGroup.rotation.set(crouch * -0.08, hipYaw, hipRoll);
+      rig.pelvisGroup.position.set(pelvisX, pelvisY, crouch * 0.042);
+      rig.pelvisGroup.rotation.set(crouch * -0.08 - sprintB * 0.06, hipYaw, hipRoll);
 
-      // Upper torso / shoulders counter-rotate & counter-tilt in the EXACT OPPOSITE direction of the pelvis!
+      // Visible rhythmic ribcage expansion & shoulder rise when breathing at rest or crouched behind cover
+      const chestExpand = (breathWave * 0.5 + 0.5) * (0.014 + idleFactor * 0.018);
+      rig.upperBody.scale.set(1 + chestExpand * 0.85, 1 + chestExpand * 0.65, 1 + chestExpand * 1.35);
+
+      // Upper torso / shoulders counter-rotate & counter-tilt OPPOSITE to the pelvis, plus athletic strafe bank!
       const rawAimTwist = wrapAngle(aimYaw - loco.legsYaw);
       const upperAimTwist = isJoggingBetweenCover
-        ? THREE.MathUtils.clamp(rawAimTwist * 0.15, -0.22, 0.22)
-        : THREE.MathUtils.clamp(rawAimTwist, -0.88, 0.88);
-      const shoulderCounterYaw = -hipYaw * 2.15; // Cancels pelvis yaw (-1x) + twists shoulders (-1.15x) opposite!
-      const shoulderCounterRoll = -hipRoll * 1.95; // Counter-tilts ribcage & shoulders opposite to pelvic tilt!
+        ? THREE.MathUtils.clamp(rawAimTwist * 0.2, -0.28, 0.28)
+        : THREE.MathUtils.clamp(rawAimTwist, -1.04, 1.04);
+      const headAimRemainder = isJoggingBetweenCover
+        ? 0
+        : THREE.MathUtils.clamp(rawAimTwist - upperAimTwist, -0.45, 0.45);
+      const shoulderCounterYaw = -hipYaw * (2.15 + 0.25 * sprintB);
+      const shoulderCounterRoll = -hipRoll * 1.95 - loco.strafeBank * 0.085 * standFactor;
 
-      rig.upperBody.position.set(0, 0, 0);
+      rig.upperBody.position.set(0, breath * 0.45, 0);
       rig.upperBody.rotation.x = THREE.MathUtils.damp(
         rig.upperBody.rotation.x,
         THREE.MathUtils.lerp(
-          isJoggingBetweenCover ? -0.18 * stride : -0.1 * stride,
-          -0.25,
+          -(0.08 + 0.1 * speedNorm + 0.13 * sprintB) * stride - aimBrace * 0.055,
+          -0.26,
           crouch
         ) +
-          loco.springY * 0.75,
+          loco.springY * 0.78 -
+          breathWave * 0.016 * idleFactor,
         12,
         dt
       );
       rig.upperBody.rotation.y = THREE.MathUtils.damp(
         rig.upperBody.rotation.y,
-        upperAimTwist + shoulderCounterYaw + (isJoggingBetweenCover ? 0.03 : 0.08),
+        upperAimTwist + shoulderCounterYaw + (isJoggingBetweenCover ? 0.03 : 0.08 + aimBrace * 0.12),
         14,
         dt
       );
@@ -3473,30 +4060,34 @@ export class PaintballEngine {
         dt
       );
 
-      // Head vestibular stabilization: keeps mask & eyes level and locked on target while hips & shoulders counter-sway!
+      // Head vestibular stabilization + shoulder-braced rifle cheek-weld tilt when aiming!
       const scanGlance =
-        stride < 0.15 ? Math.sin(this.elapsedTime * 1.1 + p.spawnY * 0.03) * 0.08 : 0;
+        stride < 0.15 && aimBrace < 0.4 ? Math.sin(this.elapsedTime * 1.1 + p.spawnY * 0.03) * 0.08 : 0;
       rig.headGroup.rotation.y = THREE.MathUtils.damp(
         rig.headGroup.rotation.y,
-        (isJoggingBetweenCover ? -0.03 : -0.07) - shoulderCounterYaw * 0.42 + scanGlance,
+        (isJoggingBetweenCover ? -0.03 : -0.06 - aimBrace * 0.1) +
+          headAimRemainder -
+          shoulderCounterYaw * 0.44 +
+          scanGlance,
         12,
         dt
       );
       rig.headGroup.rotation.x = THREE.MathUtils.damp(
         rig.headGroup.rotation.x,
-        THREE.MathUtils.lerp(0.06 * stride, 0.2, crouch) + breath * 1.1 - loco.springY * 0.5,
+        THREE.MathUtils.lerp((0.06 + 0.1 * sprintB) * stride + aimBrace * 0.06, 0.22, crouch) +
+          breath * 1.2 -
+          loco.springY * 0.5,
         12,
         dt
       );
       rig.headGroup.rotation.z = THREE.MathUtils.damp(
         rig.headGroup.rotation.z,
-        -shoulderCounterRoll * 0.55,
+        -shoulderCounterRoll * 0.55 - aimBrace * 0.15,
         12,
         dt
       );
 
-      // 3. ANALYTICAL 2-BONE LEG INVERSE KINEMATICS (GROUNDED CLEATS + BENT KNEES + SPRING ABSORPTION)
-      // Compute exact transformed left/right hip socket positions from live pelvisGroup orientation
+      // 3. ANALYTICAL 2-BONE LEG INVERSE KINEMATICS WITH TRUE WORLD-SPACE PLANTED FOOT PINNING (ZERO SLIDING!)
       const hipHalfW = 0.118;
       const cosHY = Math.cos(hipYaw);
       const sinHY = Math.sin(hipYaw);
@@ -3504,28 +4095,55 @@ export class PaintballEngine {
 
       const leftHipX = pelvisX - hipHalfW * cosHY;
       const leftHipY = pelvisY + 0.01 - hipHalfW * sinHR;
-      const leftHipZ = crouch * 0.04 + hipHalfW * sinHY;
+      const leftHipZ = crouch * 0.042 + hipHalfW * sinHY;
 
       const rightHipX = pelvisX + hipHalfW * cosHY;
       const rightHipY = pelvisY + 0.01 + hipHalfW * sinHR;
-      const rightHipZ = crouch * 0.04 - hipHalfW * sinHY;
+      const rightHipZ = crouch * 0.042 - hipHalfW * sinHY;
 
-      const stepSpan = THREE.MathUtils.lerp(0.18, 0.72, stride) * (1 - crouch * 0.45);
+      const stepSpan = computeAnatomicalStepSpan(worldSpeed, crouch);
       const uRight = phase / (Math.PI * 2);
       const uLeft = uRight + 0.5;
+      const cosRootYaw = Math.cos(loco.legsYaw);
+      const sinRootYaw = Math.sin(loco.legsYaw);
+      const pinBlend = THREE.MathUtils.smoothstep(stride, 0.12, 0.28);
+      const stanceWiden = Math.abs(loco.strafeBank) * 0.028;
 
-      // Left foot procedural target (blends seamlessly between idle combat stance -> walk/jog cycle -> crouched lunge)
-      computeProceduralFootTarget(uLeft, stepSpan, stride, loco.backpedaling, _ikFootOut);
+      // Left foot procedural + world-space planted ground lock
+      computeProceduralFootTarget(uLeft, stepSpan, stride, sprintB, loco.backpedaling, _ikFootOut);
+      const baseLX = THREE.MathUtils.lerp(-0.128 - stanceWiden, -0.148, crouch);
+      let walkLX = baseLX;
+      let walkLZ = THREE.MathUtils.lerp(-0.08, _ikFootOut.z, stride);
+      if (_ikFootOut.inStance && stride > 0.12) {
+        if (!loco.leftPlanted) {
+          loco.leftPlanted = true;
+          loco.leftPlantWx = rootWx + baseLX * cosRootYaw + walkLZ * sinRootYaw;
+          loco.leftPlantWz = rootWz - baseLX * sinRootYaw + walkLZ * cosRootYaw;
+        }
+        const dlx = loco.leftPlantWx - rootWx;
+        const dlz = loco.leftPlantWz - rootWz;
+        const pinLX = THREE.MathUtils.clamp(
+          dlx * cosRootYaw - dlz * sinRootYaw,
+          baseLX - 0.16,
+          baseLX + 0.16
+        );
+        const pinLZ = THREE.MathUtils.clamp(
+          dlx * sinRootYaw + dlz * cosRootYaw,
+          -0.46,
+          0.46
+        );
+        walkLX = THREE.MathUtils.lerp(baseLX, pinLX, pinBlend * 0.85);
+        walkLZ = THREE.MathUtils.lerp(walkLZ, pinLZ, pinBlend * 0.85);
+      } else {
+        loco.leftPlanted = false;
+      }
       const walkLY = THREE.MathUtils.lerp(IK_FOOT_SOLE_H, _ikFootOut.y, stride);
-      const walkLZ = THREE.MathUtils.lerp(-0.08, _ikFootOut.z, stride);
       const walkLPitch = _ikFootOut.pitch * stride;
-      const crouchLX = -0.145;
-      const crouchLY = IK_FOOT_SOLE_H;
-      const crouchLZ = -0.22;
-      const targetLX = THREE.MathUtils.lerp(-0.125, crouchLX, crouch);
-      const targetLY = THREE.MathUtils.lerp(walkLY, crouchLY, crouch);
-      const targetLZ = THREE.MathUtils.lerp(walkLZ, crouchLZ, crouch);
-      const targetLPitch = THREE.MathUtils.lerp(walkLPitch, 0.0, crouch);
+      const crouchStill = crouch * (1 - stride * 0.82);
+      const targetLX = THREE.MathUtils.lerp(walkLX, -0.148, crouchStill);
+      const targetLY = THREE.MathUtils.lerp(walkLY, IK_FOOT_SOLE_H, crouchStill);
+      const targetLZ = THREE.MathUtils.lerp(walkLZ, -0.22, crouchStill);
+      const targetLPitch = THREE.MathUtils.lerp(walkLPitch, 0.0, crouchStill);
 
       solveTwoBoneLegIK(
         rig.leftLeg,
@@ -3540,18 +4158,40 @@ export class PaintballEngine {
         targetLPitch
       );
 
-      // Right foot procedural target
-      computeProceduralFootTarget(uRight, stepSpan, stride, loco.backpedaling, _ikFootOut);
+      // Right foot procedural + world-space planted ground lock
+      computeProceduralFootTarget(uRight, stepSpan, stride, sprintB, loco.backpedaling, _ikFootOut);
+      const baseRX = THREE.MathUtils.lerp(0.128 + stanceWiden, 0.148, crouch);
+      let walkRX = baseRX;
+      let walkRZ = THREE.MathUtils.lerp(0.08, _ikFootOut.z, stride);
+      if (_ikFootOut.inStance && stride > 0.12) {
+        if (!loco.rightPlanted) {
+          loco.rightPlanted = true;
+          loco.rightPlantWx = rootWx + baseRX * cosRootYaw + walkRZ * sinRootYaw;
+          loco.rightPlantWz = rootWz - baseRX * sinRootYaw + walkRZ * cosRootYaw;
+        }
+        const drx = loco.rightPlantWx - rootWx;
+        const drz = loco.rightPlantWz - rootWz;
+        const pinRX = THREE.MathUtils.clamp(
+          drx * cosRootYaw - drz * sinRootYaw,
+          baseRX - 0.16,
+          baseRX + 0.16
+        );
+        const pinRZ = THREE.MathUtils.clamp(
+          drx * sinRootYaw + drz * cosRootYaw,
+          -0.46,
+          0.46
+        );
+        walkRX = THREE.MathUtils.lerp(baseRX, pinRX, pinBlend * 0.85);
+        walkRZ = THREE.MathUtils.lerp(walkRZ, pinRZ, pinBlend * 0.85);
+      } else {
+        loco.rightPlanted = false;
+      }
       const walkRY = THREE.MathUtils.lerp(IK_FOOT_SOLE_H, _ikFootOut.y, stride);
-      const walkRZ = THREE.MathUtils.lerp(0.08, _ikFootOut.z, stride);
       const walkRPitch = _ikFootOut.pitch * stride;
-      const crouchRX = 0.145;
-      const crouchRY = IK_FOOT_SOLE_H + 0.036; // Rear combat-crouch heel lifted cleanly on toe!
-      const crouchRZ = 0.25;
-      const targetRX = THREE.MathUtils.lerp(0.125, crouchRX, crouch);
-      const targetRY = THREE.MathUtils.lerp(walkRY, crouchRY, crouch);
-      const targetRZ = THREE.MathUtils.lerp(walkRZ, crouchRZ, crouch);
-      const targetRPitch = THREE.MathUtils.lerp(walkRPitch, -0.34, crouch);
+      const targetRX = THREE.MathUtils.lerp(walkRX, 0.148, crouchStill);
+      const targetRY = THREE.MathUtils.lerp(walkRY, IK_FOOT_SOLE_H + 0.036, crouchStill);
+      const targetRZ = THREE.MathUtils.lerp(walkRZ, 0.25, crouchStill);
+      const targetRPitch = THREE.MathUtils.lerp(walkRPitch, -0.34, crouchStill);
 
       solveTwoBoneLegIK(
         rig.rightLeg,
@@ -3566,25 +4206,26 @@ export class PaintballEngine {
         targetRPitch
       );
 
-      // 4. WEAPON PIVOT & ANALYTICAL 3D 2-BONE ARM INVERSE KINEMATICS
+      // 4. SHOULDER-BRACED AIMING POSE & ANALYTICAL 3D 2-BONE ARM INVERSE KINEMATICS
       rig.weaponPivot.position.set(
-        -weightPhase * 0.014 * stride,
-        (isJoggingBetweenCover ? 0.465 : 0.51) + breath * 0.8 + loco.springY * 0.28,
-        -0.03 + p.recoilOffset * 0.055
+        -weightPhase * (0.014 + 0.012 * sprintB) * swayAmp + aimBrace * 0.022,
+        (isJoggingBetweenCover ? 0.455 : 0.51 + aimBrace * 0.022) + breath * 1.15 + loco.springY * 0.34,
+        -0.03 + aimBrace * 0.082 + p.recoilOffset * 0.062
       );
       rig.weaponPivot.rotation.x = THREE.MathUtils.damp(
         rig.weaponPivot.rotation.x,
-        (isJoggingBetweenCover ? -0.2 : 0) + p.recoilOffset * 0.16,
+        (isJoggingBetweenCover ? -0.24 - 0.1 * sprintB : 0) + p.recoilOffset * 0.19,
         12,
         dt
       );
       rig.weaponPivot.rotation.y = THREE.MathUtils.damp(
         rig.weaponPivot.rotation.y,
-        isJoggingBetweenCover ? rightLead * 0.12 * stride : 0,
+        isJoggingBetweenCover ? rightLead * (0.14 + 0.1 * sprintB) * stride : -aimBrace * 0.06,
         12,
         dt
       );
-      rig.weaponPivot.rotation.z = weightPhase * 0.032 * stride;
+      rig.weaponPivot.rotation.z =
+        weightPhase * (0.032 + 0.025 * sprintB) * swayAmp + loco.strafeBank * 0.06;
 
       // Transform right & left weapon grip points into upperBody local space & solve exact 3D Arm IK!
       _ikWeaponQuat.setFromEuler(rig.weaponPivot.rotation);
@@ -3828,21 +4469,26 @@ export class PaintballEngine {
       const sprintPitch = this.isSprinting ? -0.085 : 0;
       const sprintYaw = this.isSprinting ? 0.12 : 0;
       const landMarkerDrop = this.landSpringY * 0.46;
+      // Subtle one-handed marker dip while left gloved hand wipes paint off the helmet visor!
+      const wipeArc = this.visorWipeProgress > 0 ? Math.sin(this.visorWipeProgress * Math.PI) : 0;
+      const wipeDropY = -0.048 * wipeArc;
+      const wipeRoll = -0.16 * wipeArc;
 
       this.fpWeaponRig.root.position.set(
-        baseX + wBobX + this.weaponLagX + this.swayX * (1 - this.adsBlend * 0.65),
+        baseX + wBobX + this.weaponLagX + this.swayX * (1 - this.adsBlend * 0.65) + wipeArc * 0.028,
         baseY +
           wBobY +
           idleBreathY +
           sprintDipY +
           landMarkerDrop +
+          wipeDropY +
           this.weaponLagY +
           this.swayY * (1 - this.adsBlend * 0.65) +
           reloadDrop,
-        baseZ + this.recoilKick * 0.058
+        baseZ + this.recoilKick * 0.065
       );
       this.fpWeaponRig.root.rotation.set(
-        this.recoilKick * 0.095 +
+        this.recoilKick * 0.115 +
           reloadPitch +
           sprintPitch +
           this.weaponLagY * 1.8 -
@@ -3852,6 +4498,7 @@ export class PaintballEngine {
           this.weaponLagX * 2.1 +
           this.swayX * 0.75,
         reloadRoll +
+          wipeRoll +
           this.weaponLagRoll -
           this.leanAmount * 0.085 +
           (human.crouching && !aiming ? -0.08 : 0)
@@ -3915,6 +4562,8 @@ export class PaintballEngine {
       adrenaline: this.adrenaline,
       crosshairSpread: this.crosshairSpread,
       visorDrips: this.visorDrips.map((d) => ({ ...d })),
+      visorWipeProgress: this.visorWipeProgress,
+      visorWipeDir: this.visorWipeDir,
       isSprinting: this.isSprinting,
       leanDir: this.leanAmount,
       isAiming: this.isPlayerAiming(),

@@ -320,6 +320,8 @@ export interface HudSnapshot {
   adrenaline: number; // 0..1 combat / sprint adrenaline intensity
   crosshairSpread: number; // 0..1 dynamic movement & firing reticle expansion
   visorDrips: VisorPaintDrip[];
+  visorWipeProgress: number; // 0 when idle, 0..1 animated gloved hand sweeping visor clean
+  visorWipeDir: number; // 1 = left-to-right, -1 = right-to-left
   isSprinting: boolean;
   leanDir: number; // -1..1 cover lean
   isAiming: boolean;

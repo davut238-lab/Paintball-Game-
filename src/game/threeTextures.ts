@@ -138,25 +138,50 @@ export function createArenaFloorTexture(
       ctx.stroke();
     }
 
-    // Dense micro-carpet of crisscrossed brown pine needles, pine cones, twigs & scattered yellow paintball specks
-    for (let i = 0; i < 32000; i++) {
+    // Lush woodland grass tufts, wild clover patches & sunlit moss rings dappled across the pine floor
+    for (let i = 0; i < 115; i++) {
+      const gx = rand() * size;
+      const gy = rand() * size;
+      const gradR = 16 + rand() * 54;
+      const gg = ctx.createRadialGradient(gx, gy, 2, gx, gy, gradR);
+      gg.addColorStop(
+        0,
+        i % 3 === 0
+          ? 'rgba(72, 108, 42, 0.42)'
+          : i % 3 === 1
+            ? 'rgba(92, 122, 48, 0.34)'
+            : 'rgba(54, 84, 34, 0.38)'
+      );
+      gg.addColorStop(1, 'rgba(54, 84, 34, 0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.arc(gx, gy, gradR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dense micro-carpet of crisscrossed brown pine needles, green grass blades, pine cones, twigs & paintball specks
+    for (let i = 0; i < 35000; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const r = rand();
-      if (r < 0.42) {
+      if (r < 0.36) {
         // Warm russet fallen pine needles
-        ctx.fillStyle = r < 0.21 ? 'rgba(154, 106, 66, 0.36)' : 'rgba(118, 78, 46, 0.36)';
+        ctx.fillStyle = r < 0.18 ? 'rgba(154, 106, 66, 0.36)' : 'rgba(118, 78, 46, 0.36)';
         const horiz = i % 3 !== 0;
         ctx.fillRect(x, y, horiz ? 6.5 : 1.5, horiz ? 1.5 : 6.5);
-      } else if (r < 0.76) {
-        // Darker decomposing pine duff & humus
-        ctx.fillStyle = r < 0.58 ? 'rgba(52, 34, 22, 0.34)' : 'rgba(82, 56, 36, 0.32)';
+      } else if (r < 0.56) {
+        // Fine forest grass blades & sprouting clover tufts
+        ctx.fillStyle = r < 0.46 ? 'rgba(84, 124, 44, 0.38)' : 'rgba(108, 144, 54, 0.32)';
+        ctx.fillRect(x, y, 1.7, 5.4);
+      } else if (r < 0.8) {
+        // Darker decomposing pine duff & rich moist soil
+        ctx.fillStyle = r < 0.68 ? 'rgba(52, 34, 22, 0.35)' : 'rgba(82, 56, 36, 0.32)';
         ctx.fillRect(x, y, 4.2, 2.2);
-      } else if (r < 0.92) {
+      } else if (r < 0.93) {
         // Dry pale twigs & pine bark chips
         ctx.fillStyle = 'rgba(176, 146, 112, 0.28)';
         ctx.fillRect(x, y, 5.5, 1.8);
-      } else if (r < 0.982) {
+      } else if (r < 0.984) {
         // Fallen dark pine cones & forest pebbles
         ctx.fillStyle = 'rgba(44, 28, 18, 0.52)';
         ctx.beginPath();
@@ -2318,9 +2343,10 @@ export function createHeadwrapTexture(
 }
 
 /**
- * Procedural sublimated athletic pro paintball jersey texture (1024x512 HD):
- * Matte charcoal-black athletic base with vivid sublimated smoke/nebula/splatter
- * shoulder & upper-chest graphic panels + moisture-wicking micro-mesh & cloth folds.
+ * Procedural Realistic Military Camouflage Tactical BDU Combat Shirt Texture (1024x512 HD):
+ * Authentic Woodland / Multicam ripstop camo fabric (olive drab, sage, coyote tan, pine dark brown)
+ * with stitched combat-shirt seams, ripstop crosshatch grain, natural fabric creases,
+ * AND high-visibility tactical Blue/Red team identification bands for crisp 4v4 combat clarity.
  */
 export function createPaintballJerseyTexture(
   team: 'blue' | 'red',
@@ -2335,59 +2361,93 @@ export function createPaintballJerseyTexture(
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom((team === 'blue' ? 401 : 809) + variantIndex * 97);
 
-  ctx.fillStyle = '#14171B';
+  // Base Woodland / Multicam ripstop combat uniform fabric
+  ctx.fillStyle = team === 'blue' ? '#49543F' : '#524B3B';
   ctx.fillRect(0, 0, w, h);
 
-  const colors =
+  // Organic multi-layer military camouflage blotches (Woodland & Multicam palette)
+  const camoPalette =
     team === 'blue'
-      ? variantIndex % 2 === 0
-        ? ['rgba(0, 212, 255, 0.88)', 'rgba(16, 185, 129, 0.78)', 'rgba(37, 99, 235, 0.85)', 'rgba(165, 243, 252, 0.72)']
-        : ['rgba(14, 165, 233, 0.9)', 'rgba(6, 182, 212, 0.82)', 'rgba(29, 78, 216, 0.84)', 'rgba(186, 230, 253, 0.7)']
-      : variantIndex % 2 === 0
-        ? ['rgba(239, 35, 35, 0.92)', 'rgba(249, 115, 22, 0.82)', 'rgba(185, 28, 28, 0.88)', 'rgba(254, 202, 202, 0.65)']
-        : ['rgba(220, 38, 38, 0.92)', 'rgba(234, 88, 12, 0.8)', 'rgba(153, 27, 27, 0.88)', 'rgba(253, 186, 116, 0.68)'];
+      ? ['#2F3A2A', '#6B7254', '#8B8263', '#232B20', '#404D39', '#36454A']
+      : ['#3A3426', '#6F6347', '#8E7B5B', '#28231C', '#4D4532', '#52382C'];
 
-  for (let i = 0; i < 84; i++) {
-    const cx = rand() * w;
-    const cy = h * (0.04 + rand() * 0.72);
-    const rad = 32 + rand() * 105;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-    grad.addColorStop(0, colors[i % colors.length]);
-    grad.addColorStop(0.55, colors[(i + 1) % colors.length].replace(/0\.\d+\)/, '0.35)'));
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grad;
+  const drawCamoBlob = (cx: number, cy: number, rx: number, ry: number, col: string) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rand() * Math.PI * 2);
+    ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = team === 'blue' ? 'rgba(103, 232, 249, 0.55)' : 'rgba(252, 165, 165, 0.55)';
-  ctx.lineWidth = 5;
-  for (let s = 0; s < 5; s++) {
-    const sx = w * (0.1 + s * 0.2);
-    ctx.beginPath();
-    ctx.moveTo(sx, 28);
-    ctx.lineTo(sx + 96, h * 0.78);
-    ctx.stroke();
-  }
-
-  // Moisture-wicking athletic jersey micro-mesh pore weave
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-  for (let y = 0; y < h; y += 6) {
-    for (let x = (y % 12 === 0 ? 0 : 4); x < w; x += 10) {
-      ctx.fillRect(x, y, 3, 2);
+    const pts = 8;
+    for (let p = 0; p < pts; p++) {
+      const a = (p / pts) * Math.PI * 2;
+      const rr = 0.66 + rand() * 0.56;
+      const px = Math.cos(a) * rx * rr;
+      const py = Math.sin(a) * ry * rr;
+      if (p === 0) ctx.moveTo(px, py);
+      else ctx.quadraticCurveTo(px * 1.12, py * 0.92, px, py);
     }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  for (let i = 0; i < 165; i++) {
+    const cx = rand() * w;
+    const cy = rand() * h;
+    const rx = 24 + rand() * 68;
+    const ry = 16 + rand() * 44;
+    drawCamoBlob(cx, cy, rx, ry, camoPalette[i % camoPalette.length]);
+  }
+  // Fine secondary disruptive camo twigs/specks
+  for (let i = 0; i < 110; i++) {
+    drawCamoBlob(
+      rand() * w,
+      rand() * h,
+      8 + rand() * 20,
+      5 + rand() * 14,
+      i % 2 === 0 ? '#1C221A' : '#9E9372'
+    );
   }
 
-  for (let i = 0; i < 32; i++) {
+  // Crisp tactical team-identification armband & shoulder-velcro tape band (instant Blue vs Red readability!)
+  const teamBand = team === 'blue' ? 'rgba(14, 165, 233, 0.88)' : 'rgba(220, 38, 38, 0.9)';
+  const teamTrim = team === 'blue' ? 'rgba(186, 230, 253, 0.65)' : 'rgba(254, 202, 202, 0.65)';
+  ctx.fillStyle = teamBand;
+  ctx.fillRect(0, h * 0.34, w, h * 0.115);
+  ctx.fillStyle = teamTrim;
+  ctx.fillRect(0, h * 0.34, w, 4);
+  ctx.fillRect(0, h * 0.455 - 4, w, 4);
+
+  // Ripstop military cotton crosshatch weave
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  for (let y = 0; y < h; y += 6) {
+    ctx.fillRect(0, y, w, 1);
+  }
+  for (let x = 0; x < w; x += 6) {
+    ctx.fillRect(x, 0, 1, h);
+  }
+
+  // Stitched combat shirt seam lines & natural cloth folds
+  ctx.strokeStyle = 'rgba(18, 22, 16, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  ctx.moveTo(w * 0.25, 0);
+  ctx.lineTo(w * 0.25, h);
+  ctx.moveTo(w * 0.75, 0);
+  ctx.lineTo(w * 0.75, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (let i = 0; i < 34; i++) {
     const fx = rand() * w;
     const fy = rand() * h;
-    const fw = 36 + rand() * 88;
+    const fw = 34 + rand() * 82;
     const fh = 64 + rand() * 165;
     const g = ctx.createLinearGradient(fx, fy, fx + fw, fy + 28);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.45, 'rgba(0,0,0,0.34)');
-    g.addColorStop(0.75, 'rgba(255,255,255,0.08)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.32)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.07)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(fx, fy, fw, fh);
@@ -2449,9 +2509,9 @@ export function createPaintballArmPadTexture(anisotropy: number): THREE.CanvasTe
 }
 
 /**
- * Procedural athletic pro paintball jogger pants texture (512x512 HD):
- * Matte charcoal-black technical stretch fabric with vivid team-colored sublimated
- * side panels/stripes, articulated knee flex ribbing, and realistic outdoor dust.
+ * Procedural Military Camouflage Tactical Combat Trousers Texture (512x512 HD):
+ * Woodland / Multicam ripstop combat pants with cargo-pocket seams, subtle team leg-strap tape,
+ * fabric knee creases, and natural pine-forest dirt dusting around boot cuffs.
  */
 export function createPaintballPantsTexture(
   team: 'blue' | 'red',
@@ -2464,50 +2524,67 @@ export function createPaintballPantsTexture(
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom(team === 'blue' ? 9127 : 9643);
 
-  ctx.fillStyle = '#181B20';
+  ctx.fillStyle = team === 'blue' ? '#46513C' : '#4E4738';
   ctx.fillRect(0, 0, size, size);
 
-  const accentA = team === 'blue' ? '#0EA5E9' : '#E52421';
-  const accentB = team === 'blue' ? '#10B981' : '#F97316';
-  ctx.fillStyle = accentA;
-  ctx.fillRect(size * 0.2, 0, size * 0.14, size * 0.82);
-  ctx.fillRect(size * 0.66, 0, size * 0.14, size * 0.82);
+  const camoPalette =
+    team === 'blue'
+      ? ['#2D3728', '#686F52', '#867E60', '#21291E', '#3E4B38']
+      : ['#373124', '#6C6045', '#887658', '#26211A', '#4B4330'];
 
-  for (let i = 0; i < 36; i++) {
-    const px = (i % 2 === 0 ? 0.27 : 0.73) * size + (rand() - 0.5) * 52;
-    const py = rand() * size * 0.78;
-    const r = 14 + rand() * 38;
-    const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-    g.addColorStop(0, i % 2 === 0 ? accentB : accentA);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
+  for (let i = 0; i < 120; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const rx = 18 + rand() * 44;
+    const ry = 14 + rand() * 34;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rand() * Math.PI * 2);
+    ctx.fillStyle = camoPalette[i % camoPalette.length];
     ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
-  for (let i = 0; i < 34; i++) {
+  // Cargo pocket outlines on outer thigh
+  ctx.strokeStyle = 'rgba(18, 22, 16, 0.48)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(size * 0.14, size * 0.22, size * 0.22, size * 0.26);
+  ctx.strokeRect(size * 0.64, size * 0.22, size * 0.22, size * 0.26);
+  ctx.fillStyle = 'rgba(14, 18, 12, 0.24)';
+  ctx.fillRect(size * 0.14, size * 0.22, size * 0.22, size * 0.05);
+  ctx.fillRect(size * 0.64, size * 0.22, size * 0.22, size * 0.05);
+
+  // Subtle tactical team leg-tape band near upper thigh for clear silhouette recognition
+  ctx.fillStyle = team === 'blue' ? 'rgba(14, 165, 233, 0.72)' : 'rgba(220, 38, 38, 0.74)';
+  ctx.fillRect(0, size * 0.14, size, size * 0.045);
+
+  // Ripstop grid weave
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+  for (let p = 0; p < size; p += 6) {
+    ctx.fillRect(0, p, size, 1);
+    ctx.fillRect(p, 0, 1, size);
+  }
+
+  for (let i = 0; i < 32; i++) {
     const y = rand() * size;
-    const h = 18 + rand() * 36;
+    const h = 18 + rand() * 34;
     const g = ctx.createLinearGradient(0, y, 0, y + h);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.5, 'rgba(0,0,0,0.34)');
+    g.addColorStop(0.5, 'rgba(0,0,0,0.32)');
     g.addColorStop(0.8, 'rgba(255,255,255,0.06)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, y, size, h);
   }
 
-  const dust = ctx.createLinearGradient(0, size * 0.76, 0, size);
-  dust.addColorStop(0, 'rgba(116, 98, 74, 0)');
-  dust.addColorStop(1, 'rgba(116, 98, 74, 0.44)');
+  // Authentic outdoor pine-forest dirt & dust near ankles/boots
+  const dust = ctx.createLinearGradient(0, size * 0.74, 0, size);
+  dust.addColorStop(0, 'rgba(112, 88, 62, 0)');
+  dust.addColorStop(1, 'rgba(112, 88, 62, 0.56)');
   ctx.fillStyle = dust;
-  ctx.fillRect(0, size * 0.76, size, size * 0.24);
-
-  for (let i = 0; i < 4200; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.15)';
-    ctx.fillRect(rand() * size, rand() * size, 2.5, 2.5);
-  }
+  ctx.fillRect(0, size * 0.74, size, size * 0.26);
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);
 }
@@ -3100,4 +3177,44 @@ export function createBrushwoodCamoTexture(anisotropy: number): THREE.CanvasText
   return finalizeTexture(canvas, anisotropy, 2, 2, true);
 }
 
+/**
+ * Soft organic feathered smoke/dust puff sprite texture (128x128) used for
+ * HPA compressed-air muzzle vapor puffs and sunlit boot-kick forest dust clouds.
+ */
+export function createSoftPuffTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(7331);
+
+  ctx.clearRect(0, 0, size, size);
+  for (let i = 0; i < 7; i++) {
+    const cx = size * 0.5 + (rand() - 0.5) * 26;
+    const cy = size * 0.5 + (rand() - 0.5) * 26;
+    const r = 28 + rand() * 26;
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
+    grad.addColorStop(0.5, 'rgba(248, 248, 245, 0.16)');
+    grad.addColorStop(1, 'rgba(245, 245, 240, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const core = ctx.createRadialGradient(size * 0.5, size * 0.5, 4, size * 0.5, size * 0.5, size * 0.46);
+  core.addColorStop(0, 'rgba(255, 255, 255, 0.54)');
+  core.addColorStop(0.55, 'rgba(255, 255, 255, 0.2)');
+  core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(size * 0.5, size * 0.5, size * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 

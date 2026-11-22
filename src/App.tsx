@@ -49,6 +49,8 @@ const INITIAL_HUD: HudSnapshot = {
   adrenaline: 0,
   crosshairSpread: 0.2,
   visorDrips: [],
+  visorWipeProgress: 0,
+  visorWipeDir: 1,
   isSprinting: false,
   leanDir: 0,
   isAiming: false,

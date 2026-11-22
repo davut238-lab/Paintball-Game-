@@ -1002,6 +1002,56 @@ class PaintballAudio {
       osc.stop(start + 0.12);
     }
   }
+
+  /**
+   * Realistic tactile gloved-hand wiping paint & mist off a polycarbonate paintball visor.
+   */
+  public playVisorWipe(): void {
+    const ctx = this.ensureReady();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const dest = this.masterGain ?? ctx.destination;
+
+    // 1. Filtered fabric/neoprene glove friction sweep across the glass
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(950, now);
+    filter.frequency.exponentialRampToValueAtTime(2100, now + 0.24);
+    filter.frequency.exponentialRampToValueAtTime(1150, now + 0.56);
+    filter.Q.setValueAtTime(1.8, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(0.14, now + 0.09);
+    nGain.gain.linearRampToValueAtTime(0.11, now + 0.36);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.58);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(dest);
+    noise.start(now);
+    noise.stop(now + 0.6);
+
+    // 2. Subtle wet polycarbonate rubber squeak peak mid-wipe
+    const squeak = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    squeak.type = 'triangle';
+    squeak.frequency.setValueAtTime(1320, now + 0.12);
+    squeak.frequency.exponentialRampToValueAtTime(1960, now + 0.28);
+    squeak.frequency.exponentialRampToValueAtTime(1480, now + 0.42);
+
+    sGain.gain.setValueAtTime(0.0001, now + 0.12);
+    sGain.gain.linearRampToValueAtTime(0.022, now + 0.22);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+    squeak.connect(sGain);
+    sGain.connect(dest);
+    squeak.start(now + 0.12);
+    squeak.stop(now + 0.46);
+  }
 }
 
 export const paintballAudio = new PaintballAudio();

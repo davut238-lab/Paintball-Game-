@@ -59,13 +59,13 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
-      {/* Ultra-Lightweight GPU-Friendly Thermal Paintball Mask Vignette + Rim (zero SVG <mask>/<pattern> overhead) */}
+      {/* Subtle Translucent Tactical Helmet & Paintball Visor Inner Frame (keeps center 86%+ crystal clear; zero backdrop-filter) */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background: hud.isAiming
-            ? 'radial-gradient(ellipse 72% 70% at center, rgba(0,0,0,0) 56%, rgba(4,6,8,0.68) 87%, rgba(2,3,5,0.96) 100%)'
-            : 'radial-gradient(ellipse 78% 76% at center, rgba(0,0,0,0) 64%, rgba(4,6,8,0.52) 88%, rgba(2,3,5,0.93) 100%)',
+            ? 'radial-gradient(ellipse 73% 71% at center, rgba(0,0,0,0) 58%, rgba(6,10,14,0.48) 87%, rgba(3,5,8,0.82) 100%)'
+            : 'radial-gradient(ellipse 80% 78% at center, rgba(0,0,0,0) 66%, rgba(6,10,14,0.34) 88%, rgba(3,5,8,0.72) 100%)',
         }}
       />
       <svg
@@ -74,31 +74,70 @@ export const GameHud: React.FC<GameHudProps> = ({
         viewBox="0 0 1440 900"
         aria-hidden="true"
       >
+        <defs>
+          <linearGradient id="helmetShellGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgba(14, 18, 22, 0.72)" />
+            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.54)" />
+            <stop offset="100%" stopColor="rgba(8, 11, 14, 0.76)" />
+          </linearGradient>
+          <linearGradient id="visorGlintGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="rgba(226, 240, 255, 0.13)" />
+            <stop offset="28%" stopColor="rgba(226, 240, 255, 0.0)" />
+            <stop offset="76%" stopColor="rgba(226, 240, 255, 0.0)" />
+            <stop offset="100%" stopColor="rgba(186, 220, 248, 0.09)" />
+          </linearGradient>
+        </defs>
+        {/* Translucent molded outer helmet/goggle brow, cheek guards & chin respirator contour */}
         <path
-          d="M0 0 H1440 V900 H0 Z M66 44 Q720 6 1374 44 Q1424 450 1370 856 Q720 894 70 856 Q16 450 66 44 Z"
-          fill="rgba(3, 4, 6, 0.92)"
+          d="M0 0 H1440 V900 H0 Z M78 52 Q360 18 720 34 Q1080 18 1362 52 Q1416 440 1358 838 Q1120 872 860 854 Q720 828 580 854 Q320 872 82 838 Q24 440 78 52 Z"
+          fill="url(#helmetShellGrad)"
           fillRule="evenodd"
         />
+        {/* Subtle dual-pane thermal visor rubber gasket seal highlight */}
+        <path
+          d="M78 52 Q360 18 720 34 Q1080 18 1362 52 Q1416 440 1358 838 Q1120 872 860 854 Q720 828 580 854 Q320 872 82 838 Q24 440 78 52 Z"
+          fill="none"
+          stroke="rgba(148, 174, 198, 0.22)"
+          strokeWidth="3.5"
+        />
+        {/* Faint upper anti-fog helmet brow vent notches & lower nose-bridge seal */}
+        <g fill="rgba(226, 232, 240, 0.14)">
+          <rect x="646" y="14" width="28" height="4" rx="2" />
+          <rect x="688" y="16" width="64" height="4" rx="2" />
+          <rect x="766" y="14" width="28" height="4" rx="2" />
+        </g>
+        <path
+          d="M620 848 Q720 818 820 848"
+          fill="none"
+          stroke="rgba(203, 213, 225, 0.18)"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        {/* Ultra-faint curved polycarbonate lens edge reflection */}
+        <rect x="0" y="0" width="1440" height="900" fill="url(#visorGlintGrad)" />
       </svg>
 
-      {/* Near-Miss Suppression: Zero-Readback GPU Peripheral Focus Shift & Adrenaline Tunnel Vignette */}
+      {/* Near-Miss Suppression: Momentary Optical Focus Shift, Chromatic Edge Fringe & Adrenaline Tunnel Vignette */}
       {(hud.suppression > 0.02 || hud.adrenaline > 0.25) && (
         <div
           className="absolute inset-0 pointer-events-none transition-opacity duration-75"
           style={{
-            opacity: Math.min(1, hud.suppression * 0.95 + Math.max(0, hud.adrenaline - 0.25) * 0.34),
-            background: `radial-gradient(ellipse ${Math.round(68 - hud.suppression * 14)}% ${Math.round(
-              68 - hud.suppression * 14
-            )}% at center, rgba(0,0,0,0) 40%, rgba(15,23,42,${(
-              hud.suppression * 0.42 +
+            opacity: Math.min(1, hud.suppression * 0.98 + Math.max(0, hud.adrenaline - 0.25) * 0.34),
+            transform: hud.suppression > 0.05 ? `scale(${(1 + hud.suppression * 0.024).toFixed(4)})` : undefined,
+            background: `radial-gradient(ellipse ${Math.round(66 - hud.suppression * 18)}% ${Math.round(
+              66 - hud.suppression * 18
+            )}% at center, rgba(0,0,0,0) 34%, rgba(20,30,48,${(
+              hud.suppression * 0.46 +
               hud.adrenaline * 0.14
-            ).toFixed(2)}) 78%, rgba(2,6,23,${(
-              hud.suppression * 0.68 +
+            ).toFixed(2)}) 74%, rgba(2,6,23,${(
+              hud.suppression * 0.74 +
               hud.adrenaline * 0.2
             ).toFixed(2)}) 100%)`,
             boxShadow:
-              hud.suppression > 0.08
-                ? `inset 0 0 ${Math.round(hud.suppression * 95)}px rgba(56, 189, 248, ${(
+              hud.suppression > 0.06
+                ? `inset ${Math.round(hud.suppression * 16)}px 0 ${Math.round(hud.suppression * 75)}px rgba(56, 189, 248, ${(
+                    hud.suppression * 0.28
+                  ).toFixed(2)}), inset ${-Math.round(hud.suppression * 16)}px 0 ${Math.round(hud.suppression * 75)}px rgba(248, 113, 113, ${(
                     hud.suppression * 0.22
                   ).toFixed(2)})`
                 : undefined,
@@ -129,117 +168,182 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Realistic Gravity-Streaming Paint Drips on Mask Glass When Hit */}
-      {hud.playerAlive && (hud.visorDrips.length > 0 || hud.playerStainLevel >= 1) && (
-        <svg
-          className="absolute inset-0 h-full w-full pointer-events-none"
-          preserveAspectRatio="none"
-          viewBox="0 0 1440 900"
-          aria-hidden="true"
-        >
-          {/* Live animated paint drips sliding downward with gravity */}
-          {hud.visorDrips.map((drip) => {
-            const cx = (drip.xPct / 100) * 1440;
-            const cy = (drip.yPct / 100) * 900;
-            const r = drip.size;
-            const streakLen = drip.dripProgress * (58 + drip.seed * 115);
-            const sideStreakLen = Math.max(0, (drip.dripProgress - 0.18) * (36 + drip.seed * 68));
-            const tipY = cy + r * 0.55 + streakLen;
-            const sideX = cx + (drip.seed > 0.5 ? r * 0.46 : -r * 0.46);
-            const sideTipY = cy + r * 0.48 + sideStreakLen;
-            const rot = (drip.seed - 0.5) * 32;
+      {/* Realistic Gravity-Streaming Paint Drips on Mask Glass + Animated Gloved Hand Visor Wipe! */}
+      {hud.playerAlive &&
+        (hud.visorDrips.length > 0 || hud.playerStainLevel >= 1 || hud.visorWipeProgress > 0.005) && (
+          <svg
+            className="absolute inset-0 h-full w-full pointer-events-none"
+            preserveAspectRatio="none"
+            viewBox="0 0 1440 900"
+            aria-hidden="true"
+          >
+            {/* Live animated paint drips sliding downward with gravity */}
+            {hud.visorDrips.map((drip) => {
+              const cx = (drip.xPct / 100) * 1440;
+              const cy = (drip.yPct / 100) * 900;
+              const r = drip.size;
+              const streakLen = drip.dripProgress * (58 + drip.seed * 115);
+              const sideStreakLen = Math.max(0, (drip.dripProgress - 0.18) * (36 + drip.seed * 68));
+              const tipY = cy + r * 0.55 + streakLen;
+              const sideX = cx + (drip.seed > 0.5 ? r * 0.46 : -r * 0.46);
+              const sideTipY = cy + r * 0.48 + sideStreakLen;
+              const rot = (drip.seed - 0.5) * 32;
 
-            return (
-              <g key={drip.id} opacity={drip.opacity}>
-                {/* Primary gravity paint run & teardrop bead */}
-                {streakLen > 2 && (
-                  <>
+              return (
+                <g key={drip.id} opacity={drip.opacity}>
+                  {/* Primary gravity paint run & teardrop bead */}
+                  {streakLen > 2 && (
+                    <>
+                      <path
+                        d={`M ${cx - r * 0.22} ${cy + r * 0.35} C ${cx - r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx - r * 0.12} ${tipY - 10}, ${cx - r * 0.11} ${tipY} A ${r * 0.11} ${r * 0.14} 0 1 0 ${cx + r * 0.11} ${tipY} C ${cx + r * 0.12} ${tipY - 10}, ${cx + r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx + r * 0.22} ${cy + r * 0.35} Z`}
+                        fill={drip.color}
+                      />
+                      <ellipse
+                        cx={cx - r * 0.03}
+                        cy={tipY - 2}
+                        rx={r * 0.045}
+                        ry={r * 0.07}
+                        fill={drip.highlight}
+                        opacity="0.72"
+                      />
+                    </>
+                  )}
+
+                  {/* Secondary thinner drip trail */}
+                  {sideStreakLen > 3 && (
                     <path
-                      d={`M ${cx - r * 0.22} ${cy + r * 0.35} C ${cx - r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx - r * 0.12} ${tipY - 10}, ${cx - r * 0.11} ${tipY} A ${r * 0.11} ${r * 0.14} 0 1 0 ${cx + r * 0.11} ${tipY} C ${cx + r * 0.12} ${tipY - 10}, ${cx + r * 0.14} ${cy + r * 0.55 + streakLen * 0.5}, ${cx + r * 0.22} ${cy + r * 0.35} Z`}
+                      d={`M ${sideX - r * 0.09} ${cy + r * 0.35} L ${sideX - r * 0.06} ${sideTipY} A ${r * 0.06} ${r * 0.08} 0 1 0 ${sideX + r * 0.06} ${sideTipY} L ${sideX + r * 0.09} ${cy + r * 0.35} Z`}
+                      fill={drip.color}
+                      opacity="0.9"
+                    />
+                  )}
+
+                  {/* Glossy irregular paint splat impact core */}
+                  <g transform={`translate(${cx} ${cy}) rotate(${rot})`}>
+                    <path
+                      d={`M ${-r * 0.82} ${-r * 0.14} C ${-r * 1.05} ${-r * 0.62}, ${-r * 0.35} ${-r * 1.08}, ${r * 0.12} ${-r * 0.78} C ${r * 0.62} ${-r * 1.02}, ${r * 1.12} ${-r * 0.44}, ${r * 0.84} ${r * 0.08} C ${r * 1.04} ${r * 0.52}, ${r * 0.48} ${r * 0.94}, ${0} ${r * 0.76} C ${-r * 0.52} ${r * 0.96}, ${-r * 1.02} ${r * 0.42}, ${-r * 0.82} ${-r * 0.14} Z`}
                       fill={drip.color}
                     />
+                    {/* Wet specular glass highlight */}
                     <ellipse
-                      cx={cx - r * 0.03}
-                      cy={tipY - 2}
-                      rx={r * 0.045}
-                      ry={r * 0.07}
+                      cx={-r * 0.22}
+                      cy={-r * 0.26}
+                      rx={r * 0.32}
+                      ry={r * 0.15}
+                      transform="rotate(-24)"
                       fill={drip.highlight}
-                      opacity="0.72"
+                      opacity="0.68"
                     />
-                  </>
-                )}
-
-                {/* Secondary thinner drip trail */}
-                {sideStreakLen > 3 && (
-                  <path
-                    d={`M ${sideX - r * 0.09} ${cy + r * 0.35} L ${sideX - r * 0.06} ${sideTipY} A ${r * 0.06} ${r * 0.08} 0 1 0 ${sideX + r * 0.06} ${sideTipY} L ${sideX + r * 0.09} ${cy + r * 0.35} Z`}
-                    fill={drip.color}
-                    opacity="0.9"
-                  />
-                )}
-
-                {/* Glossy irregular paint splat impact core */}
-                <g transform={`translate(${cx} ${cy}) rotate(${rot})`}>
-                  <path
-                    d={`M ${-r * 0.82} ${-r * 0.14} C ${-r * 1.05} ${-r * 0.62}, ${-r * 0.35} ${-r * 1.08}, ${r * 0.12} ${-r * 0.78} C ${r * 0.62} ${-r * 1.02}, ${r * 1.12} ${-r * 0.44}, ${r * 0.84} ${r * 0.08} C ${r * 1.04} ${r * 0.52}, ${r * 0.48} ${r * 0.94}, ${0} ${r * 0.76} C ${-r * 0.52} ${r * 0.96}, ${-r * 1.02} ${r * 0.42}, ${-r * 0.82} ${-r * 0.14} Z`}
-                    fill={drip.color}
-                  />
-                  {/* Wet specular glass highlight */}
-                  <ellipse
-                    cx={-r * 0.22}
-                    cy={-r * 0.26}
-                    rx={r * 0.32}
-                    ry={r * 0.15}
-                    transform="rotate(-24)"
-                    fill={drip.highlight}
-                    opacity="0.68"
-                  />
-                  {/* Satellite impact droplets */}
-                  <circle cx={r * 1.15} cy={-r * 0.42} r={r * 0.14} fill={drip.color} />
-                  <circle cx={-r * 1.08} cy={r * 0.52} r={r * 0.11} fill={drip.color} />
-                  <circle cx={r * 0.72} cy={r * 0.92} r={r * 0.09} fill={drip.highlight} opacity="0.85" />
+                    {/* Satellite impact droplets */}
+                    <circle cx={r * 1.15} cy={-r * 0.42} r={r * 0.14} fill={drip.color} />
+                    <circle cx={-r * 1.08} cy={r * 0.52} r={r * 0.11} fill={drip.color} />
+                    <circle cx={r * 0.72} cy={r * 0.92} r={r * 0.09} fill={drip.highlight} opacity="0.85" />
+                  </g>
                 </g>
-              </g>
-            );
-          })}
+              );
+            })}
 
-          {/* Subtle persistent edge residue when integrity is reduced */}
-          {hud.playerStainLevel >= 1 && (
-            <g opacity={hud.playerStainLevel >= 2 ? 0.38 : 0.22}>
-              <path
-                d="M36 74 C22 52, 42 26, 68 38 C86 24, 114 44, 102 68 C118 82, 98 110, 74 98 C72 126, 68 158, 62 172 C56 156, 56 120, 54 98 C30 104, 22 86, 36 74 Z"
-                fill="#DC2626"
-              />
-              <ellipse
-                cx="62"
-                cy="56"
-                rx="12"
-                ry="6"
-                transform="rotate(-24 62 56)"
-                fill="#FCA5A5"
-                opacity="0.65"
-              />
-            </g>
-          )}
-          {hud.playerStainLevel >= 2 && (
-            <g opacity="0.38">
-              <path
-                d="M1354 88 C1342 64, 1372 44, 1396 60 C1418 54, 1434 82, 1414 102 C1424 128, 1396 144, 1380 124 C1376 164, 1372 204, 1366 218 C1360 202, 1360 156, 1358 122 C1334 124, 1334 98, 1354 88 Z"
-                fill="#B91C1C"
-              />
-              <ellipse
-                cx="1384"
-                cy="78"
-                rx="11"
-                ry="5"
-                transform="rotate(-18 1384 78)"
-                fill="#FCA5A5"
-                opacity="0.6"
-              />
-            </g>
-          )}
-        </svg>
-      )}
+            {/* Subtle persistent edge residue when integrity is reduced */}
+            {hud.playerStainLevel >= 1 && (
+              <g opacity={hud.playerStainLevel >= 2 ? 0.32 : 0.18}>
+                <path
+                  d="M36 74 C22 52, 42 26, 68 38 C86 24, 114 44, 102 68 C118 82, 98 110, 74 98 C72 126, 68 158, 62 172 C56 156, 56 120, 54 98 C30 104, 22 86, 36 74 Z"
+                  fill="#DC2626"
+                />
+                <ellipse
+                  cx="62"
+                  cy="56"
+                  rx="12"
+                  ry="6"
+                  transform="rotate(-24 62 56)"
+                  fill="#FCA5A5"
+                  opacity="0.65"
+                />
+              </g>
+            )}
+            {hud.playerStainLevel >= 2 && (
+              <g opacity="0.32">
+                <path
+                  d="M1354 88 C1342 64, 1372 44, 1396 60 C1418 54, 1434 82, 1414 102 C1424 128, 1396 144, 1380 124 C1376 164, 1372 204, 1366 218 C1360 202, 1360 156, 1358 122 C1334 124, 1334 98, 1354 88 Z"
+                  fill="#B91C1C"
+                />
+                <ellipse
+                  cx="1384"
+                  cy="78"
+                  rx="11"
+                  ry="5"
+                  transform="rotate(-18 1384 78)"
+                  fill="#FCA5A5"
+                  opacity="0.6"
+                />
+              </g>
+            )}
+
+            {/* Animated Tactical Gloved Hand Sweeping Across the Visor to Wipe Paint Clean! */}
+            {hud.visorWipeProgress > 0.005 &&
+              hud.visorWipeProgress < 0.995 &&
+              (() => {
+                const rawP = hud.visorWipeProgress;
+                // Smooth S-curve sweep across the lens
+                const ease = rawP * rawP * (3 - 2 * rawP);
+                const dir = hud.visorWipeDir >= 0 ? 1 : -1;
+                const xPos = dir > 0 ? -140 + ease * 1720 : 1580 - ease * 1720;
+                const arcLift = Math.sin(ease * Math.PI);
+                const yPos = 660 - arcLift * 290;
+                const tiltDeg = (dir > 0 ? -24 + ease * 46 : 24 - ease * 46);
+                const handOpacity = Math.min(1, Math.sin(rawP * Math.PI) * 2.4);
+
+                return (
+                  <g opacity={handOpacity}>
+                    {/* Faint translucent squeegee/streak sheen trailing behind the glove edge */}
+                    <path
+                      d={`M ${xPos - dir * 130} ${yPos - 260} Q ${xPos - dir * 55} ${yPos} ${xPos - dir * 110} ${yPos + 260} L ${xPos} ${yPos + 220} Q ${xPos + dir * 20} ${yPos} ${xPos} ${yPos - 220} Z`}
+                      fill="rgba(226, 240, 255, 0.14)"
+                    />
+                    <g transform={`translate(${xPos} ${yPos}) rotate(${tiltDeg}) scale(${dir}, 1)`}>
+                      {/* Camo BDU combat sleeve & padded wrist cuff */}
+                      <path
+                        d="M -72 175 L -44 520 L 96 520 L 74 175 Z"
+                        fill="#3D4836"
+                        stroke="#1E241B"
+                        strokeWidth="6"
+                      />
+                      <path
+                        d="M -66 156 L -74 224 L 78 224 L 70 156 Z"
+                        fill="#1A1F24"
+                        stroke="#0D1014"
+                        strokeWidth="5"
+                      />
+                      {/* Molded Tactical Neoprene Glove Palm & Thumb */}
+                      <path
+                        d="M -68 164 C -84 88, -76 -16, -54 -72 L -28 -164 C -22 -184, 2 -182, 4 -160 L 8 -78 L 20 -182 C 24 -204, 52 -200, 50 -174 L 44 -68 L 62 -166 C 68 -188, 94 -180, 88 -154 L 74 -46 L 94 -120 C 102 -140, 122 -128, 114 -104 L 84 48 C 78 106, 74 146, 68 164 Z"
+                        fill="#181C21"
+                        stroke="#0B0E12"
+                        strokeWidth="6"
+                        strokeLinejoin="round"
+                      />
+                      {/* Carbon knuckle armor & padded finger ridges catching forest daylight */}
+                      <rect x="-54" y="-54" width="136" height="32" rx="14" fill="#2A3038" opacity="0.9" />
+                      <path
+                        d="M -42 -44 H 68 M -46 18 Q 10 4 62 22 M -44 74 Q 10 62 56 80"
+                        fill="none"
+                        stroke="rgba(203, 213, 225, 0.22)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                      />
+                      {/* Thumb pad bracing along visor edge */}
+                      <path
+                        d="M -64 62 C -114 34, -124 -12, -104 -32 C -86 -48, -62 -24, -52 16 Z"
+                        fill="#20252C"
+                        stroke="#0B0E12"
+                        strokeWidth="5"
+                      />
+                    </g>
+                  </g>
+                );
+              })()}
+          </svg>
+        )}
 
       {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker */}
       {hud.gameState === 'PLAYING' && hud.playerAlive && (
