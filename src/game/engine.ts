@@ -708,7 +708,7 @@ export class PaintballEngine {
       (window.innerWidth <= 900 || 'ontouchstart' in window);
     this.maxDecals = this.isSoftwareGl ? 65 : this.isCompactDevice ? 115 : 185;
 
-    // Crisp native HiDPI WebGL renderer (up to 2x Retina DPR on both desktop & mobile/tablet) with hardware AA & 2K soft shadows
+    // Balanced HiDPI WebGL renderer tuned for silky 60 FPS on both mobile/tablet & desktop
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
@@ -716,10 +716,15 @@ export class PaintballEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    const initialDpr = Math.min(window.devicePixelRatio || 1, this.isSoftwareGl ? 1.0 : 2.0);
+    const initialDpr = Math.min(
+      window.devicePixelRatio || 1,
+      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.35 : 1.75
+    );
     this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isCompactDevice
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -740,21 +745,21 @@ export class PaintballEngine {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Lights — crisp 2048px PCFSoft directional sunlight + sky/ground hemisphere + subtle bounce fill
+    // Lights — fast crisp directional sunlight + sky/ground hemisphere + subtle bounce fill
     this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x2c4a32, 1.05);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.75);
     this.sunLight.position.set(-28, 28, -22);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    const shadowRes = !this.isSoftwareGl ? 2048 : 1024;
+    const shadowRes = this.isSoftwareGl ? 512 : this.isCompactDevice ? 1024 : 1536;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 6;
-    this.sunLight.shadow.camera.far = 104;
-    this.sunLight.shadow.camera.left = -32;
-    this.sunLight.shadow.camera.right = 32;
-    this.sunLight.shadow.camera.top = 21;
-    this.sunLight.shadow.camera.bottom = -21;
+    this.sunLight.shadow.camera.far = 96;
+    this.sunLight.shadow.camera.left = -30;
+    this.sunLight.shadow.camera.right = 30;
+    this.sunLight.shadow.camera.top = 19;
+    this.sunLight.shadow.camera.bottom = -19;
     this.sunLight.shadow.bias = -0.00035;
     this.sunLight.shadow.normalBias = 0.022;
     this.scene.add(this.sunLight);
@@ -763,10 +768,10 @@ export class PaintballEngine {
     this.fillLight.position.set(24, 18, 16);
     this.scene.add(this.fillLight);
 
-    // Crisp HDR Post-Processing Pipeline: 4x Hardware MSAA HalfFloat target + half-res UnrealBloomPass + OutputPass + FidelityFX CAS sharpening
+    // Crisp HDR Post-Processing Pipeline (desktop only): 2x Hardware MSAA HalfFloat target + half-res UnrealBloomPass + OutputPass + FidelityFX CAS
     if (!this.isSoftwareGl && !this.isCompactDevice) {
       const msaaSamples = this.renderer.capabilities.isWebGL2
-        ? Math.min(4, this.renderer.capabilities.maxSamples || 4)
+        ? Math.min(2, this.renderer.capabilities.maxSamples || 2)
         : 0;
       this.composerRenderTarget = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
@@ -1817,9 +1822,9 @@ export class PaintballEngine {
 
   private getTargetMaxDpr(): number {
     if (this.isSoftwareGl) return 1.0;
-    if (this.qualityTier === 2) return 2.0;
-    if (this.qualityTier === 1) return this.isCompactDevice ? 2.0 : 1.75;
-    return 1.35;
+    if (this.qualityTier === 2) return 1.75;
+    if (this.qualityTier === 1) return this.isCompactDevice ? 1.35 : 1.45;
+    return 1.1;
   }
 
   // ---- Event Listeners ----
@@ -2163,13 +2168,14 @@ export class PaintballEngine {
     this.lastFrameMs = now;
 
     // Adaptive Real-Time Performance Watchdog: keeps gameplay locked smooth on every GPU!
-    this.avgFrameMs = this.avgFrameMs * 0.92 + rawFrameMs * 0.08;
-    // Allow 3.5s startup warmup so shader compilation spikes never lock the game into lower resolution
-    if (this.qualityTier > 0 && this.elapsedTime > 3.5 && rawFrameMs < 110) {
-      const slowThreshold = this.qualityTier === 2 ? 28 : 38;
+    const sampledFrameMs = Math.min(rawFrameMs, 100);
+    this.avgFrameMs = this.avgFrameMs * 0.9 + sampledFrameMs * 0.1;
+    // Allow 2.0s startup warmup, then react promptly even when FPS drops sharply
+    if (this.qualityTier > 0 && this.elapsedTime > 2.0) {
+      const slowThreshold = this.qualityTier === 2 ? 26 : 33;
       if (this.avgFrameMs > slowThreshold) {
         this.slowFrameCount++;
-        if (this.slowFrameCount > 60) {
+        if (this.slowFrameCount > 35) {
           this.slowFrameCount = 0;
           this.stepDownQuality();
         }

@@ -2982,8 +2982,8 @@ export function createArenaEnvironment(
           fog: false,
         })
       );
-      // Real-time GPU 9-tap Catmull-Rom Bicubic + Dual-Scale Architectural Clarity & Edge Recovery
-      // Sharpens hotel facades, windows, roofs, skiers & pines strongly while keeping the blue sky silky-smooth
+      // Fast 5-tap GPU adaptive architectural clarity & edge recovery shader (~4x faster than 21-tap bicubic on mobile/tablet GPUs)
+      // Keeps Uludağ hotel facades, windows, roofs & skiers razor-sharp while keeping the sky smooth!
       photoCylMat.onBeforeCompile = (shader) => {
         shader.uniforms.uPhotoTexSize = photoTexSizeUniform;
         shader.fragmentShader = shader.fragmentShader
@@ -2992,37 +2992,6 @@ export function createArenaEnvironment(
             /* glsl */ `
             #include <common>
             uniform vec2 uPhotoTexSize;
-
-            vec4 sampleCatmullRom9Tap(sampler2D tex, vec2 uv, vec2 texSize) {
-              vec2 samplePos = uv * texSize;
-              vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
-              vec2 f = samplePos - texPos1;
-
-              vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-              vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-              vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-              vec2 w3 = f * f * (-0.5 + 0.5 * f);
-
-              vec2 w12 = w1 + w2;
-              vec2 offset12 = w2 / max(w12, vec2(1e-5));
-
-              vec2 tc0 = (texPos1 - 1.0) / texSize;
-              vec2 tc12 = (texPos1 + offset12) / texSize;
-              vec2 tc3 = (texPos1 + 2.0) / texSize;
-
-              vec4 result =
-                (texture2D(tex, vec2(tc0.x,  tc0.y )) * w0.x  +
-                 texture2D(tex, vec2(tc12.x, tc0.y )) * w12.x +
-                 texture2D(tex, vec2(tc3.x,  tc0.y )) * w3.x) * w0.y +
-                (texture2D(tex, vec2(tc0.x,  tc12.y)) * w0.x  +
-                 texture2D(tex, vec2(tc12.x, tc12.y)) * w12.x +
-                 texture2D(tex, vec2(tc3.x,  tc12.y)) * w3.x) * w12.y +
-                (texture2D(tex, vec2(tc0.x,  tc3.y )) * w0.x  +
-                 texture2D(tex, vec2(tc12.x, tc3.y )) * w12.x +
-                 texture2D(tex, vec2(tc3.x,  tc3.y )) * w3.x) * w3.y;
-
-              return max(result, vec4(0.0));
-            }
             `
           )
           .replace(
@@ -3030,60 +2999,39 @@ export function createArenaEnvironment(
             /* glsl */ `
             #ifdef USE_MAP
               vec2 invSize = 1.0 / max(uPhotoTexSize, vec2(1.0));
-              vec4 bicubicSample = sampleCatmullRom9Tap(map, vMapUv, uPhotoTexSize);
+              vec4 centerSample = texture2D(map, vMapUv);
 
-              // Focus strongest architectural edge & micro-contrast recovery on buildings/village/trees band (v in 0.25..0.76)
-              // while tapering gently in the smooth upper alpine sky so zero JPEG noise appears in sky gradients
+              // Focus strongest architectural edge recovery on buildings/village/trees band (v in 0.18..0.82)
               float structureBand = smoothstep(0.18, 0.34, vMapUv.y) * (1.0 - smoothstep(0.68, 0.86, vMapUv.y));
 
-              // Perceptual (gamma-sqrt) fine-scale (0.78 texel) + diagonal samples for crisp hotel windows, roofs & cables
-              vec2 dFine = invSize * 0.78;
-              vec3 cP  = sqrt(max(bicubicSample.rgb, vec3(0.0)));
-              vec3 nP  = sqrt(max(texture2D(map, vMapUv + vec2(0.0, dFine.y)).rgb, vec3(0.0)));
-              vec3 sP  = sqrt(max(texture2D(map, vMapUv - vec2(0.0, dFine.y)).rgb, vec3(0.0)));
-              vec3 eP  = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, 0.0)).rgb, vec3(0.0)));
-              vec3 wP  = sqrt(max(texture2D(map, vMapUv - vec2(dFine.x, 0.0)).rgb, vec3(0.0)));
-              vec3 neP = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, dFine.y)).rgb, vec3(0.0)));
-              vec3 swP = sqrt(max(texture2D(map, vMapUv - vec2(dFine.x, dFine.y)).rgb, vec3(0.0)));
-              vec3 nwP = sqrt(max(texture2D(map, vMapUv + vec2(-dFine.x, dFine.y)).rgb, vec3(0.0)));
-              vec3 seP = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, -dFine.y)).rgb, vec3(0.0)));
+              vec2 dFine = invSize * 0.85;
+              vec3 cP = centerSample.rgb;
+              vec3 nP = texture2D(map, vMapUv + vec2(0.0, dFine.y)).rgb;
+              vec3 sP = texture2D(map, vMapUv - vec2(0.0, dFine.y)).rgb;
+              vec3 eP = texture2D(map, vMapUv + vec2(dFine.x, 0.0)).rgb;
+              vec3 wP = texture2D(map, vMapUv - vec2(dFine.x, 0.0)).rgb;
 
               vec3 minP = min(cP, min(min(nP, sP), min(eP, wP)));
               vec3 maxP = max(cP, max(max(nP, sP), max(eP, wP)));
-              vec3 fineBlur = (nP + sP + eP + wP) * 0.17 + (neP + swP + nwP + seP) * 0.08;
-              vec3 fineDetail = cP - fineBlur;
+              vec3 avgP = (nP + sP + eP + wP) * 0.25;
+              vec3 detail = cP - avgP;
 
-              // Mid-scale architectural clarity (1.85 texel) restores crisp facade depth & roofline contrast
-              vec2 dMid = invSize * 1.85;
-              vec3 midBlur = (
-                sqrt(max(texture2D(map, vMapUv + vec2(dMid.x, dMid.y)).rgb, vec3(0.0))) +
-                sqrt(max(texture2D(map, vMapUv + vec2(-dMid.x, dMid.y)).rgb, vec3(0.0))) +
-                sqrt(max(texture2D(map, vMapUv + vec2(dMid.x, -dMid.y)).rgb, vec3(0.0))) +
-                sqrt(max(texture2D(map, vMapUv + vec2(-dMid.x, -dMid.y)).rgb, vec3(0.0)))
-              ) * 0.25;
-              vec3 midDetail = cP - midBlur;
-
-              // Edge-weighted amplification: quiet flat sky stays clean, crisp building/tree edges snap into focus
               float localContrast = length(maxP - minP);
-              float edgeGate = smoothstep(0.015, 0.09, localContrast);
-              float fineGain = mix(0.42, 1.35, structureBand) * mix(0.35, 1.0, edgeGate);
-              float midGain  = mix(0.08, 0.42, structureBand) * edgeGate;
+              float edgeGate = smoothstep(0.015, 0.085, localContrast);
+              float gain = mix(0.38, 1.45, structureBand) * mix(0.32, 1.0, edgeGate);
 
-              vec3 enhancedP = cP + fineDetail * fineGain + midDetail * midGain;
-              // Soft halo guard: allows subtle crisp edge recovery beyond blurred JPEG bounds without harsh ringing
-              float haloMargin = mix(0.02, 0.07, structureBand);
-              enhancedP = clamp(enhancedP, max(vec3(0.0), minP - haloMargin), min(vec3(1.0), maxP + haloMargin));
+              float haloMargin = mix(0.02, 0.075, structureBand);
+              vec3 enhanced = clamp(cP + detail * gain, max(vec3(0.0), minP - haloMargin), min(vec3(1.0), maxP + haloMargin));
 
-              // Subtle architectural micro-contrast & natural tone definition on buildings/trees
-              float luma = dot(enhancedP, vec3(0.299, 0.587, 0.114));
-              enhancedP = clamp(mix(vec3(luma), enhancedP, 1.0 + 0.08 * structureBand), 0.0, 1.0);
+              float luma = dot(enhanced, vec3(0.299, 0.587, 0.114));
+              enhanced = clamp(mix(vec3(luma), enhanced, 1.0 + 0.07 * structureBand), 0.0, 1.0);
 
-              diffuseColor *= vec4(enhancedP * enhancedP, bicubicSample.a);
+              diffuseColor *= vec4(enhanced, centerSample.a);
             #endif
             `
           );
       };
-      photoCylMat.customProgramCacheKey = () => 'uludag-bicubic-clarity-v2';
+      photoCylMat.customProgramCacheKey = () => 'uludag-fast-cas-clarity-v3';
 
       const photoCylMesh = new THREE.Mesh(photoCylGeo, photoCylMat);
       // Position vertically so y=0 meets the foreground snow just below the hotels, lifting the full hotel skyline clearly into view!
@@ -5085,25 +5033,20 @@ export function createArenaEnvironment(
       envMapIntensity: isSnow ? 1.1 : 0.85,
     })
   );
-  // Translucent beveled glacial ice blocks for Uludağ Kar Siperleri
+  // High-FPS glossy semi-transparent glacial ice material (zero extra transmission render pass!)
   const glacialIceMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xcbeeff,
-      emissive: 0x1e4c72,
-      emissiveIntensity: 0.14,
+      emissive: 0x2b6ea3,
+      emissiveIntensity: 0.22,
       bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
       bumpScale: 0.032,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-      roughness: 0.24,
-      metalness: 0.04,
-      transmission: 0.38,
-      ior: 1.31,
-      thickness: 0.65,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.14,
+      roughness: 0.16,
+      metalness: 0.18,
       transparent: true,
-      opacity: 0.84,
-      envMapIntensity: 1.35,
+      opacity: 0.78,
+      envMapIntensity: 1.48,
     })
   );
   // Ski-Resort Orange-Black Safety Netting & Equipment Materials (Uludağ)
@@ -5242,8 +5185,8 @@ export function createArenaEnvironment(
   const unitSandbagGeo = trackGeo(new THREE.CapsuleGeometry(0.145, 0.34, 5, 10));
   unitSandbagGeo.rotateZ(Math.PI * 0.5);
   unitSandbagGeo.scale(1.0, 0.62, 0.88);
-  const unitSnowBermGeo = trackGeo(createOrganicGraniteGeo(0.55, 2, 11.7));
-  const unitIcicleGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.24, 5));
+  const unitSnowBermGeo = trackGeo(createOrganicGraniteGeo(0.55, 1, 11.7));
+  const unitIcicleGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.24, 4));
   unitIcicleGeo.rotateX(Math.PI);
 
   // Helper: sculpt organic wind-drifted snow tepecikleri tucked around the base of any winter cover so nothing floats!
@@ -5256,9 +5199,10 @@ export function createArenaEnvironment(
     skipNegX = false
   ) => {
     if (!isSnow) return;
-    const moundCount = isRound ? 6 : 7;
+    const moundCount = isRound ? 4 : 5;
     const mInst = new THREE.InstancedMesh(unitSnowBermGeo, snowCapMat, moundCount);
     mInst.receiveShadow = true;
+    mInst.castShadow = false;
     const dummy = new THREE.Object3D();
     let placed = 0;
     for (let m = 0; m < moundCount; m++) {
@@ -5696,13 +5640,13 @@ export function createArenaEnvironment(
         slatMesh.receiveShadow = true;
         shieldGrp.add(slatMesh);
 
-        // Taut Orange-and-Black Ski-Resort Safety Netting Panels on Both Faces
+        // Taut Orange-and-Black Ski-Resort Safety Netting Panels on Both Faces (no double shadow cost; slats + poles cast shadow)
         const netH = bh * 0.94;
         const netGeo = trackGeo(new THREE.PlaneGeometry(span * 0.96, netH));
         for (const zOff of [-0.085, 0.085]) {
           const netMesh = new THREE.Mesh(netGeo, skiSafetyNetMat);
           netMesh.position.set(0, netH * 0.5 + 0.02, zOff);
-          netMesh.castShadow = true;
+          netMesh.castShadow = false;
           netMesh.receiveShadow = true;
           shieldGrp.add(netMesh);
         }
@@ -5939,13 +5883,12 @@ export function createArenaEnvironment(
 
         // Thick wind-packed sparkling snow ridge capping the snowplow top rail + hanging icicles
         const topSnow = new THREE.Mesh(
-          trackGeo(new THREE.CapsuleGeometry(0.12, Math.max(0.2, span * 0.84), 5, 10)),
+          trackGeo(new THREE.CapsuleGeometry(0.12, Math.max(0.2, span * 0.84), 4, 8)),
           snowCapMat
         );
         topSnow.rotation.z = Math.PI * 0.5;
         topSnow.scale.set(1.0, 0.68, 1.38);
         topSnow.position.set(0, bh * 0.96, 0.02);
-        topSnow.castShadow = true;
         topSnow.receiveShadow = true;
         barGrp.add(topSnow);
 
@@ -6081,18 +6024,17 @@ export function createArenaEnvironment(
         // =========================================================================
         const embedY = 0.15;
 
-        // 1. Sculpted Wind-Packed Natural Snow Mound Base (sunk deep into snow floor, exact fit to circular hitbox r)
-        const driftGeo = trackGeo(createOrganicGraniteGeo(r * 0.94, 2, bunkerIdx * 2.1));
+        // 1. Sculpted Wind-Packed Natural Snow Mound Base (detail=1 for ~6x fewer triangles, smooth shaded)
+        const driftGeo = trackGeo(createOrganicGraniteGeo(r * 0.94, 1, bunkerIdx * 2.1));
         const snowMound = new THREE.Mesh(driftGeo, snowCapMat);
         snowMound.scale.set(1.02, (bh * 0.56) / Math.max(0.45, r), 0.98);
         snowMound.position.set(0, bh * 0.24 - embedY, 0);
         snowMound.rotation.set(0.08, bunkerIdx * 0.9, -0.06);
-        snowMound.castShadow = true;
         snowMound.receiveShadow = true;
         bGroup.add(snowMound);
 
         // 2. Partially Snow-Buried Rugged Gray Granite Boulders with Wet/Icy Side Roughness
-        const mainRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.72, 2, bunkerIdx * 1.7));
+        const mainRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.72, 1, bunkerIdx * 1.7));
         const mainBoulder = new THREE.Mesh(mainRockGeo, alpineGraniteMat);
         mainBoulder.scale.set(1.04, (bh * 0.62) / Math.max(0.4, r), 0.92);
         mainBoulder.position.set(-r * 0.16, bh * 0.44 - embedY * 0.4, -r * 0.1);
@@ -6101,34 +6043,33 @@ export function createArenaEnvironment(
         mainBoulder.receiveShadow = true;
         bGroup.add(mainBoulder);
 
-        const sideRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.46, 2, bunkerIdx * 3.3));
+        const sideRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.46, 1, bunkerIdx * 3.3));
         const sideBoulder = new THREE.Mesh(sideRockGeo, alpineGraniteMat);
         sideBoulder.scale.set(1.12, 0.74, 0.95);
         sideBoulder.position.set(r * 0.34, bh * 0.24 - embedY * 0.5, r * 0.28);
         sideBoulder.rotation.set(-0.22, 1.4, 0.2);
-        sideBoulder.castShadow = true;
         sideBoulder.receiveShadow = true;
         bGroup.add(sideBoulder);
 
-        // 3. Semi-Transparent Faceted Glacial Ice Blocks Jutting Out of the Snowbank!
+        // 3. Semi-Transparent Faceted Glacial Ice Blocks (batched into 1 draw call!)
         const iceBlockSpecs: Array<[number, number, number, number, number, number, number, number, number]> = [
           [r * 0.32, bh * 0.52, -r * 0.22, r * 0.56, bh * 0.74, r * 0.44, 0.12, 0.42, -0.18],
           [-r * 0.36, bh * 0.34, r * 0.28, r * 0.44, bh * 0.56, r * 0.38, -0.16, 1.15, 0.22],
           [r * 0.08, bh * 0.62, r * 0.24, r * 0.38, bh * 0.52, r * 0.34, 0.22, -0.65, 0.1],
         ];
+        const iceParts: THREE.BufferGeometry[] = [];
         for (const [ix, iy, iz, sx, sy, sz, rx, ry, rz] of iceBlockSpecs) {
-          const iceGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.54, 1.0, 6));
-          const iceMesh = new THREE.Mesh(iceGeo, glacialIceMat);
-          iceMesh.scale.set(sx, sy, sz);
-          iceMesh.position.set(ix, iy - embedY * 0.3, iz);
-          iceMesh.rotation.set(rx, ry + bunkerIdx * 0.5, rz);
-          iceMesh.castShadow = true;
-          iceMesh.receiveShadow = true;
-          bGroup.add(iceMesh);
+          const g = new THREE.CylinderGeometry(0.42, 0.54, 1.0, 6);
+          g.scale(sx, sy, sz);
+          iceParts.push(bakeTransform(g, [ix, iy - embedY * 0.3, iz], [rx, ry + bunkerIdx * 0.5, rz]));
         }
+        const iceMesh = new THREE.Mesh(trackGeo(mergePartGeos(iceParts)), glacialIceMat);
+        iceMesh.castShadow = true;
+        iceMesh.receiveShadow = true;
+        bGroup.add(iceMesh);
 
         // 4. Wind-Sculpted Sparkling Snow Cap Crowning the Granite & Ice Crest
-        const crestSnowGeo = trackGeo(createOrganicGraniteGeo(r * 0.66, 2, bunkerIdx * 4.9));
+        const crestSnowGeo = trackGeo(createOrganicGraniteGeo(r * 0.66, 1, bunkerIdx * 4.9));
         const crestSnow = new THREE.Mesh(crestSnowGeo, snowCapMat);
         crestSnow.scale.set(1.06, 0.3, 0.94);
         crestSnow.position.set(-r * 0.12, bh * 0.84, -r * 0.08);
@@ -6488,10 +6429,10 @@ export function createArenaEnvironment(
         [offsetDist * 0.86, -offsetDist * 0.48, 0.96, 1],
         [0, offsetDist * 0.92, 1.02, 2],
       ];
-      const drumGeo = trackGeo(new THREE.CylinderGeometry(drumR, drumR, bh + embedY, 20));
-      const hoopGeo = trackGeo(new THREE.TorusGeometry(drumR + 0.015, 0.02, 7, 20));
-      const chimeGeo = trackGeo(new THREE.TorusGeometry(drumR, 0.024, 7, 20));
-      const bungGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8));
+      const drumGeo = trackGeo(new THREE.CylinderGeometry(drumR, drumR, bh + embedY, 14));
+      const steelRimParts: THREE.BufferGeometry[] = [];
+      const snowCapParts: THREE.BufferGeometry[] = [];
+      const icicleParts: THREE.BufferGeometry[] = [];
 
       for (const [ox, oz, hScale, matIdx] of drumOffsets) {
         const dH = bh * hScale;
@@ -6500,7 +6441,6 @@ export function createArenaEnvironment(
           : matIdx === 1
             ? barrelBlueMat
             : barrelMat;
-        const rMat = isSnow ? forgedSteelMat : matIdx === 1 ? barrelBlueRimMat : barrelRimMat;
 
         const drum = new THREE.Mesh(drumGeo, dMat);
         drum.scale.y = (dH + embedY) / (bh + embedY);
@@ -6511,51 +6451,67 @@ export function createArenaEnvironment(
         bGroup.add(drum);
 
         for (const hy of [0.32, 0.68]) {
-          const hoop = new THREE.Mesh(hoopGeo, rMat);
-          hoop.rotation.x = Math.PI * 0.5;
-          hoop.position.set(ox, dH * hy - embedY * 0.35, oz);
-          bGroup.add(hoop);
+          steelRimParts.push(
+            bakeTransform(
+              new THREE.TorusGeometry(drumR + 0.015, 0.02, 5, 14),
+              [ox, dH * hy - embedY * 0.35, oz],
+              [Math.PI * 0.5, 0, 0]
+            )
+          );
         }
-        const topChime = new THREE.Mesh(chimeGeo, forgedSteelMat);
-        topChime.rotation.x = Math.PI * 0.5;
-        topChime.position.set(ox, dH - embedY * 0.15, oz);
-        bGroup.add(topChime);
-
-        const bung1 = new THREE.Mesh(bungGeo, forgedSteelMat);
-        bung1.position.set(ox + drumR * 0.4, dH - embedY * 0.15 + 0.01, oz + drumR * 0.16);
-        bGroup.add(bung1);
+        steelRimParts.push(
+          bakeTransform(
+            new THREE.TorusGeometry(drumR, 0.024, 5, 14),
+            [ox, dH - embedY * 0.15, oz],
+            [Math.PI * 0.5, 0, 0]
+          ),
+          bakeTransform(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 6), [
+            ox + drumR * 0.4,
+            dH - embedY * 0.15 + 0.01,
+            oz + drumR * 0.16,
+          ])
+        );
 
         if (isSnow) {
-          // Thick domed sparkling snow cap + frozen icicles hanging off the metal drum rim
-          const snowLid = new THREE.Mesh(
-            trackGeo(new THREE.CylinderGeometry(drumR * 0.88, drumR * 1.03, 0.11, 16)),
-            snowCapMat
+          snowCapParts.push(
+            bakeTransform(new THREE.CylinderGeometry(drumR * 0.88, drumR * 1.03, 0.11, 12), [
+              ox,
+              dH - embedY * 0.15 + 0.045,
+              oz,
+            ])
           );
-          snowLid.position.set(ox, dH - embedY * 0.15 + 0.045, oz);
-          snowLid.receiveShadow = true;
-          bGroup.add(snowLid);
-
-          const snowDome = new THREE.Mesh(
-            trackGeo(new THREE.SphereGeometry(drumR * 0.88, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5)),
-            snowCapMat
-          );
-          snowDome.scale.set(1.0, 0.34, 1.0);
-          snowDome.position.set(ox, dH - embedY * 0.15 + 0.09, oz);
-          snowDome.receiveShadow = true;
-          bGroup.add(snowDome);
+          const domeG = new THREE.SphereGeometry(drumR * 0.88, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5);
+          domeG.scale(1.0, 0.34, 1.0);
+          snowCapParts.push(bakeTransform(domeG, [ox, dH - embedY * 0.15 + 0.09, oz]));
 
           for (let ic = 0; ic < 3; ic++) {
             const icAng = ic * 2.1 + matIdx * 1.1;
-            const icicle = new THREE.Mesh(unitIcicleGeo, icicleMat);
-            icicle.position.set(
-              ox + Math.cos(icAng) * (drumR + 0.01),
-              dH - embedY * 0.15 - 0.09,
-              oz + Math.sin(icAng) * (drumR + 0.01)
+            const icG = new THREE.ConeGeometry(0.018, 0.18 + (ic % 2) * 0.05, 4);
+            icG.rotateX(Math.PI);
+            icicleParts.push(
+              bakeTransform(icG, [
+                ox + Math.cos(icAng) * (drumR + 0.01),
+                dH - embedY * 0.15 - 0.09,
+                oz + Math.sin(icAng) * (drumR + 0.01),
+              ])
             );
-            icicle.scale.set(0.75, 0.65 + (ic % 2) * 0.25, 0.75);
-            bGroup.add(icicle);
           }
         }
+      }
+      if (steelRimParts.length > 0) {
+        const rimMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(steelRimParts)),
+          isSnow ? forgedSteelMat : barrelRimMat
+        );
+        bGroup.add(rimMesh);
+      }
+      if (snowCapParts.length > 0) {
+        const snowMesh = new THREE.Mesh(trackGeo(mergePartGeos(snowCapParts)), snowCapMat);
+        snowMesh.receiveShadow = true;
+        bGroup.add(snowMesh);
+      }
+      if (icicleParts.length > 0) {
+        bGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(icicleParts)), icicleMat));
       }
       if (isSnow) addSnowBaseDrift(bGroup, bw, bd, true, bunkerIdx);
     } else if (b.kind === 'concrete') {
