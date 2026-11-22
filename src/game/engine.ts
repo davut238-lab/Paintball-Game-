@@ -167,9 +167,9 @@ const _ikFootOut = { y: IK_FOOT_SOLE_H, z: 0, pitch: 0, inStance: true };
  * Shared between walkPhase integration and Leg IK so stance travel === world travel -> ZERO foot sliding!
  */
 function computeAnatomicalStepSpan(worldSpeed: number, crouchBlend: number): number {
-  const speedT = THREE.MathUtils.clamp(worldSpeed / 4.8, 0, 1);
-  const baseSpan = THREE.MathUtils.lerp(0.28, 0.74, speedT);
-  return baseSpan * THREE.MathUtils.lerp(1.0, 0.62, crouchBlend);
+  const speedT = THREE.MathUtils.clamp(worldSpeed / 6.2, 0, 1);
+  const baseSpan = THREE.MathUtils.lerp(0.42, 1.08, speedT);
+  return baseSpan * THREE.MathUtils.lerp(1.0, 0.68, crouchBlend);
 }
 
 /**
@@ -212,10 +212,10 @@ function computeProceduralFootTarget(
     const swEase = sw * sw * (3 - 2 * sw);
     out.inStance = false;
     out.z = (0.5 - swEase) * stepSpan * dirSign;
-    const arc = Math.pow(Math.max(0, Math.sin(sw * Math.PI)), 1.12);
-    out.y = IK_FOOT_SOLE_H + arc * ((0.145 + 0.075 * sprintBlend) * stride + 0.018);
+    const arc = Math.pow(Math.max(0, Math.sin(sw * Math.PI)), 1.15);
+    out.y = IK_FOOT_SOLE_H + arc * ((0.105 + 0.055 * sprintBlend) * stride + 0.012);
     // Smooth ankle transition from toe-off push -> mid-swing clearance -> heel-strike reach
-    out.pitch = THREE.MathUtils.lerp(-0.38, 0.26, swEase) * stride * dirSign;
+    out.pitch = THREE.MathUtils.lerp(-0.32, 0.22, swEase) * stride * dirSign;
   }
 }
 
@@ -495,6 +495,8 @@ export class PaintballEngine {
       evadeCrouchTimer: number;
       urgentSprint: boolean;
       aimBraceBlend: number;
+      aiLean: number;
+      aiLeanTarget: number;
     }
   >();
   private fpWeaponRig: FirstPersonWeaponRig | null = null;
@@ -687,16 +689,16 @@ export class PaintballEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.75);
     this.sunLight.position.set(-28, 28, -22);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    const shadowRes = 1024;
+    const shadowRes = !this.isCompactDevice && !this.isSoftwareGl ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 6;
-    this.sunLight.shadow.camera.far = 112;
-    this.sunLight.shadow.camera.left = -36;
-    this.sunLight.shadow.camera.right = 36;
-    this.sunLight.shadow.camera.top = 26;
-    this.sunLight.shadow.camera.bottom = -26;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.camera.far = 104;
+    this.sunLight.shadow.camera.left = -32;
+    this.sunLight.shadow.camera.right = 32;
+    this.sunLight.shadow.camera.top = 21;
+    this.sunLight.shadow.camera.bottom = -21;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.022;
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.DirectionalLight(0xbcd8f5, 0.68);
@@ -2090,7 +2092,8 @@ export class PaintballEngine {
         this.visorWipeDelay -= dt;
         if (this.visorWipeDelay <= 0) {
           this.visorWipeProgress = 0.008;
-          this.visorWipeDir = this.visorWipeDir > 0 ? -1 : 1;
+          // Always lift the left gloved hand cleanly from left to right to wipe the paintball visor!
+          this.visorWipeDir = 1;
           paintballAudio.playVisorWipe();
         }
       }
@@ -2290,12 +2293,23 @@ export class PaintballEngine {
       loco.backpedaling =
         fwdDot < -0.55 && (p.isHuman || p.aiState === 'peek' || p.muzzleFlashTimer > 0);
       const phaseDir = loco.backpedaling ? -1 : 1;
-      // Exact kinematic no-slip synchronization: during stanceRatio (0.56), world travel === stepSpan!
       const worldSpeed = actualSpeed * WORLD_SCALE;
-      const stepSpan = computeAnatomicalStepSpan(worldSpeed, loco.crouchBlend);
-      const cycleMeters = Math.max(0.36, stepSpan / IK_STANCE_RATIO);
-      p.walkPhase += phaseDir * ((worldSpeed * dt) / cycleMeters) * Math.PI * 2;
-      if (p.isHuman && this.playerJumpY <= 0.04) {
+      if (p.isHuman) {
+        // Natural human tactical footstep cadence: ~1.9 steps/s walk, ~1.45 steps/s crouch, ~2.85 steps/s sprint
+        const moveScale = THREE.MathUtils.clamp(actualSpeed / BASE_MOVE_SPEED_2D, 0.25, 1.35);
+        const stepsPerSec = p.crouching
+          ? 1.45 * Math.min(1, moveScale / 0.66)
+          : this.isSprinting
+            ? 2.85 * Math.min(1.1, moveScale / 1.25)
+            : 1.92 * Math.min(1.05, moveScale);
+        p.walkPhase += phaseDir * stepsPerSec * Math.PI * dt;
+      } else {
+        // Exact kinematic no-slip synchronization for 3D soldiers: during stanceRatio (0.56), world travel === stepSpan
+        const stepSpan = computeAnatomicalStepSpan(worldSpeed, loco.crouchBlend);
+        const cycleMeters = Math.max(0.68, stepSpan / IK_STANCE_RATIO);
+        p.walkPhase += phaseDir * ((worldSpeed * dt) / cycleMeters) * Math.PI * 2;
+      }
+      if (p.isHuman && this.playerJumpY <= 0.04 && p.slideTimer <= 0) {
         const stepHalf = Math.floor(p.walkPhase / Math.PI);
         if (stepHalf !== this.lastHumanStepHalf) {
           this.lastHumanStepHalf = stepHalf;
@@ -2305,7 +2319,7 @@ export class PaintballEngine {
             this.spawnBootDustPuff(
               toWorldX(p.x) + (Math.random() - 0.5) * 0.25,
               toWorldZ(p.y) + (Math.random() - 0.5) * 0.25,
-              this.isSprinting ? 1.15 : 0.72
+              this.isSprinting ? 1.1 : 0.68
             );
           }
         }
@@ -2350,6 +2364,8 @@ export class PaintballEngine {
         evadeCrouchTimer: 0,
         urgentSprint: false,
         aimBraceBlend: 0,
+        aiLean: 0,
+        aiLeanTarget: 0,
       };
       this.locoStates.set(p.id, state);
     }
@@ -2672,21 +2688,24 @@ export class PaintballEngine {
 
       loco.coverCycleTimer -= dt;
       if (p.reloadTimer > 0) {
-        // Always duck low behind cover while reloading!
+        // Always duck low behind cover and pull lean back inside while reloading!
         loco.coverCyclePhase = 'duck';
         p.crouching = true;
+        loco.aiLeanTarget = 0;
       } else if (loco.coverIsLow) {
-        // Behind tire stack / spool / barrel: alternate crouching safely down <-> popping up to shoot over cover!
+        // Behind tire stack / spool / barrel: alternate crouching safely down <-> popping up with slight tactical lean!
         if (loco.coverCycleTimer <= 0) {
           if (loco.coverCyclePhase === 'duck') {
             loco.coverCyclePhase = 'popup';
             loco.coverCycleTimer = 0.9 + Math.random() * 0.6;
+            p.aiPeekSign = Math.random() > 0.5 ? 1 : -1;
           } else {
             loco.coverCyclePhase = 'duck';
             loco.coverCycleTimer = 0.65 + Math.random() * 0.55;
           }
         }
         p.crouching = loco.coverCyclePhase === 'duck';
+        loco.aiLeanTarget = loco.coverCyclePhase === 'popup' ? p.aiPeekSign * 0.55 : 0;
         // Subtle lateral micro-shift while popped up over a tire stack so head position varies
         if (loco.coverCyclePhase === 'popup' && standingLos) {
           if (loco.strafeSwitchTimer <= 0) {
@@ -2702,20 +2721,26 @@ export class PaintballEngine {
           }
         }
       } else {
-        // Behind tall wooden hut / barricade: duck down while resting or under heavy fire, rise right before side-peeking
+        // Behind tall wooden hut / barricade: crouch in cover and Q/E-style lean out sideways to fire bursts!
         if (loco.coverCycleTimer <= 0) {
           loco.coverCyclePhase = loco.coverCyclePhase === 'duck' ? 'popup' : 'duck';
+          if (loco.coverCyclePhase === 'popup') {
+            p.aiPeekSign = Math.random() > 0.5 ? 1 : -1;
+          }
           loco.coverCycleTimer =
             loco.coverCyclePhase === 'duck'
-              ? 0.75 + Math.random() * 0.5
-              : 0.55 + Math.random() * 0.4;
+              ? 0.72 + Math.random() * 0.48
+              : 0.95 + Math.random() * 0.55;
         }
-        p.crouching = loco.coverCyclePhase === 'duck' || loco.underFireTimer > 1.0;
+        p.crouching = loco.coverCyclePhase === 'duck' || loco.underFireTimer > 1.1;
+        loco.aiLeanTarget =
+          loco.coverCyclePhase === 'popup' && loco.underFireTimer < 1.1 ? p.aiPeekSign * 0.95 : 0;
       }
     } else if (activeStrafeEngage) {
-      // ACTIVE LEFT-RIGHT EVASIVE STRAFE MANEUVERS during gunfights (hard to hit, never robotic standing still!)
+      // ACTIVE LEFT-RIGHT EVASIVE STRAFE MANEUVERS during gunfights (with tactical lean when corner-peeking!)
       loco.stuckTimer = 0;
       loco.urgentSprint = false;
+      loco.aiLeanTarget = p.aiState === 'peek' ? p.aiPeekSign * 0.72 : 0;
 
       if (loco.strafeSwitchTimer <= 0) {
         loco.strafeDir = -loco.strafeDir;
@@ -2757,6 +2782,7 @@ export class PaintballEngine {
       p.vx += (moveX * strafeSpeed - p.vx) * blend;
       p.vy += (moveY * strafeSpeed - p.vy) * blend;
     } else if (dist > 16) {
+      loco.aiLeanTarget = 0;
       // Tactical advance or urgent sprint to cover (with smooth evasive weave if exposed under fire)
       let dirX = dx / dist;
       let dirY = dy / dist;
@@ -3008,9 +3034,11 @@ export class PaintballEngine {
         dirY /= len;
         dirZ /= len;
 
+        const botLoco = this.getLocoState(p);
         const perpX = -Math.sin(shotAngle);
         const perpZ = Math.cos(shotAngle);
-        const lateral = spec.dualBarrels ? (i === 0 ? -0.1 : 0.1) : 0.14;
+        const lateral =
+          (spec.dualBarrels ? (i === 0 ? -0.1 : 0.1) : 0.14) + botLoco.aiLean * 0.34;
         const muzzleH = p.crouching ? 0.98 : 1.38;
 
         startX = toWorldX(p.x) + dirX * 0.72 + perpX * lateral;
@@ -3987,10 +4015,10 @@ export class PaintballEngine {
       const phase = p.walkPhase;
       const stepIdx = Math.floor(phase / Math.PI);
 
-      // 1. GROUND-IMPACT PELVIS SPRING PHYSICS + BOOT-KICK FOREST DUST PUFFS
+      // 1. CRITICALLY DAMPED GROUND-IMPACT KNEE ABSORPTION (smooth grounded stride, ZERO pogo hopping!)
       if (stride > 0.14 && stepIdx !== loco.lastStepIdx) {
         loco.lastStepIdx = stepIdx;
-        loco.springVel -= 0.38 + 0.56 * speedNorm + 0.28 * sprintB;
+        loco.springVel -= 0.12 + 0.16 * speedNorm + 0.1 * sprintB;
         if (!p.isHuman && this.arena.theme.surfaceType !== 'concrete' && speedNorm > 0.45) {
           this.spawnBootDustPuff(
             rootWx + (Math.random() - 0.5) * 0.28,
@@ -4001,9 +4029,9 @@ export class PaintballEngine {
       } else if (stride <= 0.14) {
         loco.lastStepIdx = stepIdx;
       }
-      const springAccel = -148 * loco.springY - 14.2 * loco.springVel;
+      const springAccel = -120 * loco.springY - 22.0 * loco.springVel;
       loco.springVel += springAccel * dt;
-      loco.springY = THREE.MathUtils.clamp(loco.springY + loco.springVel * dt, -0.105, 0.052);
+      loco.springY = THREE.MathUtils.clamp(loco.springY + loco.springVel * dt, -0.036, 0.012);
 
       // 2. SPEED-SYNCHRONIZED PELVIS & SHOULDER COUNTER-ROTATION + NATURAL IDLE BREATHING
       const rightLead = Math.cos(phase);
@@ -4014,11 +4042,11 @@ export class PaintballEngine {
       const breath = breathWave * (0.012 + idleFactor * 0.008);
       const swayAmp = (0.35 + 0.65 * speedNorm) * stride * standFactor;
 
-      const hipYaw = rightLead * (0.18 + 0.08 * sprintB) * swayAmp;
-      const hipRoll = weightPhase * (0.082 + 0.032 * sprintB) * swayAmp;
-      const pelvisX = weightPhase * (0.034 + 0.014 * sprintB) * swayAmp;
-      const gaitVaultY = -Math.cos(phase * 2) * (0.016 + 0.012 * sprintB) * swayAmp;
-      const standPelvisY = 0.872 - 0.03 * speedNorm - 0.025 * sprintB;
+      const hipYaw = rightLead * (0.16 + 0.07 * sprintB) * swayAmp;
+      const hipRoll = weightPhase * (0.064 + 0.026 * sprintB) * swayAmp;
+      const pelvisX = weightPhase * (0.026 + 0.01 * sprintB) * swayAmp;
+      const gaitVaultY = -Math.cos(phase * 2) * (0.008 + 0.006 * sprintB) * swayAmp;
+      const standPelvisY = 0.872 - 0.022 * speedNorm - 0.018 * sprintB;
       const pelvisY =
         THREE.MathUtils.lerp(standPelvisY, 0.612, crouch) +
         loco.springY +
@@ -4045,10 +4073,14 @@ export class PaintballEngine {
       const headAimRemainder = isJoggingBetweenCover
         ? 0
         : THREE.MathUtils.clamp(rawAimTwist - upperAimTwist, -0.45, 0.45);
+      // Smooth Q/E-style sideways cover lean on bots when peeking around wooden bunkers!
+      loco.aiLean = THREE.MathUtils.damp(loco.aiLean, isFpHuman ? 0 : loco.aiLeanTarget, 9, dt);
+      const botLean = loco.aiLean;
       const shoulderCounterYaw = -hipYaw * (2.15 + 0.25 * sprintB);
-      const shoulderCounterRoll = -hipRoll * 1.95 - loco.strafeBank * 0.085 * standFactor;
+      const shoulderCounterRoll =
+        -hipRoll * 1.95 - loco.strafeBank * 0.085 * standFactor - botLean * 0.34;
 
-      rig.upperBody.position.set(0, breath * 0.45, 0);
+      rig.upperBody.position.set(isFpHuman ? 0 : botLean * 0.14, breath * 0.45 - Math.abs(botLean) * 0.035, 0);
       rig.upperBody.rotation.x = isFpHuman
         ? 0.08
         : THREE.MathUtils.damp(
@@ -4080,7 +4112,7 @@ export class PaintballEngine {
             dt
           );
 
-      // Head vestibular stabilization + shoulder-braced rifle cheek-weld tilt when aiming!
+      // Head vestibular stabilization + shoulder-braced rifle cheek-weld tilt when aiming or leaning!
       const scanGlance =
         stride < 0.15 && aimBrace < 0.4 ? Math.sin(this.elapsedTime * 1.1 + p.spawnY * 0.03) * 0.08 : 0;
       rig.headGroup.rotation.y = THREE.MathUtils.damp(
@@ -4102,7 +4134,7 @@ export class PaintballEngine {
       );
       rig.headGroup.rotation.z = THREE.MathUtils.damp(
         rig.headGroup.rotation.z,
-        -shoulderCounterRoll * 0.55 - aimBrace * 0.15,
+        -shoulderCounterRoll * 0.45 - aimBrace * 0.14 + botLean * 0.12,
         12,
         dt
       );
@@ -4356,26 +4388,30 @@ export class PaintballEngine {
     this.landSpringY = THREE.MathUtils.clamp(this.landSpringY + this.landSpringVel * dt, -0.22, 0.09);
     this.landPitchKick = THREE.MathUtils.damp(this.landPitchKick, 0, 12, dt);
 
-    // Step-synced subtle physical head-bob (locked to human.walkPhase footsteps; damped smoothly in ADS & midair)
+    // Natural vestibular-stabilized walking/running head motion (smooth glide, ZERO bouncy squirrel hopping!)
     const adsHeadScale = 1 - this.adsBlend * 0.88;
-    const bobWeight = grounded && moveRatio > 0.08 ? Math.min(1, moveRatio) * adsHeadScale : 0;
+    const isSliding = human.slideTimer > 0;
+    const slideFrac = isSliding ? Math.min(1, human.slideTimer / 0.55) : 0;
+    const bobWeight = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * adsHeadScale : 0;
     const targetBobY =
       bobWeight > 0
         ? Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-          (this.isSprinting ? 0.034 : human.crouching ? 0.013 : 0.021) *
+          (this.isSprinting ? 0.014 : human.crouching ? 0.005 : 0.008) *
           bobWeight
-        : 0;
+        : isSliding
+          ? -0.055 * slideFrac
+          : 0;
     const targetBobX =
       bobWeight > 0
-        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.015 : 0.0085) * bobWeight
+        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.009 : 0.0045) * bobWeight
         : 0;
     const targetBobRoll =
       bobWeight > 0
-        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.011 : 0.0055) * bobWeight
+        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0055 : 0.0025) * bobWeight
         : 0;
-    this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 14, dt);
-    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 16, dt);
-    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 14, dt);
+    this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 10, dt);
+    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 10, dt);
+    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 10, dt);
 
     // Measure angular camera rotation velocity for weighted 3D marker inertia lag
     const dYaw = this.yaw - this.prevCameraYaw;
@@ -4386,24 +4422,24 @@ export class PaintballEngine {
     const yawRate = THREE.MathUtils.clamp(dYaw * invDt, -9, 9);
     const pitchRate = THREE.MathUtils.clamp(dPitch * invDt, -7, 7);
 
-    // Weighted marker sway & inertia (trails behind rapid camera turns and settles back organically)
-    const inertiaScale = 1 - this.adsBlend * 0.72;
+    // Heavy real-steel rifle inertia & rotational weight (trails with tangible mass on sharp turns)
+    const inertiaScale = 1 - this.adsBlend * 0.74;
     this.weaponLagX = THREE.MathUtils.damp(
       this.weaponLagX,
-      THREE.MathUtils.clamp(-yawRate * 0.011, -0.055, 0.055) * inertiaScale,
-      9.5,
+      THREE.MathUtils.clamp(-yawRate * 0.0135, -0.062, 0.062) * inertiaScale,
+      7.2,
       dt
     );
     this.weaponLagY = THREE.MathUtils.damp(
       this.weaponLagY,
-      THREE.MathUtils.clamp(-pitchRate * 0.009, -0.04, 0.04) * inertiaScale,
-      9.5,
+      THREE.MathUtils.clamp(-pitchRate * 0.011, -0.046, 0.046) * inertiaScale,
+      7.4,
       dt
     );
     this.weaponLagRoll = THREE.MathUtils.damp(
       this.weaponLagRoll,
-      THREE.MathUtils.clamp(yawRate * 0.028, -0.14, 0.14) * inertiaScale,
-      8.5,
+      THREE.MathUtils.clamp(yawRate * 0.034, -0.16, 0.16) * inertiaScale,
+      6.8,
       dt
     );
 
@@ -4423,21 +4459,23 @@ export class PaintballEngine {
     const shakeX = this.shakeIntensity > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 0.45 : 0;
     const shakeY = this.shakeIntensity > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 0.45 : 0;
 
-    // Apply Q/E Cover Lean lateral camera shift (clamped against bunkers), step head-bob & landing spring
+    // Apply Q/E Cover Lean lateral camera shift (clamped against bunkers), sprint head-bob, slide bank & landing spring
     const leanMeters = this.getSafeLeanWorldOffset(human);
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const strafeDot = (human.vx * rightX + human.vy * (-Math.sin(this.yaw))) / BASE_MOVE_SPEED_2D;
     const strafeBank = THREE.MathUtils.clamp(-strafeDot * 0.016, -0.022, 0.022) * adsHeadScale;
+    const slideRoll = isSliding ? -0.095 * Math.sin(slideFrac * Math.PI) : 0;
+    const slidePitch = isSliding ? 0.032 * Math.sin(slideFrac * Math.PI) : 0;
     const rollTilt =
-      (human.slideTimer > 0 ? -0.05 : 0) - this.leanAmount * 0.125 + this.headBobRoll + strafeBank;
+      slideRoll - this.leanAmount * 0.125 + this.headBobRoll + strafeBank;
 
     this.camera.position.set(
       toWorldX(human.x) + rightX * (leanMeters + this.headBobX) + shakeX,
       this.currentEyeHeight + this.playerJumpY + this.landSpringY + this.headBobY + shakeY,
       toWorldZ(human.y) + rightZ * (leanMeters + this.headBobX)
     );
-    this.camera.rotation.set(this.pitch - this.landPitchKick, this.yaw, rollTilt, 'YXZ');
+    this.camera.rotation.set(this.pitch - this.landPitchKick + slidePitch, this.yaw, rollTilt, 'YXZ');
 
     // Sync Web Audio 3D Spatial AudioListener with exact camera world position & forward/up vectors!
     this.camera.getWorldDirection(_vecA);
@@ -4453,50 +4491,147 @@ export class PaintballEngine {
       0
     );
 
-    // Animate First-Person Paintball Marker & Gloved Hands with Weighted Inertia & Landing Absorption!
+    // Animate Heavy First-Person Tactical Rifle, Reciprocating Bolt, Curved Magazine & Gloved Hands
     if (this.fpWeaponRig) {
-      this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 18, dt);
-      this.swayX = THREE.MathUtils.damp(this.swayX, 0, 10, dt);
-      this.swayY = THREE.MathUtils.damp(this.swayY, 0, 10, dt);
+      this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 15.5, dt);
+      this.swayX = THREE.MathUtils.damp(this.swayX, 0, 8.5, dt);
+      this.swayY = THREE.MathUtils.damp(this.swayY, 0, 8.5, dt);
 
-      // Hip-fire foreground framing (showing carbon-fiber tank, teardrop hopper, gloves & denim sleeves) -> Centered ADS
-      const baseX = THREE.MathUtils.lerp(0.225, 0.0, this.adsBlend);
-      const baseY = THREE.MathUtils.lerp(-0.195, -0.072, this.adsBlend);
-      const baseZ = THREE.MathUtils.lerp(-0.39, -0.25, this.adsBlend);
+      // Hip-fire framing shows full forged receiver, M-LOK handguard, holographic optic & both gloved hands;
+      // Right-click ADS centers the glowing holographic reticle / sniper scope dead-center at eye level (-0.082)!
+      const baseX = THREE.MathUtils.lerp(0.194, 0.0, this.adsBlend);
+      const baseY = THREE.MathUtils.lerp(-0.158, -0.082, this.adsBlend);
+      const baseZ = THREE.MathUtils.lerp(-0.34, -0.235, this.adsBlend);
 
-      // Step-synced figure-8 weapon walk bob
-      const wBobScale = grounded && moveRatio > 0.08 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.85) : 0;
-      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.015 : 0.009) * wBobScale;
+      // Smooth step-synced figure-8 heavy rifle sway matching realistic 2–3 step/s cadence
+      const wBobScale = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.86) : 0;
+      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.012 : 0.0055) * wBobScale;
       const wBobY =
         Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-        (this.isSprinting ? 0.016 : 0.009) *
+        (this.isSprinting ? 0.011 : 0.0052) *
         wBobScale;
-      // Subtle idle breathing drift on marker
-      const idleBreathY = Math.sin(this.elapsedTime * (2.1 + this.adrenaline * 2.4)) * 0.0025 * (1 - this.adsBlend * 0.6);
+      // Subtle idle breathing drift on heavy rifle
+      const idleBreathY = Math.sin(this.elapsedTime * (2.1 + this.adrenaline * 2.4)) * 0.0024 * (1 - this.adsBlend * 0.65);
 
-      // Reload dip-and-pour animation!
+      // 5-Phase Tactical Magazine Swap + Charging Handle Bolt-Rack Reload Animation!
       let reloadDrop = 0;
       let reloadRoll = 0;
       let reloadPitch = 0;
+      let leftHandX = 0;
+      let leftHandY = 0;
+      let leftHandZ = 0;
+      let leftHandRx = 0;
+      let leftHandRy = 0;
+      let leftHandRz = 0;
+      let magOffsetY = 0;
+      let magOffsetZ = 0;
+      let magTiltX = 0;
+      let reloadBoltPull = 0;
+
       if (human.reloadTimer > 0) {
-        const prog = 1 - human.reloadTimer / Math.max(0.01, human.reloadDuration);
-        const arc = Math.sin(prog * Math.PI);
-        reloadDrop = -0.14 * arc;
-        reloadRoll = 0.45 * arc;
-        reloadPitch = -0.32 * arc;
+        const prog = THREE.MathUtils.clamp(
+          1 - human.reloadTimer / Math.max(0.01, human.reloadDuration),
+          0,
+          1
+        );
+        const tiltArc = Math.sin(prog * Math.PI);
+        reloadDrop = -0.068 * tiltArc;
+        reloadRoll = 0.34 * tiltArc;
+        reloadPitch = 0.14 * tiltArc;
+
+        if (prog < 0.18) {
+          // Phase 1: Left hand leaves M-LOK foregrip and reaches back to grasp curved magazine base
+          const t = prog / 0.18;
+          const s = t * t * (3 - 2 * t);
+          leftHandX = 0.022 * s;
+          leftHandY = -0.105 * s;
+          leftHandZ = 0.145 * s;
+          leftHandRx = -0.28 * s;
+          leftHandRz = 0.25 * s;
+        } else if (prog < 0.42) {
+          // Phase 2: Pull spent 30-round magazine downward cleanly out of flared magwell
+          const t = (prog - 0.18) / 0.24;
+          const s = t * t * (3 - 2 * t);
+          leftHandX = THREE.MathUtils.lerp(0.022, -0.025, s);
+          leftHandY = THREE.MathUtils.lerp(-0.105, -0.34, s);
+          leftHandZ = THREE.MathUtils.lerp(0.145, 0.18, s);
+          leftHandRx = THREE.MathUtils.lerp(-0.28, -0.52, s);
+          leftHandRz = 0.25;
+          magOffsetY = -0.25 * s;
+          magOffsetZ = 0.03 * s;
+          magTiltX = -0.22 * s;
+        } else if (prog < 0.66) {
+          // Phase 3: Bring fresh loaded magazine upward and seat crisply into magwell with tactical bump
+          const t = (prog - 0.42) / 0.24;
+          const s = t * t * (3 - 2 * t);
+          const seatBump = t > 0.78 ? Math.sin(((t - 0.78) / 0.22) * Math.PI) : 0;
+          leftHandX = THREE.MathUtils.lerp(-0.025, 0.022, s);
+          leftHandY = THREE.MathUtils.lerp(-0.34, -0.105, s) + seatBump * 0.014;
+          leftHandZ = THREE.MathUtils.lerp(0.18, 0.145, s);
+          leftHandRx = THREE.MathUtils.lerp(-0.52, -0.28, s);
+          leftHandRz = 0.25;
+          magOffsetY = -0.25 * (1 - s);
+          magOffsetZ = 0.03 * (1 - s);
+          magTiltX = -0.22 * (1 - s);
+          reloadDrop += seatBump * 0.018;
+          reloadPitch += seatBump * 0.055;
+        } else if (prog < 0.85) {
+          // Phase 4: Left hand sweeps up to rear charging handle and racks steel bolt into battery!
+          const t = (prog - 0.66) / 0.19;
+          const rackCurve = Math.sin(t * Math.PI);
+          const pullSnap = t < 0.55 ? t / 0.55 : Math.max(0, 1 - (t - 0.55) / 0.2);
+          reloadBoltPull = 0.052 * pullSnap;
+          leftHandX = THREE.MathUtils.lerp(0.022, -0.012, Math.min(1, t * 2.2));
+          leftHandY = THREE.MathUtils.lerp(-0.105, 0.072, Math.min(1, t * 2.2));
+          leftHandZ = THREE.MathUtils.lerp(0.145, 0.305, Math.min(1, t * 2.2)) + reloadBoltPull;
+          leftHandRx = THREE.MathUtils.lerp(-0.28, 0.18, rackCurve);
+          leftHandRz = THREE.MathUtils.lerp(0.25, -0.15, rackCurve);
+          reloadPitch -= reloadBoltPull * 0.65;
+        } else {
+          // Phase 5: Left tactical gloved hand snaps cleanly back forward onto M-LOK angled foregrip
+          const t = (prog - 0.85) / 0.15;
+          const s = t * t * (3 - 2 * t);
+          leftHandX = -0.012 * (1 - s);
+          leftHandY = 0.072 * (1 - s);
+          leftHandZ = 0.305 * (1 - s);
+          leftHandRx = 0;
+          leftHandRz = 0;
+        }
       }
 
-      const sprintDipY = this.isSprinting ? -0.022 : 0;
-      const sprintPitch = this.isSprinting ? -0.085 : 0;
-      const sprintYaw = this.isSprinting ? 0.12 : 0;
-      const landMarkerDrop = this.landSpringY * 0.46;
-      // Subtle one-handed marker dip while left gloved hand wipes paint off the helmet visor!
+      // 3D Left Gloved Hand Lifting Off M-LOK Foregrip Up Toward Helmet Visor During Paint Wipe!
       const wipeArc = this.visorWipeProgress > 0 ? Math.sin(this.visorWipeProgress * Math.PI) : 0;
-      const wipeDropY = -0.048 * wipeArc;
-      const wipeRoll = -0.16 * wipeArc;
+      if (this.visorWipeProgress > 0 && human.reloadTimer <= 0) {
+        const wEase = this.visorWipeProgress * this.visorWipeProgress * (3 - 2 * this.visorWipeProgress);
+        leftHandX = -0.22 * wipeArc + wEase * 0.22 * wipeArc;
+        leftHandY = 0.24 * wipeArc;
+        leftHandZ = 0.28 * wipeArc;
+        leftHandRx = 0.62 * wipeArc;
+        leftHandRy = -0.35 * wipeArc;
+        leftHandRz = 0.42 * wipeArc;
+      }
+
+      this.fpWeaponRig.leftArmGroup.position.set(leftHandX, leftHandY, leftHandZ);
+      this.fpWeaponRig.leftArmGroup.rotation.set(leftHandRx, leftHandRy, leftHandRz);
+
+      // Animate curved 30-round magazine seat/drop & reciprocating brushed-steel bolt carrier + charging handle!
+      this.fpWeaponRig.magGroup.position.set(0, -0.062 + magOffsetY, -0.082 + magOffsetZ);
+      this.fpWeaponRig.magGroup.rotation.x = magTiltX;
+
+      const boltBlowback = Math.max(this.recoilKick * 0.056, reloadBoltPull);
+      this.fpWeaponRig.boltCarrier.position.z = -0.034 + boltBlowback;
+      this.fpWeaponRig.chargingHandle.position.z = 0.106 + reloadBoltPull;
+
+      const sprintDipY = this.isSprinting ? -0.028 : 0;
+      const sprintPitch = this.isSprinting ? -0.095 : 0;
+      const sprintYaw = this.isSprinting ? 0.145 : 0;
+      const slideWeaponRoll = isSliding ? -0.2 * Math.sin(slideFrac * Math.PI) : 0;
+      const landMarkerDrop = this.landSpringY * 0.5;
+      const wipeDropY = -0.046 * wipeArc;
+      const wipeRoll = -0.15 * wipeArc;
 
       this.fpWeaponRig.root.position.set(
-        baseX + wBobX + this.weaponLagX + this.swayX * (1 - this.adsBlend * 0.65) + wipeArc * 0.028,
+        baseX + wBobX + this.weaponLagX + this.swayX * (1 - this.adsBlend * 0.65) + wipeArc * 0.032,
         baseY +
           wBobY +
           idleBreathY +
@@ -4506,23 +4641,24 @@ export class PaintballEngine {
           this.weaponLagY +
           this.swayY * (1 - this.adsBlend * 0.65) +
           reloadDrop,
-        baseZ + this.recoilKick * 0.065
+        baseZ + this.recoilKick * 0.072
       );
       this.fpWeaponRig.root.rotation.set(
-        this.recoilKick * 0.115 +
+        this.recoilKick * 0.132 +
           reloadPitch +
           sprintPitch +
-          this.weaponLagY * 1.8 -
-          this.landPitchKick * 0.75,
-        THREE.MathUtils.lerp(0.11, 0.0, this.adsBlend) +
+          this.weaponLagY * 2.0 -
+          this.landPitchKick * 0.78,
+        THREE.MathUtils.lerp(0.085, 0.0, this.adsBlend) +
           sprintYaw +
-          this.weaponLagX * 2.1 +
+          this.weaponLagX * 2.25 +
           this.swayX * 0.75,
         reloadRoll +
           wipeRoll +
+          slideWeaponRoll +
           this.weaponLagRoll -
           this.leanAmount * 0.085 +
-          (human.crouching && !aiming ? -0.08 : 0)
+          (human.crouching && !aiming ? -0.07 : 0)
       );
 
       // Muzzle flash visibility
@@ -4532,15 +4668,20 @@ export class PaintballEngine {
         this.fpWeaponRig.muzzleFlash2.visible = flashOn;
       }
 
-      // Show remaining paintballs visibly inside translucent hopper!
-      const ammoFrac = human.ammo / Math.max(1, human.maxAmmo);
+      // Show remaining rounds visibly inside the smoked translucent magazine witness window
+      const ammoFrac =
+        human.reloadTimer > 0
+          ? human.reloadTimer / Math.max(0.01, human.reloadDuration) < 0.58
+            ? 1
+            : human.ammo / Math.max(1, human.maxAmmo)
+          : human.ammo / Math.max(1, human.maxAmmo);
       const visibleBalls = Math.ceil(ammoFrac * this.fpWeaponRig.hopperBalls.length);
       for (let i = 0; i < this.fpWeaponRig.hopperBalls.length; i++) {
         this.fpWeaponRig.hopperBalls[i].visible = i < visibleBalls;
       }
 
-      // Brighten glowing reflex sight dot when Aiming Down Sights
-      this.fpWeaponRig.opticDot.scale.setScalar(THREE.MathUtils.lerp(0.85, 1.2, this.adsBlend));
+      // Brighten glowing holographic / sniper reticle when Aiming Down Sights
+      this.fpWeaponRig.opticDot.scale.setScalar(THREE.MathUtils.lerp(0.82, 1.15, this.adsBlend));
     }
   }
 

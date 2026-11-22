@@ -306,62 +306,67 @@ class PaintballAudio {
       this.isIndoorSpace ? 0.65 : 0.28
     );
 
-    // 1. Sub-chamber HPA air thwup
+    // 1. Heavy low-end tactical chamber punch (authoritative steel-rifle weight!)
     const body = ctx.createOscillator();
     const bodyGain = ctx.createGain();
-    body.type = weapon === 'sniper' ? 'triangle' : 'sine';
+    body.type = weapon === 'sniper' ? 'sawtooth' : 'triangle';
     const startFreq =
       weapon === 'sniper'
-        ? 290
+        ? 240
         : weapon === 'scatter'
-          ? 185
+          ? 145
           : weapon === 'dual'
-            ? 245
-            : 225;
+            ? 205
+            : 185;
     body.frequency.setValueAtTime(startFreq * pitchJitter, now);
-    body.frequency.exponentialRampToValueAtTime(48, now + 0.072);
+    body.frequency.exponentialRampToValueAtTime(36, now + 0.095);
 
-    bodyGain.gain.setValueAtTime(vol * 1.05, now);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
-    body.connect(bodyGain);
+    const bodyLp = ctx.createBiquadFilter();
+    bodyLp.type = 'lowpass';
+    bodyLp.frequency.setValueAtTime(weapon === 'sniper' ? 920 : 680, now);
+
+    bodyGain.gain.setValueAtTime(vol * 1.28, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    body.connect(bodyLp);
+    bodyLp.connect(bodyGain);
     bodyGain.connect(mixBus);
     body.start(now);
-    body.stop(now + 0.088);
+    body.stop(now + 0.115);
 
-    // 2. Mechanical bolt clack (crisp high-mid snap)
+    // 2. Heavy reciprocating steel bolt-carrier clack (two-stage mechanical blowback snap)
     const bolt = ctx.createOscillator();
     const boltGain = ctx.createGain();
     bolt.type = 'square';
-    bolt.frequency.setValueAtTime(1450 * pitchJitter, now);
-    bolt.frequency.exponentialRampToValueAtTime(380, now + 0.016);
-    boltGain.gain.setValueAtTime(vol * 0.22, now);
-    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+    bolt.frequency.setValueAtTime(1620 * pitchJitter, now);
+    bolt.frequency.exponentialRampToValueAtTime(420, now + 0.022);
+    boltGain.gain.setValueAtTime(vol * 0.28, now);
+    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
     bolt.connect(boltGain);
     boltGain.connect(mixBus);
     bolt.start(now);
-    bolt.stop(now + 0.02);
+    bolt.stop(now + 0.028);
 
-    // 3. Ported barrel compressed air puff
+    // 3. Authoritative high-pressure muzzle crack + ported compensator tail
     const air = ctx.createBufferSource();
     air.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(
-      (weapon === 'scatter' ? 1250 : weapon === 'sniper' ? 2400 : 1950) * pitchJitter,
+      (weapon === 'scatter' ? 980 : weapon === 'sniper' ? 1850 : 1480) * pitchJitter,
       now
     );
-    filter.frequency.exponentialRampToValueAtTime(680, now + 0.065);
-    filter.Q.setValueAtTime(1.4, now);
+    filter.frequency.exponentialRampToValueAtTime(460, now + 0.092);
+    filter.Q.setValueAtTime(1.15, now);
 
     const airGain = ctx.createGain();
-    airGain.gain.setValueAtTime(vol * 0.9, now);
-    airGain.gain.exponentialRampToValueAtTime(0.001, now + (weapon === 'scatter' ? 0.095 : 0.062));
+    airGain.gain.setValueAtTime(vol * 1.12, now);
+    airGain.gain.exponentialRampToValueAtTime(0.001, now + (weapon === 'scatter' ? 0.125 : 0.092));
 
     air.connect(filter);
     filter.connect(airGain);
     airGain.connect(mixBus);
     air.start(now, Math.random() * 0.4);
-    air.stop(now + 0.11);
+    air.stop(now + 0.135);
   }
 
   /**

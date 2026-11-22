@@ -1126,17 +1126,19 @@ export function createNaturalSkyTexture(
     ctx.fill();
   }
 
-  // High-altitude wispy cirrus cloud streaks
-  for (let i = 0; i < 36; i++) {
+  // High-altitude wispy sunlit cirrus streaks sweeping across the upper dome
+  for (let i = 0; i < 48; i++) {
     const cx = rand() * w;
-    const cy = h * (0.09 + rand() * 0.22);
-    const cw = 120 + rand() * 260;
-    const ch = 10 + rand() * 22;
+    const cy = h * (0.07 + rand() * 0.24);
+    const cw = 150 + rand() * 320;
+    const ch = 12 + rand() * 26;
     const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, cw * 0.5);
-    g.addColorStop(0, 'rgba(255, 253, 248, 0.24)');
-    g.addColorStop(1, 'rgba(255, 253, 248, 0)');
+    g.addColorStop(0, 'rgba(255, 253, 246, 0.30)');
+    g.addColorStop(0.55, 'rgba(246, 250, 255, 0.14)');
+    g.addColorStop(1, 'rgba(246, 250, 255, 0)');
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.rotate((rand() - 0.5) * 0.14);
     ctx.scale(1, ch / cw);
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -1145,34 +1147,46 @@ export function createNaturalSkyTexture(
     ctx.restore();
   }
 
-  // Volumetric layered sunlit cumulus cloud banks with cool shaded bases and silver-gold rims
-  for (let c = 0; c < 38; c++) {
+  // Dramatic multi-layered volumetric cumulus & stratocumulus cloud banks
+  // (warm sun-kissed silver-gold tops, sculpted pearl bodies, cool blue-slate shaded bases)
+  for (let c = 0; c < 46; c++) {
     const cx = rand() * w;
-    const cy = h * (0.16 + rand() * 0.25);
-    const span = 110 + rand() * 230;
-    const puffs = 6 + Math.floor(rand() * 7);
+    const cy = h * (0.14 + rand() * 0.28);
+    const span = 135 + rand() * 290;
+    const puffs = 8 + Math.floor(rand() * 8);
+    const distToSun = Math.min(Math.abs(cx - sunX), w - Math.abs(cx - sunX));
+    const sunRimWarmth = Math.max(0, 1 - distToSun / (w * 0.32));
 
     for (let p = 0; p < puffs; p++) {
-      const px = cx + (p / puffs - 0.5) * span;
-      const py = cy + (rand() - 0.5) * 34;
-      const pr = 28 + rand() * 68;
+      const frac = p / Math.max(1, puffs - 1);
+      const domeArch = Math.sin(frac * Math.PI);
+      const px = cx + (frac - 0.5) * span + (rand() - 0.5) * 26;
+      const py = cy - domeArch * (18 + rand() * 34) + (rand() - 0.5) * 20;
+      const pr = (26 + rand() * 58) * (0.65 + domeArch * 0.58);
 
       for (const ox of [0, -w, w]) {
         const rx = px + ox;
         if (rx < -pr || rx > w + pr) continue;
 
-        const under = ctx.createRadialGradient(rx, py + pr * 0.28, 3, rx, py + pr * 0.28, pr);
-        under.addColorStop(0, 'rgba(128, 148, 172, 0.28)');
-        under.addColorStop(1, 'rgba(128, 148, 172, 0)');
+        // Cool atmospheric flat shaded cloud base
+        const under = ctx.createRadialGradient(rx, py + pr * 0.34, 4, rx, py + pr * 0.28, pr * 1.05);
+        under.addColorStop(0, 'rgba(116, 138, 166, 0.36)');
+        under.addColorStop(0.58, 'rgba(136, 156, 180, 0.18)');
+        under.addColorStop(1, 'rgba(136, 156, 180, 0)');
         ctx.fillStyle = under;
         ctx.beginPath();
-        ctx.arc(rx, py + pr * 0.28, pr, 0, Math.PI * 2);
+        ctx.ellipse(rx, py + pr * 0.26, pr * 1.12, pr * 0.72, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        const puff = ctx.createRadialGradient(rx - pr * 0.16, py - pr * 0.24, 3, rx, py, pr);
-        puff.addColorStop(0, 'rgba(255, 254, 250, 0.72)');
-        puff.addColorStop(0.55, 'rgba(244, 248, 252, 0.36)');
-        puff.addColorStop(1, 'rgba(244, 248, 252, 0)');
+        // Main sunlit billowing cumulus puff
+        const puff = ctx.createRadialGradient(rx - pr * 0.18, py - pr * 0.26, 3, rx, py, pr);
+        const rimR = 255;
+        const rimG = Math.round(252 - sunRimWarmth * 6);
+        const rimB = Math.round(248 - sunRimWarmth * 24);
+        puff.addColorStop(0, `rgba(${rimR}, ${rimG}, ${rimB}, ${(0.76 + sunRimWarmth * 0.14).toFixed(2)})`);
+        puff.addColorStop(0.48, 'rgba(244, 248, 252, 0.44)');
+        puff.addColorStop(0.8, 'rgba(232, 240, 248, 0.16)');
+        puff.addColorStop(1, 'rgba(232, 240, 248, 0)');
         ctx.fillStyle = puff;
         ctx.beginPath();
         ctx.arc(rx, py, pr, 0, Math.PI * 2);
@@ -1512,60 +1526,134 @@ export function createPineBoughTexture(anisotropy: number): THREE.CanvasTexture 
 
   ctx.clearRect(0, 0, size, size);
 
-  // Dense overlapping realistic dark-spruce & Douglas-fir bough fronds hanging downward along cone UV
-  const fronds = 38;
-  for (let f = 0; f < fronds; f++) {
-    const fx = (f / fronds) * size + (rand() - 0.5) * 16;
-    const topY = rand() * size * 0.22;
-    const botY = size * (0.76 + rand() * 0.22);
+  // Organic radiating Turkish Scots/Red Pine branch spray (bottom-center stem -> feathery sub-branches -> scalloped needle tufts)
+  // Zero solid rectangular fill so real sky & golden sunbeams filter cleanly between natural pine needles!
+  const drawNeedleFan = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    widthStart: number,
+    widthEnd: number,
+    sunBias: number
+  ) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
 
-    // Dark weathered woody branch stem
-    ctx.strokeStyle = 'rgba(44, 31, 20, 0.82)';
-    ctx.lineWidth = 3.2;
+    // Woody reddish-brown pine twig core
+    ctx.strokeStyle = 'rgba(72, 49, 32, 0.94)';
+    ctx.lineWidth = Math.max(2.2, widthStart * 0.16);
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(fx, topY);
-    ctx.lineTo(fx + (rand() - 0.5) * 18, botY - 12);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
     ctx.stroke();
 
-    // Fine natural dark-olive & deep evergreen pine needles along both sides of bough
-    const steps = 40;
-    for (let s = 0; s < steps; s++) {
+    // Dense layered fascicles of individual radiating pine needles along both sides of the twig
+    const steps = Math.max(12, Math.round(len / 5.5));
+    for (let s = 0; s <= steps; s++) {
       const t = s / steps;
-      const ny = topY + t * (botY - topY);
-      const spread = 14 + Math.sin(t * Math.PI) * 34 + rand() * 14;
-      const shade = 0.62 + t * 0.42;
+      const bx = x0 + dx * t;
+      const by = y0 + dy * t;
+      const spread = (widthStart * (1 - t) + widthEnd * t) * (0.72 + Math.sin(t * Math.PI) * 0.45);
+      const tipLight = 0.68 + t * 0.36 + sunBias * 0.16;
 
+      // Dark deep-needle underlayer for rich 3D volume
       for (const side of [-1, 1]) {
-        const nx = fx + side * spread * (0.45 + rand() * 0.65);
-        const endY = ny + 12 + rand() * 20;
-        const rC = Math.round((46 + rand() * 26) * shade);
-        const gC = Math.round((78 + rand() * 34) * shade);
-        const bC = Math.round((40 + rand() * 20) * shade);
-        ctx.strokeStyle = `rgb(${rC}, ${gC}, ${bC})`;
-        ctx.lineWidth = 2.6 + rand() * 2.2;
-        ctx.beginPath();
-        ctx.moveTo(fx, ny);
-        ctx.lineTo(nx, endY);
-        ctx.stroke();
+        const needleCount = 3;
+        for (let n = 0; n < needleCount; n++) {
+          const forwardJitter = 0.25 + rand() * 0.55;
+          const latLen = spread * (0.42 + rand() * 0.72);
+          const nx = bx + px * side * latLen + ux * latLen * forwardJitter;
+          const ny = by + py * side * latLen + uy * latLen * forwardJitter;
+
+          const dryChance = rand();
+          let rC: number;
+          let gC: number;
+          let bC: number;
+          if (dryChance < 0.09 && t < 0.45) {
+            // Subtle natural amber-brown inner needles near woody stem
+            rC = Math.round((88 + rand() * 24) * tipLight);
+            gC = Math.round((68 + rand() * 18) * tipLight);
+            bC = Math.round((36 + rand() * 12) * tipLight);
+          } else {
+            rC = Math.round((34 + rand() * 24) * tipLight);
+            gC = Math.round((66 + rand() * 34) * tipLight);
+            bC = Math.round((30 + rand() * 18) * tipLight);
+          }
+
+          ctx.strokeStyle = `rgb(${Math.min(255, rC)}, ${Math.min(255, gC)}, ${Math.min(255, bC)})`;
+          ctx.lineWidth = 2.0 + rand() * 2.2;
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+        }
       }
     }
-  }
 
-  // Deep shaded interior evergreen canopy fill across upper 78% for rich realistic tree depth
-  const coreGrad = ctx.createLinearGradient(0, 0, 0, size * 0.78);
-  coreGrad.addColorStop(0, 'rgba(34, 58, 30, 0.96)');
-  coreGrad.addColorStop(0.68, 'rgba(28, 48, 25, 0.86)');
-  coreGrad.addColorStop(1, 'rgba(28, 48, 25, 0)');
-  ctx.globalCompositeOperation = 'destination-over';
-  ctx.fillStyle = coreGrad;
-  ctx.fillRect(0, 0, size, size * 0.78);
-  ctx.globalCompositeOperation = 'source-over';
+    // Feathery terminal needle rosette at branch tip
+    for (let r = 0; r < 14; r++) {
+      const ang = Math.atan2(uy, ux) + (rand() - 0.5) * 1.45;
+      const nLen = widthEnd * (0.55 + rand() * 0.75);
+      const tipLight = 0.92 + sunBias * 0.22;
+      ctx.strokeStyle = `rgb(${Math.round((46 + rand() * 24) * tipLight)}, ${Math.round(
+        (86 + rand() * 32) * tipLight
+      )}, ${Math.round((36 + rand() * 16) * tipLight)})`;
+      ctx.lineWidth = 2.1 + rand() * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 + Math.cos(ang) * nLen, y1 + Math.sin(ang) * nLen);
+      ctx.stroke();
+    }
+  };
+
+  // Main woody pine bough spine growing from bottom-center (size*0.5, size*0.95) upward/outward
+  const stemX = size * 0.5;
+  const stemY = size * 0.96;
+  ctx.strokeStyle = '#4B321F';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(stemX, stemY);
+  ctx.quadraticCurveTo(stemX + 8, size * 0.52, stemX - 4, size * 0.12);
+  ctx.stroke();
+
+  // Layered organic lateral pine sub-branches radiating symmetrically with natural irregularity
+  const subBranches: Array<[number, number, number, number, number, number, number]> = [
+    // Lower wide boughs
+    [stemX, size * 0.84, size * 0.14, size * 0.66, 36, 26, -0.15],
+    [stemX, size * 0.82, size * 0.86, size * 0.63, 36, 26, -0.1],
+    [size * 0.28, size * 0.74, size * 0.11, size * 0.48, 28, 22, 0.0],
+    [size * 0.72, size * 0.72, size * 0.89, size * 0.46, 28, 22, 0.05],
+    // Mid-level feathery boughs
+    [stemX + 3, size * 0.64, size * 0.16, size * 0.38, 34, 25, 0.05],
+    [stemX + 2, size * 0.61, size * 0.84, size * 0.35, 34, 25, 0.12],
+    [size * 0.32, size * 0.5, size * 0.24, size * 0.24, 26, 20, 0.14],
+    [size * 0.68, size * 0.48, size * 0.76, size * 0.22, 26, 20, 0.18],
+    // Upper sunlit bough shoots
+    [stemX + 1, size * 0.42, size * 0.24, size * 0.17, 30, 22, 0.18],
+    [stemX, size * 0.4, size * 0.76, size * 0.16, 30, 22, 0.22],
+    [stemX - 2, size * 0.26, size * 0.35, size * 0.08, 24, 18, 0.24],
+    [stemX - 2, size * 0.25, size * 0.66, size * 0.08, 24, 18, 0.26],
+    // Central apical leader shoot
+    [stemX, size * 0.86, stemX - 3, size * 0.07, 40, 26, 0.22],
+  ];
+
+  for (const [x0, y0, x1, y1, ws, we, sb] of subBranches) {
+    drawNeedleFan(x0, y0, x1, y1, ws, we, sb);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(2, 1);
+  tex.repeat.set(1, 1);
   tex.anisotropy = Math.min(16, Math.max(1, anisotropy));
   tex.needsUpdate = true;
   return tex;
@@ -1887,36 +1975,81 @@ export function createDenimSleeveTexture(anisotropy: number): THREE.CanvasTextur
 }
 
 /**
- * Weathered matte-black machined aluminum paintball marker receiver texture with white tactical stencil markings.
+ * HD 512x256 Parkerized / Cerakote Forged Gunmetal Steel Tactical Rifle Receiver Texture
+ * with CNC chamfer wear, receiver takedown pins, SAFE/SEMI/AUTO selector engravings, and brushed metallic micro-grain.
  */
 export function createMarkerBodyTexture(anisotropy: number): THREE.CanvasTexture {
-  const w = 256;
-  const h = 128;
+  const w = 512;
+  const h = 256;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom(8842);
 
-  ctx.fillStyle = '#1E2125';
+  // Satin matte-charcoal parkerized steel gradient
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, h);
+  baseGrad.addColorStop(0, '#262B32');
+  baseGrad.addColorStop(0.35, '#1D2127');
+  baseGrad.addColorStop(0.7, '#191C22');
+  baseGrad.addColorStop(1, '#232830');
+  ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle weathered gunmetal scuffing along milled receiver edges
-  ctx.fillStyle = 'rgba(160, 172, 184, 0.14)';
-  ctx.fillRect(0, 0, w, 5);
-  ctx.fillRect(0, h - 5, w, 5);
+  // Fine horizontal CNC brushed-metal grain
+  for (let y = 0; y < h; y += 2) {
+    const alpha = 0.025 + rand() * 0.035;
+    ctx.fillStyle = rand() > 0.5 ? `rgba(215, 225, 238, ${alpha.toFixed(3)})` : `rgba(6, 8, 12, ${(alpha * 1.4).toFixed(3)})`;
+    ctx.fillRect(0, y, w, 1);
+  }
 
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.18)';
+  // Subtle metallic bead-blasted micro-speckle
+  for (let i = 0; i < 3200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(220,230,242,0.045)' : 'rgba(0,0,0,0.16)';
     ctx.fillRect(rand() * w, rand() * h, 2, 2);
   }
 
-  // Crisp tactical receiver stencil engraving
+  // Machined upper/lower receiver split seam & brushed titanium chamfer edge wear
+  ctx.fillStyle = 'rgba(186, 198, 214, 0.22)';
+  ctx.fillRect(0, 0, w, 4);
+  ctx.fillRect(0, h - 4, w, 4);
+  ctx.fillStyle = 'rgba(8, 10, 14, 0.72)';
+  ctx.fillRect(0, h * 0.48, w, 4);
+  ctx.fillStyle = 'rgba(195, 208, 224, 0.16)';
+  ctx.fillRect(0, h * 0.48 + 4, w, 2);
+
+  // Recessed machined steel takedown pins & trigger pins
+  const drawPin = (px: number, py: number, r: number) => {
+    ctx.fillStyle = '#0D1014';
+    ctx.beginPath();
+    ctx.arc(px, py, r + 2, 0, Math.PI * 2);
+    ctx.fill();
+    const pg = ctx.createRadialGradient(px - r * 0.3, py - r * 0.3, 1, px, py, r);
+    pg.addColorStop(0, '#647080');
+    pg.addColorStop(0.6, '#2D343E');
+    pg.addColorStop(1, '#14181E');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawPin(w * 0.22, h * 0.66, 8);
+  drawPin(w * 0.78, h * 0.66, 8);
+  drawPin(w * 0.48, h * 0.78, 5);
+  drawPin(w * 0.58, h * 0.78, 5);
+
+  // Crisp laser-etched MIL-SPEC rifle markings & SAFE / SEMI / AUTO selector icons
   ctx.save();
-  ctx.font = '700 20px "Barlow Condensed", sans-serif';
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
-  ctx.textAlign = 'center';
-  ctx.fillText('EMEK · TAC 68', w * 0.52, h * 0.62);
+  ctx.font = '700 22px "Barlow Condensed", sans-serif';
+  ctx.fillStyle = 'rgba(218, 226, 236, 0.56)';
+  ctx.textAlign = 'left';
+  ctx.fillText('TAC-416  CAL .68', w * 0.14, h * 0.32);
+  ctx.font = '600 14px "Barlow Condensed", sans-serif';
+  ctx.fillStyle = 'rgba(186, 198, 214, 0.42)';
+  ctx.fillText('SN 0482-MIL', w * 0.14, h * 0.42);
+  ctx.fillText('SAFE   SEMI', w * 0.56, h * 0.72);
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.78)';
+  ctx.fillText('AUTO', w * 0.71, h * 0.72);
   ctx.restore();
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);

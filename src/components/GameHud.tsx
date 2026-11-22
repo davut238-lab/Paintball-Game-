@@ -59,13 +59,13 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
-      {/* Subtle Translucent Tactical Helmet & Paintball Visor Inner Frame (keeps center 86%+ crystal clear; zero backdrop-filter) */}
+      {/* Subtle Translucent Tactical Paintball Helmet & Visor Inner Frame (outer perimeter only; >88% clear center) */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background: hud.isAiming
-            ? 'radial-gradient(ellipse 73% 71% at center, rgba(0,0,0,0) 58%, rgba(6,10,14,0.48) 87%, rgba(3,5,8,0.82) 100%)'
-            : 'radial-gradient(ellipse 80% 78% at center, rgba(0,0,0,0) 66%, rgba(6,10,14,0.34) 88%, rgba(3,5,8,0.72) 100%)',
+            ? 'radial-gradient(ellipse 74% 72% at center, rgba(0,0,0,0) 60%, rgba(6,10,14,0.42) 88%, rgba(3,5,8,0.78) 100%)'
+            : 'radial-gradient(ellipse 82% 80% at center, rgba(0,0,0,0) 68%, rgba(6,10,14,0.28) 89%, rgba(3,5,8,0.68) 100%)',
         }}
       />
       <svg
@@ -76,44 +76,46 @@ export const GameHud: React.FC<GameHudProps> = ({
       >
         <defs>
           <linearGradient id="helmetShellGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(14, 18, 22, 0.72)" />
-            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.54)" />
-            <stop offset="100%" stopColor="rgba(8, 11, 14, 0.76)" />
+            <stop offset="0%" stopColor="rgba(16, 20, 24, 0.74)" />
+            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.48)" />
+            <stop offset="100%" stopColor="rgba(8, 11, 15, 0.76)" />
           </linearGradient>
           <linearGradient id="visorGlintGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="rgba(226, 240, 255, 0.13)" />
-            <stop offset="28%" stopColor="rgba(226, 240, 255, 0.0)" />
-            <stop offset="76%" stopColor="rgba(226, 240, 255, 0.0)" />
-            <stop offset="100%" stopColor="rgba(186, 220, 248, 0.09)" />
+            <stop offset="0%" stopColor="rgba(232, 244, 255, 0.14)" />
+            <stop offset="22%" stopColor="rgba(226, 240, 255, 0.0)" />
+            <stop offset="78%" stopColor="rgba(226, 240, 255, 0.0)" />
+            <stop offset="100%" stopColor="rgba(186, 220, 248, 0.10)" />
           </linearGradient>
         </defs>
-        {/* Translucent molded outer helmet/goggle brow, cheek guards & chin respirator contour */}
+        {/* Translucent molded outer paintball mask brow, temple bolsters & chin respirator contour */}
         <path
-          d="M0 0 H1440 V900 H0 Z M78 52 Q360 18 720 34 Q1080 18 1362 52 Q1416 440 1358 838 Q1120 872 860 854 Q720 828 580 854 Q320 872 82 838 Q24 440 78 52 Z"
+          d="M0 0 H1440 V900 H0 Z M66 44 Q360 14 720 28 Q1080 14 1374 44 Q1422 440 1368 844 Q1125 876 854 858 Q720 832 586 858 Q315 876 72 844 Q18 440 66 44 Z"
           fill="url(#helmetShellGrad)"
           fillRule="evenodd"
         />
-        {/* Subtle dual-pane thermal visor rubber gasket seal highlight */}
+        {/* Dual-pane thermal polycarbonate visor rubber gasket inner bevel */}
         <path
-          d="M78 52 Q360 18 720 34 Q1080 18 1362 52 Q1416 440 1358 838 Q1120 872 860 854 Q720 828 580 854 Q320 872 82 838 Q24 440 78 52 Z"
+          d="M66 44 Q360 14 720 28 Q1080 14 1374 44 Q1422 440 1368 844 Q1125 876 854 858 Q720 832 586 858 Q315 876 72 844 Q18 440 66 44 Z"
           fill="none"
-          stroke="rgba(148, 174, 198, 0.22)"
-          strokeWidth="3.5"
+          stroke="rgba(162, 186, 208, 0.24)"
+          strokeWidth="3"
         />
-        {/* Faint upper anti-fog helmet brow vent notches & lower nose-bridge seal */}
-        <g fill="rgba(226, 232, 240, 0.14)">
-          <rect x="646" y="14" width="28" height="4" rx="2" />
-          <rect x="688" y="16" width="64" height="4" rx="2" />
-          <rect x="766" y="14" width="28" height="4" rx="2" />
+        {/* Outer helmet brow anti-fog vent slots & molded temple strap rivets */}
+        <g fill="rgba(226, 232, 240, 0.15)">
+          <rect x="636" y="10" width="30" height="4" rx="2" />
+          <rect x="684" y="12" width="72" height="4" rx="2" />
+          <rect x="774" y="10" width="30" height="4" rx="2" />
+          <circle cx="38" cy="450" r="4" opacity="0.55" />
+          <circle cx="1402" cy="450" r="4" opacity="0.55" />
         </g>
         <path
-          d="M620 848 Q720 818 820 848"
+          d="M622 852 Q720 822 818 852"
           fill="none"
-          stroke="rgba(203, 213, 225, 0.18)"
+          stroke="rgba(203, 213, 225, 0.2)"
           strokeWidth="2.5"
           strokeLinecap="round"
         />
-        {/* Ultra-faint curved polycarbonate lens edge reflection */}
+        {/* Subtle curved polycarbonate visor optical reflection at corners */}
         <rect x="0" y="0" width="1440" height="900" fill="url(#visorGlintGrad)" />
       </svg>
 
