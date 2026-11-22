@@ -112,6 +112,184 @@ const _normalVec = new THREE.Vector3();
 const _upVec = new THREE.Vector3(0, 1, 0);
 const _lookTarget = new THREE.Vector3();
 
+// Zero-allocation Analytical 2-Bone IK constants & scratch objects (exact match to createCharacterModel bone lengths)
+const IK_LEG_L1 = 0.42; // Hip -> Knee
+const IK_LEG_L2 = 0.4; // Knee -> Ankle
+const IK_FOOT_SOLE_H = 0.088; // Ankle -> Cleat sole bottom (so y = 0.088 plants cleat flush on y = 0)
+const IK_ARM_U = 0.275; // Shoulder -> Elbow
+const IK_ARM_F = 0.265; // Elbow -> Wrist/Glove grip
+
+const _ikNegY = new THREE.Vector3(0, -1, 0);
+const _ikToTarget = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikBendDir = new THREE.Vector3();
+const _ikElbowPos = new THREE.Vector3();
+const _ikUpperDir = new THREE.Vector3();
+const _ikForeDir = new THREE.Vector3();
+const _ikLocalForeDir = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikHandTarget = new THREE.Vector3();
+const _ikWeaponQuat = new THREE.Quaternion();
+const _ikQuatInv = new THREE.Quaternion();
+const _ikFootOut = { y: IK_FOOT_SOLE_H, z: 0, pitch: 0 };
+
+/**
+ * Computes a grounded procedural foot target (y, z, sole pitch) in root space for a normalized gait phase u in [0, 1).
+ * Stance phase (u in [0, 0.56)) keeps the cleat flat on y = 0 moving rearward to match forward ground velocity -> zero skating!
+ * Swing phase (u in [0.56, 1.0)) lifts the foot along a natural curved clearance arc with knee flexion & heel-strike preparation.
+ */
+function computeProceduralFootTarget(
+  uRaw: number,
+  stepSpan: number,
+  stride: number,
+  backpedaling: boolean,
+  out: { y: number; z: number; pitch: number }
+): void {
+  const u = ((uRaw % 1) + 1) % 1;
+  const stanceRatio = 0.56;
+  const dirSign = backpedaling ? -1 : 1;
+
+  if (u < stanceRatio) {
+    // Planted Stance Phase: cleat sole locked onto dirt at y = 0
+    const st = u / stanceRatio; // 0 = heel-strike front, 1 = toe-off rear
+    out.z = (-0.5 + st) * stepSpan * dirSign;
+    out.y = IK_FOOT_SOLE_H;
+    if (st < 0.16) {
+      // Heel-strike roll down to flat sole
+      const t = st / 0.16;
+      out.pitch = 0.24 * (1 - t) * stride * dirSign;
+    } else if (st > 0.78) {
+      // Toe-off heel lift pushing dirt backward
+      const t = (st - 0.78) / 0.22;
+      out.pitch = -0.36 * t * stride * dirSign;
+      out.y = IK_FOOT_SOLE_H + 0.022 * t * stride;
+    } else {
+      out.pitch = 0;
+    }
+  } else {
+    // Swing-Through Phase: foot lifts smoothly off ground & knees bend deeply via 2-bone IK
+    const sw = (u - stanceRatio) / (1 - stanceRatio);
+    const swEase = sw * sw * (3 - 2 * sw);
+    out.z = (0.5 - swEase) * stepSpan * dirSign;
+    const arc = Math.pow(Math.max(0, Math.sin(sw * Math.PI)), 1.15);
+    out.y = IK_FOOT_SOLE_H + arc * (0.155 * stride + 0.02);
+    // Smooth ankle transition from toe-off push -> mid-swing clearance -> heel-strike reach
+    out.pitch = THREE.MathUtils.lerp(-0.36, 0.24, swEase) * stride * dirSign;
+  }
+}
+
+/**
+ * Exact Analytical 2-Bone Leg Inverse Kinematics (Law of Cosines) in character root space.
+ * Places the hip socket at (hipX, hipY, hipZ) and solves exact thigh pitch, knee bend, hip abduction,
+ * and ankle pitch so the cleat reaches (targetX, targetY, targetZ) with zero ground clipping or hyperextension.
+ */
+function solveTwoBoneLegIK(
+  hipGroup: THREE.Group,
+  kneeGroup: THREE.Group,
+  footGroup: THREE.Group,
+  hipX: number,
+  hipY: number,
+  hipZ: number,
+  targetX: number,
+  targetY: number,
+  targetZ: number,
+  desiredFootPitch: number
+): void {
+  hipGroup.position.set(hipX, hipY, hipZ);
+
+  const dx = targetX - hipX;
+  const dy = targetY - hipY;
+  const dz = targetZ - hipZ;
+
+  // Natural lateral hip abduction for weight-shift balance
+  const hipRollZ = THREE.MathUtils.clamp(Math.atan2(dx, Math.max(0.18, -dy)), -0.26, 0.26);
+  const planarY = -Math.hypot(dx, Math.min(-0.04, dy));
+  const planarZ = dz;
+
+  // Clamp reach strictly inside (|L1-L2|, L1+L2) to preserve organic knee micro-flexion & prevent NaN
+  const d = THREE.MathUtils.clamp(
+    Math.hypot(planarY, planarZ),
+    Math.abs(IK_LEG_L1 - IK_LEG_L2) + 0.06,
+    IK_LEG_L1 + IK_LEG_L2 - 0.008
+  );
+
+  // Angle from straight down (-Y) toward forward (-Z)
+  const baseAngle = Math.atan2(-planarZ, -planarY);
+  const cosHipOff = THREE.MathUtils.clamp(
+    (IK_LEG_L1 * IK_LEG_L1 + d * d - IK_LEG_L2 * IK_LEG_L2) / (2 * IK_LEG_L1 * d),
+    -1,
+    1
+  );
+  const hipOff = Math.acos(cosHipOff);
+  const thighPitch = baseAngle + hipOff;
+
+  const cosKnee = THREE.MathUtils.clamp(
+    (IK_LEG_L1 * IK_LEG_L1 + IK_LEG_L2 * IK_LEG_L2 - d * d) / (2 * IK_LEG_L1 * IK_LEG_L2),
+    -1,
+    1
+  );
+  const kneePitch = -(Math.PI - Math.acos(cosKnee)); // Always <= 0 (anatomical backward knee bend)
+
+  hipGroup.rotation.set(thighPitch, 0, hipRollZ);
+  kneeGroup.rotation.set(kneePitch, 0, 0);
+  // Counter-rotate ankle so cleat stays flat on ground (or follows heel-strike/toe-off roll)
+  footGroup.rotation.set(desiredFootPitch - (thighPitch + kneePitch), 0, -hipRollZ);
+}
+
+/**
+ * Exact 3D Analytical 2-Bone Arm Inverse Kinematics in upperBody local space.
+ * Dynamically bends organic shoulders & elbows to keep gloved hands locked onto the paintball marker
+ * even as the shoulders counter-rotate and tilt against the hips during locomotion!
+ */
+function solveTwoBoneArmIK(
+  shoulderGroup: THREE.Group,
+  elbowGroup: THREE.Group,
+  handTargetLocal: THREE.Vector3,
+  poleX: number,
+  poleY: number,
+  poleZ: number
+): void {
+  const S = shoulderGroup.position;
+  _ikToTarget.subVectors(handTargetLocal, S);
+  const rawDist = _ikToTarget.length();
+  if (rawDist < 1e-4) return;
+
+  const dist = THREE.MathUtils.clamp(
+    rawDist,
+    Math.abs(IK_ARM_U - IK_ARM_F) + 0.08,
+    IK_ARM_U + IK_ARM_F - 0.012
+  );
+  _ikDir.copy(_ikToTarget).multiplyScalar(1 / rawDist);
+
+  // Law of Cosines elbow projection
+  const a = (IK_ARM_U * IK_ARM_U + dist * dist - IK_ARM_F * IK_ARM_F) / (2 * dist);
+  const h = Math.sqrt(Math.max(0, IK_ARM_U * IK_ARM_U - a * a));
+
+  // Orthogonalize anatomical elbow pole hint against shoulder->hand axis
+  _ikPole.set(poleX, poleY, poleZ);
+  const poleDot = _ikPole.dot(_ikDir);
+  _ikBendDir.copy(_ikPole).addScaledVector(_ikDir, -poleDot);
+  const bendLen = _ikBendDir.length();
+  if (bendLen > 1e-4) {
+    _ikBendDir.multiplyScalar(1 / bendLen);
+  } else {
+    _ikBendDir.set(0, -1, 0);
+  }
+
+  // Exact 3D elbow joint position
+  _ikElbowPos.copy(S).addScaledVector(_ikDir, a).addScaledVector(_ikBendDir, h);
+
+  // Orient upper arm (-Y axis points from shoulder -> elbow)
+  _ikUpperDir.subVectors(_ikElbowPos, S).normalize();
+  shoulderGroup.quaternion.setFromUnitVectors(_ikNegY, _ikUpperDir);
+
+  // Orient forearm (-Y axis points from elbow -> hand target in shoulder local space)
+  _ikForeDir.subVectors(handTargetLocal, _ikElbowPos).normalize();
+  _ikQuatInv.copy(shoulderGroup.quaternion).invert();
+  _ikLocalForeDir.copy(_ikForeDir).applyQuaternion(_ikQuatInv).normalize();
+  elbowGroup.quaternion.setFromUnitVectors(_ikNegY, _ikLocalForeDir);
+}
+
 function detectSoftwareWebGL(): boolean {
   try {
     const probe = document.createElement('canvas');
@@ -250,6 +428,11 @@ export class PaintballEngine {
       stuckTimer: number;
       avoidSign: number;
       backpedaling: boolean;
+      springY: number;
+      springVel: number;
+      lastStepIdx: number;
+      crouchBlend: number;
+      strideBlend: number;
     }
   >();
   private fpWeaponRig: FirstPersonWeaponRig | null = null;
@@ -1964,6 +2147,11 @@ export class PaintballEngine {
         stuckTimer: 0,
         avoidSign: p.spawnY % 2 === 0 ? 1 : -1,
         backpedaling: false,
+        springY: 0,
+        springVel: 0,
+        lastStepIdx: Math.floor(p.walkPhase / Math.PI),
+        crouchBlend: p.crouching ? 1 : 0,
+        strideBlend: 0,
       };
       this.locoStates.set(p.id, state);
     }
@@ -3183,9 +3371,19 @@ export class PaintballEngine {
 
       const loco = this.getLocoState(p);
       const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
-      const stride = actualSpeed > 10 ? THREE.MathUtils.clamp(actualSpeed / 128, 0.22, 1) : 0;
+      const rawStride = actualSpeed > 10 ? THREE.MathUtils.clamp(actualSpeed / 128, 0.2, 1) : 0;
+      loco.strideBlend = THREE.MathUtils.damp(loco.strideBlend, rawStride, 10, dt);
+      const stride = loco.strideBlend;
 
-      // Grounded Human Orientation: feet ALWAYS face exact movement vector when running -> ZERO sideways skateboard glide!
+      // Smooth crouch blend + gentle downward spring compression when dropping into cover
+      const prevCrouch = loco.crouchBlend;
+      loco.crouchBlend = THREE.MathUtils.damp(loco.crouchBlend, p.crouching ? 1 : 0, 10, dt);
+      const crouch = loco.crouchBlend;
+      if (p.crouching && prevCrouch < 0.25 && loco.crouchBlend >= 0.25) {
+        loco.springVel -= 0.45;
+      }
+
+      // Grounded Human Orientation: feet ALWAYS align cleanly with exact velocity vector -> ZERO skateboard sliding!
       const aimYaw = Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle));
       const isJoggingBetweenCover =
         !p.isHuman && actualSpeed > 64 && p.aiState !== 'peek' && p.muzzleFlashTimer <= 0;
@@ -3197,7 +3395,6 @@ export class PaintballEngine {
         if (loco.backpedaling && Math.abs(relMove) > Math.PI * 0.68) {
           targetLegsAngle = wrapAngle(moveAngle + Math.PI);
         } else {
-          // Point boots straight along travel vector so every stride pushes directly against the pine-needle ground
           targetLegsAngle = moveAngle;
         }
       }
@@ -3206,107 +3403,218 @@ export class PaintballEngine {
       loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-16 * dt)));
       rig.root.rotation.y = loco.legsYaw;
 
-      // When jogging between bunkers, torso faces forward naturally in low-ready stance; when holding/peeking/firing, smoothly aim at enemy!
+      const phase = p.walkPhase;
+      const stepIdx = Math.floor(phase / Math.PI);
+
+      // 1. GROUND-IMPACT PELVIS SPRING PHYSICS ("yere bastığında yaylansın")
+      // Every heel-strike injects a physical downward impulse absorbed by the spring-damped pelvis & IK knees!
+      if (stride > 0.14 && stepIdx !== loco.lastStepIdx) {
+        loco.lastStepIdx = stepIdx;
+        loco.springVel -= 0.46 + 0.56 * stride;
+      } else if (stride <= 0.14) {
+        loco.lastStepIdx = stepIdx;
+      }
+      const springAccel = -148 * loco.springY - 14.2 * loco.springVel;
+      loco.springVel += springAccel * dt;
+      loco.springY = THREE.MathUtils.clamp(loco.springY + loco.springVel * dt, -0.095, 0.048);
+
+      // 2. PELVIS & SHOULDER OPPOSITE-DIRECTION COUNTER-ROTATION & WEIGHT SHIFT
+      // rightLead = +1 when right foot is planted forward, -1 when left foot is planted forward
+      const rightLead = Math.cos(phase);
+      const weightPhase = Math.sin(phase);
+      const standFactor = 1 - crouch * 0.72;
+      const breath = Math.sin(this.elapsedTime * 2.4 + p.spawnY * 0.07) * 0.01;
+
+      // Pelvis twists WITH advancing leg, shifts over stance leg (+X on right mid-stance), tilts down on swing leg & bounces on foot impact!
+      const hipYaw = rightLead * 0.19 * stride * standFactor;
+      const hipRoll = weightPhase * 0.088 * stride * standFactor;
+      const pelvisX = weightPhase * 0.036 * stride * standFactor;
+      const gaitVaultY = -Math.cos(phase * 2) * 0.018 * stride * standFactor;
+      const standPelvisY = 0.872 - 0.034 * stride;
+      const pelvisY =
+        THREE.MathUtils.lerp(standPelvisY, 0.615, crouch) +
+        loco.springY +
+        gaitVaultY +
+        breath;
+
+      rig.pelvisGroup.position.set(pelvisX, pelvisY, crouch * 0.04);
+      rig.pelvisGroup.rotation.set(crouch * -0.08, hipYaw, hipRoll);
+
+      // Upper torso / shoulders counter-rotate & counter-tilt in the EXACT OPPOSITE direction of the pelvis!
       const rawAimTwist = wrapAngle(aimYaw - loco.legsYaw);
       const upperAimTwist = isJoggingBetweenCover
-        ? THREE.MathUtils.clamp(rawAimTwist * 0.16, -0.24, 0.24)
+        ? THREE.MathUtils.clamp(rawAimTwist * 0.15, -0.22, 0.22)
         : THREE.MathUtils.clamp(rawAimTwist, -0.88, 0.88);
+      const shoulderCounterYaw = -hipYaw * 2.15; // Cancels pelvis yaw (-1x) + twists shoulders (-1.15x) opposite!
+      const shoulderCounterRoll = -hipRoll * 1.95; // Counter-tilts ribcage & shoulders opposite to pelvic tilt!
 
-      const phase = p.walkPhase;
-      const maxSwing = 0.68;
-      const swing = Math.sin(phase) * maxSwing * stride;
-
-      // Subtle, natural human hip sway (no exaggerated skateboard banking!)
-      const lateralLean = Math.sin(phase) * 0.025 * stride;
-
-      if (p.crouching) {
-        // Athletic tactical kneeling/crouching behind bunkers
-        rig.leftLeg.position.y = THREE.MathUtils.damp(rig.leftLeg.position.y, 0.65, 12, dt);
-        rig.rightLeg.position.y = THREE.MathUtils.damp(rig.rightLeg.position.y, 0.65, 12, dt);
-        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, 0.78, 12, dt);
-        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0.45, 12, dt);
-        rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, -1.32, 12, dt);
-        rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, -1.04, 12, dt);
-        rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, 0.52, 12, dt);
-        rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, 0.58, 12, dt);
-      } else {
-        // Biomechanically grounded hip drop: hips lower as legs scissor open so planted boot stays glued to y = 0!
-        const hipGroundY = 0.91 - (1 - Math.cos(swing)) * 0.44;
-        rig.leftLeg.position.y = THREE.MathUtils.damp(rig.leftLeg.position.y, hipGroundY, 16, dt);
-        rig.rightLeg.position.y = THREE.MathUtils.damp(rig.rightLeg.position.y, hipGroundY, 16, dt);
-        rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, swing, 18, dt);
-        rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -swing, 18, dt);
-
-        // Correct human knee lift timing: bend knee during SWING-THROUGH, extend firmly during STANCE!
-        const cosP = Math.cos(phase);
-        const lSwingLift = loco.backpedaling ? Math.max(0, -cosP) : Math.max(0, cosP);
-        const rSwingLift = loco.backpedaling ? Math.max(0, cosP) : Math.max(0, -cosP);
-        const stanceFlex = 0.06 + 0.08 * stride;
-        const lKneeBend = -lSwingLift * 1.12 * stride - stanceFlex;
-        const rKneeBend = -rSwingLift * 1.12 * stride - stanceFlex;
-        rig.leftKnee.rotation.x = THREE.MathUtils.damp(rig.leftKnee.rotation.x, lKneeBend, 18, dt);
-        rig.rightKnee.rotation.x = THREE.MathUtils.damp(rig.rightKnee.rotation.x, rKneeBend, 18, dt);
-
-        // Natural heel-strike & toe-off ankle roll
-        const footDir = loco.backpedaling ? -1 : 1;
-        const lFootPitch = -Math.sin(phase - 0.55) * 0.34 * stride * footDir;
-        const rFootPitch = Math.sin(phase - 0.55) * 0.34 * stride * footDir;
-        rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, lFootPitch, 18, dt);
-        rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, rFootPitch, 18, dt);
-      }
-
-      // Natural human breathing, grounded pelvis drop, forward sprint lean & smooth aim twist
-      const breath = Math.sin(this.elapsedTime * 2.4 + p.walkPhase) * 0.011;
-      const hipGroundY = 0.91 - (1 - Math.cos(swing)) * 0.44;
-      const targetUpperY = p.crouching ? 0.62 + breath : hipGroundY - 0.01 + breath;
-      rig.upperBody.position.y = THREE.MathUtils.damp(rig.upperBody.position.y, targetUpperY, 16, dt);
-      rig.upperBody.position.x = THREE.MathUtils.damp(
-        rig.upperBody.position.x,
-        Math.sin(phase) * 0.02 * stride,
-        14,
-        dt
-      );
+      rig.upperBody.position.set(0, 0, 0);
       rig.upperBody.rotation.x = THREE.MathUtils.damp(
         rig.upperBody.rotation.x,
-        p.crouching ? -0.24 : isJoggingBetweenCover ? -0.19 * stride : -0.11 * stride,
-        10,
+        THREE.MathUtils.lerp(
+          isJoggingBetweenCover ? -0.18 * stride : -0.1 * stride,
+          -0.25,
+          crouch
+        ) +
+          loco.springY * 0.75,
+        12,
         dt
       );
       rig.upperBody.rotation.y = THREE.MathUtils.damp(
         rig.upperBody.rotation.y,
-        upperAimTwist + (isJoggingBetweenCover ? 0.04 : 0.1) - Math.sin(phase) * 0.055 * stride,
-        12,
+        upperAimTwist + shoulderCounterYaw + (isJoggingBetweenCover ? 0.03 : 0.08),
+        14,
         dt
       );
-      rig.upperBody.rotation.z = THREE.MathUtils.damp(rig.upperBody.rotation.z, lateralLean, 10, dt);
+      rig.upperBody.rotation.z = THREE.MathUtils.damp(
+        rig.upperBody.rotation.z,
+        shoulderCounterRoll,
+        14,
+        dt
+      );
 
-      // Head tracks aim/travel cleanly + calm scanning glance when holding cover
+      // Head vestibular stabilization: keeps mask & eyes level and locked on target while hips & shoulders counter-sway!
       const scanGlance =
         stride < 0.15 ? Math.sin(this.elapsedTime * 1.1 + p.spawnY * 0.03) * 0.08 : 0;
       rig.headGroup.rotation.y = THREE.MathUtils.damp(
         rig.headGroup.rotation.y,
-        (isJoggingBetweenCover ? -0.04 : -0.08) + Math.sin(phase) * 0.04 * stride + scanGlance,
-        10,
+        (isJoggingBetweenCover ? -0.03 : -0.07) - shoulderCounterYaw * 0.42 + scanGlance,
+        12,
         dt
       );
       rig.headGroup.rotation.x = THREE.MathUtils.damp(
         rig.headGroup.rotation.x,
-        p.crouching ? 0.16 : 0.06 * stride + breath * 1.1,
-        10,
+        THREE.MathUtils.lerp(0.06 * stride, 0.2, crouch) + breath * 1.1 - loco.springY * 0.5,
+        12,
+        dt
+      );
+      rig.headGroup.rotation.z = THREE.MathUtils.damp(
+        rig.headGroup.rotation.z,
+        -shoulderCounterRoll * 0.55,
+        12,
         dt
       );
 
-      // Dynamic human arm/marker bounce (low-ready dip when jogging between cover), breathing & recoil kick
-      rig.weaponPivot.position.y =
-        (isJoggingBetweenCover ? 0.47 : 0.52) + breath * 0.7 - (1 - Math.cos(swing)) * 0.035;
-      rig.weaponPivot.position.z = -0.03 + p.recoilOffset * 0.055;
+      // 3. ANALYTICAL 2-BONE LEG INVERSE KINEMATICS (GROUNDED CLEATS + BENT KNEES + SPRING ABSORPTION)
+      // Compute exact transformed left/right hip socket positions from live pelvisGroup orientation
+      const hipHalfW = 0.118;
+      const cosHY = Math.cos(hipYaw);
+      const sinHY = Math.sin(hipYaw);
+      const sinHR = Math.sin(hipRoll);
+
+      const leftHipX = pelvisX - hipHalfW * cosHY;
+      const leftHipY = pelvisY + 0.01 - hipHalfW * sinHR;
+      const leftHipZ = crouch * 0.04 + hipHalfW * sinHY;
+
+      const rightHipX = pelvisX + hipHalfW * cosHY;
+      const rightHipY = pelvisY + 0.01 + hipHalfW * sinHR;
+      const rightHipZ = crouch * 0.04 - hipHalfW * sinHY;
+
+      const stepSpan = THREE.MathUtils.lerp(0.18, 0.72, stride) * (1 - crouch * 0.45);
+      const uRight = phase / (Math.PI * 2);
+      const uLeft = uRight + 0.5;
+
+      // Left foot procedural target (blends seamlessly between idle combat stance -> walk/jog cycle -> crouched lunge)
+      computeProceduralFootTarget(uLeft, stepSpan, stride, loco.backpedaling, _ikFootOut);
+      const walkLY = THREE.MathUtils.lerp(IK_FOOT_SOLE_H, _ikFootOut.y, stride);
+      const walkLZ = THREE.MathUtils.lerp(-0.08, _ikFootOut.z, stride);
+      const walkLPitch = _ikFootOut.pitch * stride;
+      const crouchLX = -0.145;
+      const crouchLY = IK_FOOT_SOLE_H;
+      const crouchLZ = -0.22;
+      const targetLX = THREE.MathUtils.lerp(-0.125, crouchLX, crouch);
+      const targetLY = THREE.MathUtils.lerp(walkLY, crouchLY, crouch);
+      const targetLZ = THREE.MathUtils.lerp(walkLZ, crouchLZ, crouch);
+      const targetLPitch = THREE.MathUtils.lerp(walkLPitch, 0.0, crouch);
+
+      solveTwoBoneLegIK(
+        rig.leftLeg,
+        rig.leftKnee,
+        rig.leftFoot,
+        leftHipX,
+        leftHipY,
+        leftHipZ,
+        targetLX,
+        targetLY,
+        targetLZ,
+        targetLPitch
+      );
+
+      // Right foot procedural target
+      computeProceduralFootTarget(uRight, stepSpan, stride, loco.backpedaling, _ikFootOut);
+      const walkRY = THREE.MathUtils.lerp(IK_FOOT_SOLE_H, _ikFootOut.y, stride);
+      const walkRZ = THREE.MathUtils.lerp(0.08, _ikFootOut.z, stride);
+      const walkRPitch = _ikFootOut.pitch * stride;
+      const crouchRX = 0.145;
+      const crouchRY = IK_FOOT_SOLE_H + 0.036; // Rear combat-crouch heel lifted cleanly on toe!
+      const crouchRZ = 0.25;
+      const targetRX = THREE.MathUtils.lerp(0.125, crouchRX, crouch);
+      const targetRY = THREE.MathUtils.lerp(walkRY, crouchRY, crouch);
+      const targetRZ = THREE.MathUtils.lerp(walkRZ, crouchRZ, crouch);
+      const targetRPitch = THREE.MathUtils.lerp(walkRPitch, -0.34, crouch);
+
+      solveTwoBoneLegIK(
+        rig.rightLeg,
+        rig.rightKnee,
+        rig.rightFoot,
+        rightHipX,
+        rightHipY,
+        rightHipZ,
+        targetRX,
+        targetRY,
+        targetRZ,
+        targetRPitch
+      );
+
+      // 4. WEAPON PIVOT & ANALYTICAL 3D 2-BONE ARM INVERSE KINEMATICS
+      rig.weaponPivot.position.set(
+        -weightPhase * 0.014 * stride,
+        (isJoggingBetweenCover ? 0.465 : 0.51) + breath * 0.8 + loco.springY * 0.28,
+        -0.03 + p.recoilOffset * 0.055
+      );
       rig.weaponPivot.rotation.x = THREE.MathUtils.damp(
         rig.weaponPivot.rotation.x,
-        isJoggingBetweenCover ? -0.18 : 0,
-        10,
+        (isJoggingBetweenCover ? -0.2 : 0) + p.recoilOffset * 0.16,
+        12,
         dt
       );
-      rig.weaponPivot.rotation.z = Math.sin(phase) * 0.028 * stride;
+      rig.weaponPivot.rotation.y = THREE.MathUtils.damp(
+        rig.weaponPivot.rotation.y,
+        isJoggingBetweenCover ? rightLead * 0.12 * stride : 0,
+        12,
+        dt
+      );
+      rig.weaponPivot.rotation.z = weightPhase * 0.032 * stride;
+
+      // Transform right & left weapon grip points into upperBody local space & solve exact 3D Arm IK!
+      _ikWeaponQuat.setFromEuler(rig.weaponPivot.rotation);
+
+      _ikHandTarget
+        .copy(rig.weaponGripRight)
+        .applyQuaternion(_ikWeaponQuat)
+        .add(rig.weaponPivot.position);
+      solveTwoBoneArmIK(
+        rig.rightShoulder,
+        rig.rightElbow,
+        _ikHandTarget,
+        0.72,
+        -0.58 + loco.springY * 0.8,
+        0.44
+      );
+
+      _ikHandTarget
+        .copy(rig.weaponGripLeft)
+        .applyQuaternion(_ikWeaponQuat)
+        .add(rig.weaponPivot.position);
+      solveTwoBoneArmIK(
+        rig.leftShoulder,
+        rig.leftElbow,
+        _ikHandTarget,
+        -0.76,
+        -0.55 + loco.springY * 0.8,
+        0.38
+      );
+
       rig.muzzleFlash.visible = p.muzzleFlashTimer > 0;
       if (rig.muzzleFlash.visible) {
         rig.muzzleFlash.rotation.z += dt * 30;

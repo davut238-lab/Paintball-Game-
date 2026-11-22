@@ -629,6 +629,7 @@ export function createFirstPersonMarker(
 
 export interface CharacterModelRig {
   root: THREE.Group;
+  pelvisGroup: THREE.Group;
   upperBody: THREE.Group;
   headGroup: THREE.Group;
   leftLeg: THREE.Group;
@@ -637,7 +638,13 @@ export interface CharacterModelRig {
   rightKnee: THREE.Group;
   leftFoot: THREE.Group;
   rightFoot: THREE.Group;
+  leftShoulder: THREE.Group;
+  rightShoulder: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
   weaponPivot: THREE.Group;
+  weaponGripRight: THREE.Vector3;
+  weaponGripLeft: THREE.Vector3;
   muzzleFlash: THREE.Mesh;
   stainGroup: THREE.Group;
   hitFlashMaterials: THREE.MeshStandardMaterial[];
@@ -1022,112 +1029,158 @@ export function createCharacterModel(
   );
 
   // =========================================================================
-  // 1. ATHLETIC PRO PAINTBALL JOGGER PANTS, SLIDING KNEE PADS & CLEATS
+  // 1. ORGANICALLY SCULPTED ANATOMICAL LEGS, SEAMLESS JOINTS & CURVED CLEATS
+  //    Exact IK bone lengths: L1 (hip->knee) = 0.42m, L2 (knee->ankle) = 0.40m, sole = -0.088m
   // =========================================================================
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.118, 0.91, 0);
 
-    // Athletic tapered jogger thigh (clean silhouette showcasing team side stripes)
+    // Organically curved 10-ring anatomical thigh (glute-hip dome -> sculpted quadriceps/hamstring S-curve -> rounded knee condyle)
     const thighGeo = trackGeo(
       createSculptedLoftGeometry(
         [
-          { y: -0.43, rx: 0.07, rz: 0.072, cz: 0.004, foldAmp: 0.045, foldFreq: 5 },
-          { y: -0.34, rx: 0.082, rz: 0.084, cz: -0.004, foldAmp: 0.032, foldFreq: 4 },
-          { y: -0.22, rx: 0.095, rz: 0.101, cz: -0.008, foldAmp: 0.026, foldFreq: 3 },
-          { y: -0.08, rx: 0.106, rz: 0.11, cz: 0.006, foldAmp: 0.018, foldFreq: 3 },
-          { y: 0.03, rx: 0.098, rz: 0.104, cz: 0.012 },
-          { y: 0.065, rx: 0.055, rz: 0.06, cz: 0.006 },
+          { y: -0.455, rx: 0.056, rz: 0.058, cz: 0.002 },
+          { y: -0.42, rx: 0.068, rz: 0.072, cz: -0.002, foldAmp: 0.025, foldFreq: 4 },
+          { y: -0.35, rx: 0.077, rz: 0.082, cz: -0.008, foldAmp: 0.032, foldFreq: 4 },
+          { y: -0.26, rx: 0.09, rz: 0.098, cz: -0.013, flatFront: 0.06, foldAmp: 0.026, foldFreq: 3 },
+          { y: -0.16, rx: 0.102, rz: 0.109, cz: -0.006, foldAmp: 0.02, foldFreq: 3 },
+          { y: -0.07, rx: 0.108, rz: 0.114, cz: 0.007, foldAmp: 0.015, foldFreq: 3 },
+          { y: 0.01, rx: 0.101, rz: 0.106, cz: 0.014 },
+          { y: 0.055, rx: 0.076, rz: 0.082, cz: 0.01 },
+          { y: 0.082, rx: 0.036, rz: 0.04, cz: 0.004 },
         ],
-        14
+        16
       )
     );
     const thighMesh = new THREE.Mesh(thighGeo, pantsMat);
     thighMesh.castShadow = true;
     hip.add(thighMesh);
 
-    // Articulated Knee & Tapered Jogger Lower Leg
+    // Articulated Organic Knee Joint & Curvilinear Calf/Shin
     const knee = new THREE.Group();
     knee.position.set(0, -0.42, 0);
     hip.add(knee);
 
-    // Tapered athletic jogger calf narrowing cleanly into ribbed ankle cuff above cleats
-    const calfGeo = trackGeo(
+    // Seamless rounded knee joint capsule bridging thigh & calf continuously even during deep 120° bends
+    const kneeJointGeo = trackGeo(
       createSculptedLoftGeometry(
         [
-          { y: -0.365, rx: 0.048, rz: 0.052, cz: 0.003, foldAmp: 0.03, foldFreq: 5 }, // Snug jogger ankle cuff
-          { y: -0.3, rx: 0.058, rz: 0.064, cz: 0.006, foldAmp: 0.042, foldFreq: 5 },
-          { y: -0.19, rx: 0.075, rz: 0.084, cz: 0.015, foldAmp: 0.03, foldFreq: 4 }, // Athletic calf contour
-          { y: -0.08, rx: 0.072, rz: 0.078, cz: 0.008, foldAmp: 0.025, foldFreq: 4 },
-          { y: 0.015, rx: 0.068, rz: 0.07, cz: 0.0 },
-          { y: 0.045, rx: 0.042, rz: 0.046, cz: 0.0 },
+          { y: -0.062, rx: 0.062, rz: 0.066, cz: 0.004 },
+          { y: -0.025, rx: 0.068, rz: 0.074, cz: -0.004 },
+          { y: 0.014, rx: 0.069, rz: 0.073, cz: -0.006 },
+          { y: 0.052, rx: 0.056, rz: 0.058, cz: 0.002 },
         ],
         14
       )
     );
+    const kneeJointMesh = new THREE.Mesh(kneeJointGeo, pantsMat);
+    knee.add(kneeJointMesh);
+
+    // Organically curved 9-ring anatomical calf (gastrocnemius muscle swell -> curved shin -> slim Achilles taper -> ankle ball)
+    const calfGeo = trackGeo(
+      createSculptedLoftGeometry(
+        [
+          { y: -0.408, rx: 0.042, rz: 0.045, cz: 0.002 },
+          { y: -0.37, rx: 0.047, rz: 0.052, cz: 0.003, foldAmp: 0.028, foldFreq: 5 }, // Snug jogger ankle cuff
+          { y: -0.31, rx: 0.055, rz: 0.062, cz: 0.009, foldAmp: 0.038, foldFreq: 5 }, // Achilles tendon curve
+          { y: -0.22, rx: 0.071, rz: 0.082, cz: 0.019, foldAmp: 0.024, foldFreq: 4 }, // Full gastrocnemius calf belly
+          { y: -0.14, rx: 0.077, rz: 0.088, cz: 0.021, flatFront: 0.08 },             // Upper calf peak
+          { y: -0.07, rx: 0.072, rz: 0.078, cz: 0.011 },
+          { y: 0.005, rx: 0.067, rz: 0.071, cz: -0.002 },
+          { y: 0.048, rx: 0.046, rz: 0.049, cz: 0.0 },
+        ],
+        16
+      )
+    );
     const calfMesh = new THREE.Mesh(calfGeo, pantsMat);
+    calfMesh.castShadow = true;
     knee.add(calfMesh);
 
-    // Sleek built-in padded sliding knee panel (low-profile ergonomic paintball pant padding)
+    // Ergonomically curved sliding knee pad wrapping cleanly around the front patella curve
     const kneePadParts: THREE.BufferGeometry[] = [
       bakeTransform(
-        new THREE.SphereGeometry(0.058, 12, 10, 0, Math.PI * 2, 0, Math.PI),
-        [0, -0.014, -0.052],
-        [0, 0, 0],
-        [1.04, 1.24, 0.44]
-      ),
-      bakeTransform(
-        new THREE.SphereGeometry(0.05, 10, 8, 0, Math.PI * 2, 0, Math.PI),
-        [0, -0.068, -0.054],
-        [0, 0, 0],
-        [0.92, 0.72, 0.36]
+        createSculptedLoftGeometry(
+          [
+            { y: -0.075, rx: 0.044, rz: 0.026, cz: -0.004 },
+            { y: -0.03, rx: 0.062, rz: 0.036, cz: -0.01 },
+            { y: 0.018, rx: 0.06, rz: 0.034, cz: -0.008 },
+            { y: 0.058, rx: 0.04, rz: 0.022, cz: -0.002 },
+          ],
+          12
+        ),
+        [0, -0.016, -0.052]
       ),
     ];
     const kneePadMesh = new THREE.Mesh(trackGeo(mergePartGeos(kneePadParts)), rigBlackMat);
     knee.add(kneePadMesh);
 
-    // Low-Profile Athletic Paintball Cleats grounded flat at y = 0
+    // Organically Sculpted Ankle Joint & Curvilinear Low-Profile Paintball Cleat grounded at y = -0.088
     const foot = new THREE.Group();
     foot.position.set(0, -0.4, 0);
     knee.add(foot);
 
     const cleatParts: THREE.BufferGeometry[] = [
-      // Low athletic ankle collar
+      // Rounded anatomical ankle malleolus collar bridging jogger cuff into cleat smoothly
       createSculptedLoftGeometry(
         [
-          { y: -0.052, rx: 0.052, rz: 0.062, cz: 0.002 },
-          { y: 0.008, rx: 0.049, rz: 0.056, cz: 0.004 },
-          { y: 0.058, rx: 0.052, rz: 0.057, cz: 0.004 },
+          { y: -0.058, rx: 0.053, rz: 0.064, cz: 0.004 },
+          { y: -0.012, rx: 0.048, rz: 0.057, cz: 0.004 },
+          { y: 0.032, rx: 0.048, rz: 0.054, cz: 0.003 },
+          { y: 0.062, rx: 0.036, rz: 0.04, cz: 0.002 },
         ],
-        12
+        14
       ),
-      // Sleek streamlined athletic cleat upper & rounded toe box extending forward (-Z)
+      // Streamlined ergonomic athletic cleat upper & rounded curved toe box extending forward (-Z)
       bakeTransform(
         createSculptedLoftGeometry(
           [
-            { y: -0.115, rx: 0.042, rz: 0.032, cz: 0.004 },
-            { y: -0.05, rx: 0.053, rz: 0.04, cz: 0.0 },
-            { y: 0.03, rx: 0.055, rz: 0.048, cz: -0.006 },
-            { y: 0.105, rx: 0.051, rz: 0.046, cz: -0.004 },
+            { y: -0.125, rx: 0.036, rz: 0.025, cz: 0.008 }, // Curved athletic toe tip
+            { y: -0.075, rx: 0.052, rz: 0.038, cz: 0.002 }, // Forefoot flex zone
+            { y: 0.005, rx: 0.054, rz: 0.048, cz: -0.006 }, // Midfoot arch
+            { y: 0.085, rx: 0.053, rz: 0.047, cz: -0.003 }, // Rounded heel counter
+            { y: 0.118, rx: 0.038, rz: 0.034, cz: 0.002 },
+          ],
+          14
+        ),
+        [0, -0.048, -0.046],
+        [Math.PI * 0.5, 0, 0]
+      ),
+      // Organically contoured arched athletic turf outsole (flat contact tread at y = -0.088)
+      bakeTransform(
+        createSculptedLoftGeometry(
+          [
+            { y: -0.128, rx: 0.04, rz: 0.012 },
+            { y: -0.06, rx: 0.055, rz: 0.015 },
+            { y: 0.015, rx: 0.048, rz: 0.014, cz: 0.003 }, // Subtle ergonomic arch curve
+            { y: 0.095, rx: 0.054, rz: 0.016 },
+            { y: 0.122, rx: 0.038, rz: 0.012 },
           ],
           12
         ),
-        [0, -0.048, -0.044],
+        [0, -0.075, -0.046],
         [Math.PI * 0.5, 0, 0]
       ),
-      // Athletic turf cleat outsole flat on ground
-      bakeTransform(new THREE.BoxGeometry(0.106, 0.026, 0.248), [0, -0.077, -0.046]),
     ];
     const cleatMesh = new THREE.Mesh(trackGeo(mergePartGeos(cleatParts)), cleatMat);
+    cleatMesh.castShadow = true;
     foot.add(cleatMesh);
 
-    // Subtle team-colored heel stabilizer & side stripe on cleats
+    // Curved team-colored heel stabilizer wrap & aerodynamic side trim
     const cleatAccent = new THREE.Mesh(
       trackGeo(
-        mergePartGeos([
-          bakeTransform(new THREE.BoxGeometry(0.11, 0.022, 0.048), [0, -0.056, 0.046]),
-          bakeTransform(new THREE.BoxGeometry(0.11, 0.012, 0.11), [0, -0.066, -0.045]),
-        ])
+        bakeTransform(
+          createSculptedLoftGeometry(
+            [
+              { y: -0.068, rx: 0.057, rz: 0.014 },
+              { y: 0.02, rx: 0.058, rz: 0.016 },
+              { y: 0.098, rx: 0.056, rz: 0.018 },
+            ],
+            12
+          ),
+          [0, -0.062, -0.025],
+          [Math.PI * 0.5, 0, 0]
+        )
       ),
       maskAccentMat
     );
@@ -1141,38 +1194,70 @@ export function createCharacterModel(
   root.add(leftLegBuilt.hip, rightLegBuilt.hip);
 
   // =========================================================================
-  // 2. SUBLIMATED PRO PAINTBALL JERSEY, PADDED NECK GAITER & STRAPPED MAGFED CHEST RIG
+  // 2. INDEPENDENT PELVIS GROUP (HIP SWAY/TWIST/SPRING) -> COUNTER-ROTATING UPPER SPINE
   // =========================================================================
-  const upperBody = new THREE.Group();
-  upperBody.position.set(0, 0.9, 0);
-  root.add(upperBody);
+  const pelvisGroup = new THREE.Group();
+  pelvisGroup.position.set(0, 0.9, 0);
+  root.add(pelvisGroup);
 
-  // Seamless sculpted pelvis bridging athletic pants cleanly into torso
+  // Organically sculpted anatomical pelvis & glute bridge (rotates independently with hip gait!)
   const pelvisGeo = trackGeo(
     createSculptedLoftGeometry(
       [
-        { y: -0.09, rx: 0.132, rz: 0.095, cz: 0.012 },
-        { y: -0.02, rx: 0.184, rz: 0.128, cz: 0.016, foldAmp: 0.024, foldFreq: 5 },
-        { y: 0.06, rx: 0.188, rz: 0.132, cz: 0.012, flatFront: 0.12 },
-        { y: 0.135, rx: 0.174, rz: 0.122, cz: 0.006 },
+        { y: -0.095, rx: 0.126, rz: 0.092, cz: 0.012 },
+        { y: -0.04, rx: 0.178, rz: 0.126, cz: 0.02, foldAmp: 0.02, foldFreq: 5 },
+        { y: 0.03, rx: 0.188, rz: 0.134, cz: 0.016, flatFront: 0.12 },
+        { y: 0.095, rx: 0.178, rz: 0.125, cz: 0.008 },
+        { y: 0.145, rx: 0.165, rz: 0.115, cz: 0.004 },
       ],
-      16
+      18
     )
   );
   const pelvisMesh = new THREE.Mesh(pelvisGeo, pantsMat);
-  upperBody.add(pelvisMesh);
+  pelvisMesh.castShadow = true;
+  pelvisGroup.add(pelvisMesh);
+
+  // Athletic waist belt & rear 4-pod speedball harness attached to pelvis so pods sway naturally with hips!
+  const hipBeltParts: THREE.BufferGeometry[] = [
+    createSculptedLoftGeometry(
+      [
+        { y: 0.088, rx: 0.188, rz: 0.136, cz: 0.006 },
+        { y: 0.162, rx: 0.184, rz: 0.132, cz: 0.004 },
+      ],
+      16
+    ),
+    bakeTransform(new THREE.BoxGeometry(0.058, 0.044, 0.022), [0, 0.126, -0.136]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 5, 10), [-0.084, 0.155, 0.172], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 5, 10), [-0.028, 0.155, 0.178], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 5, 10), [0.028, 0.155, 0.178], [0.12, 0, 0]),
+    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 5, 10), [0.084, 0.155, 0.172], [0.12, 0, 0]),
+  ];
+  pelvisGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(hipBeltParts)), rigBlackMat));
+
+  const podCapParts: THREE.BufferGeometry[] = [
+    bakeTransform(new THREE.SphereGeometry(0.027, 10, 8), [-0.084, 0.252, 0.184], [0.12, 0, 0], [1, 0.55, 1]),
+    bakeTransform(new THREE.SphereGeometry(0.027, 10, 8), [-0.028, 0.252, 0.19], [0.12, 0, 0], [1, 0.55, 1]),
+    bakeTransform(new THREE.SphereGeometry(0.027, 10, 8), [0.028, 0.252, 0.19], [0.12, 0, 0], [1, 0.55, 1]),
+    bakeTransform(new THREE.SphereGeometry(0.027, 10, 8), [0.084, 0.252, 0.184], [0.12, 0, 0], [1, 0.55, 1]),
+  ];
+  pelvisGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(podCapParts)), maskAccentMat));
+
+  // Upper Torso & Shoulder Spine Group (pivots at lumbar/waist inside pelvisGroup for true Hip/Shoulder Counter-Rotation!)
+  const upperBody = new THREE.Group();
+  upperBody.position.set(0, 0, 0);
+  pelvisGroup.add(upperBody);
 
   // Athletic human S-curved upper torso wearing vibrant sublimated pro paintball jersey
   const torsoGeo = trackGeo(
     createSculptedLoftGeometry(
       [
-        { y: 0.095, rx: 0.17, rz: 0.118, cz: 0.006, foldAmp: 0.026, foldFreq: 6 },
-        { y: 0.2, rx: 0.174, rz: 0.124, cz: 0.002, flatFront: 0.14, foldAmp: 0.024, foldFreq: 5 },
-        { y: 0.33, rx: 0.2, rz: 0.138, cz: -0.008, flatFront: 0.15, flatBack: 0.1 },
-        { y: 0.46, rx: 0.23, rz: 0.146, cz: -0.012, flatFront: 0.17, flatBack: 0.12 },
-        { y: 0.545, rx: 0.232, rz: 0.134, cz: -0.006, flatFront: 0.14 },
-        { y: 0.6, rx: 0.172, rz: 0.104, cz: 0.0 },
-        { y: 0.635, rx: 0.094, rz: 0.088, cz: 0.002 },
+        { y: 0.085, rx: 0.168, rz: 0.118, cz: 0.006, foldAmp: 0.024, foldFreq: 6 },
+        { y: 0.195, rx: 0.173, rz: 0.124, cz: 0.002, flatFront: 0.14, foldAmp: 0.022, foldFreq: 5 },
+        { y: 0.33, rx: 0.202, rz: 0.139, cz: -0.008, flatFront: 0.15, flatBack: 0.1 },
+        { y: 0.46, rx: 0.232, rz: 0.147, cz: -0.012, flatFront: 0.17, flatBack: 0.12 },
+        { y: 0.545, rx: 0.234, rz: 0.134, cz: -0.006, flatFront: 0.14 },
+        { y: 0.602, rx: 0.172, rz: 0.104, cz: 0.0 },
+        { y: 0.638, rx: 0.094, rz: 0.088, cz: 0.002 },
       ],
       18
     )
@@ -1196,48 +1281,26 @@ export function createCharacterModel(
   const neckProtectorMesh = new THREE.Mesh(neckProtectorGeo, neckGaiterMat);
   upperBody.add(neckProtectorMesh);
 
-  // Lightweight Strapped Low-Profile Black Magfed Chest Rig (leaves colorful sublimated jersey chest & shoulders boldly visible!)
+  // Lightweight Strapped Low-Profile Black Magfed Chest Rig (moves with upper torso & shoulders)
   const chestRigParts: THREE.BufferGeometry[] = [
-    // Thin black nylon shoulder harness straps with chest quick-release buckles (right & left)
     bakeTransform(new THREE.BoxGeometry(0.04, 0.018, 0.26), [0.118, 0.57, -0.006], [0.08, 0, -0.22]),
     bakeTransform(new THREE.BoxGeometry(0.04, 0.018, 0.26), [-0.118, 0.57, -0.006], [0.08, 0, 0.22]),
     bakeTransform(new THREE.BoxGeometry(0.038, 0.24, 0.016), [0.106, 0.445, -0.144], [-0.08, 0.12, 0.04]),
     bakeTransform(new THREE.BoxGeometry(0.038, 0.24, 0.016), [-0.106, 0.445, -0.144], [-0.08, -0.12, -0.04]),
-    // Quick-release polymer chest buckles on upper straps
     bakeTransform(new THREE.BoxGeometry(0.048, 0.052, 0.026), [0.104, 0.465, -0.15], [-0.08, 0.12, 0.04]),
     bakeTransform(new THREE.BoxGeometry(0.048, 0.052, 0.026), [-0.104, 0.465, -0.15], [-0.08, -0.12, -0.04]),
-    // Rear X-harness cross straps over upper back
     bakeTransform(new THREE.BoxGeometry(0.038, 0.34, 0.014), [0, 0.415, 0.144], [0.04, 0, 0.48]),
     bakeTransform(new THREE.BoxGeometry(0.038, 0.34, 0.014), [0, 0.415, 0.144], [0.04, 0, -0.48]),
-    // Horizontal rib/waist retention straps & side buckles
     bakeTransform(new THREE.BoxGeometry(0.018, 0.042, 0.275), [0.194, 0.28, -0.002]),
     bakeTransform(new THREE.BoxGeometry(0.018, 0.042, 0.275), [-0.194, 0.28, -0.002]),
-    // Compact angled lower-chest 3-cell magfed chest pouch carrier
     bakeTransform(new THREE.BoxGeometry(0.25, 0.135, 0.048), [0, 0.278, -0.158], [0.06, 0, 0]),
     bakeTransform(new THREE.BoxGeometry(0.258, 0.024, 0.054), [0, 0.312, -0.162], [0.06, 0, 0]),
     bakeTransform(new THREE.BoxGeometry(0.258, 0.024, 0.054), [0, 0.244, -0.154], [0.06, 0, 0]),
-    // Sleek athletic waist belt + rear 4-pod speedball harness pack
-    bakeTransform(
-      createSculptedLoftGeometry(
-        [
-          { y: 0.095, rx: 0.188, rz: 0.136, cz: 0.004 },
-          { y: 0.168, rx: 0.186, rz: 0.134, cz: 0.004 },
-        ],
-        16
-      ),
-      [0, 0, 0]
-    ),
-    bakeTransform(new THREE.BoxGeometry(0.058, 0.046, 0.022), [0, 0.132, -0.138]),
-    // Rear 4-pod speedball paintball tube holders
-    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [-0.084, 0.16, 0.172], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [-0.028, 0.16, 0.178], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [0.028, 0.16, 0.178], [0.12, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.026, 0.165, 4, 8), [0.084, 0.16, 0.172], [0.12, 0, 0]),
   ];
   const chestRigMesh = new THREE.Mesh(trackGeo(mergePartGeos(chestRigParts)), rigBlackMat);
   upperBody.add(chestRigMesh);
 
-  // 3 Exposed Magfed Magazines sticking up from the front chest rig pouches (warm tan/bronze mag bodies!)
+  // 3 Exposed Magfed Magazines sticking up from the front chest rig pouches
   const magBodyParts: THREE.BufferGeometry[] = [
     bakeTransform(new THREE.BoxGeometry(0.046, 0.125, 0.032), [-0.072, 0.365, -0.164], [0.09, 0.06, 0.08]),
     bakeTransform(new THREE.BoxGeometry(0.046, 0.125, 0.032), [0.0, 0.368, -0.168], [0.09, 0, 0]),
@@ -1246,17 +1309,11 @@ export function createCharacterModel(
   const magBodyMesh = new THREE.Mesh(trackGeo(mergePartGeos(magBodyParts)), magBodyMat);
   upperBody.add(magBodyMesh);
 
-  // Bright team-colored magazine top bands + rear speedball pod flip-lids (unmistakable team colors from front & back!)
+  // Bright team-colored magazine top bands on front chest rig
   const rigAccentParts: THREE.BufferGeometry[] = [
-    // Team-colored witness/top stripe bands on the 3 exposed magfed magazines
     bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [-0.075, 0.405, -0.167], [0.09, 0.06, 0.08]),
     bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [0.0, 0.408, -0.171], [0.09, 0, 0]),
     bakeTransform(new THREE.BoxGeometry(0.048, 0.022, 0.034), [0.075, 0.405, -0.167], [0.09, -0.06, -0.08]),
-    // Team-colored speedball pod flip-lids on the back harness
-    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [-0.084, 0.258, 0.184], [0.12, 0, 0]),
-    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [-0.028, 0.258, 0.19], [0.12, 0, 0]),
-    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [0.028, 0.258, 0.19], [0.12, 0, 0]),
-    bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 10), [0.084, 0.258, 0.184], [0.12, 0, 0]),
   ];
   upperBody.add(new THREE.Mesh(trackGeo(mergePartGeos(rigAccentParts)), maskAccentMat));
 
@@ -1399,74 +1456,97 @@ export function createCharacterModel(
   upperBody.add(headGroup);
 
   // =========================================================================
-  // 4. SHORT-SLEEVE PRO JERSEY + BLACK "X" COMPRESSION ARM PADS + GLOVED HANDS & MARKER
+  // 4. ARTICULATED ORGANIC 2-BONE IK ARMS (DELTOIDS, SHORT SLEEVES, PADDED ELBOWS & GLOVES) + MARKER
+  //    Exact IK arm bone lengths: U (shoulder->elbow) = 0.275m, F (elbow->wrist/grip) = 0.265m
   // =========================================================================
+  const buildArticulatedArm = (side: -1 | 1) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.228, 0.515, -0.008);
+
+    // Organically sculpted deltoid cap & curved short-sleeve jersey upper arm (biceps/triceps contour, -Y axis)
+    const upperArmGeo = trackGeo(
+      createSculptedLoftGeometry(
+        [
+          { y: -0.255, rx: 0.048, rz: 0.051, cz: 0.003, foldAmp: 0.032, foldFreq: 4 }, // Short-sleeve jersey cuff above elbow
+          { y: -0.18, rx: 0.056, rz: 0.06, cz: -0.005, foldAmp: 0.025, foldFreq: 4 },  // Biceps/triceps contour
+          { y: -0.1, rx: 0.064, rz: 0.068, cz: -0.003 },
+          { y: -0.025, rx: 0.072, rz: 0.074, cz: 0.002 },                              // Full sculpted deltoid shoulder cap
+          { y: 0.032, rx: 0.064, rz: 0.066, cz: 0.002 },
+          { y: 0.068, rx: 0.034, rz: 0.036, cz: 0.0 },
+        ],
+        14
+      )
+    );
+    const upperArmMesh = new THREE.Mesh(upperArmGeo, jerseyMat);
+    upperArmMesh.castShadow = true;
+    shoulder.add(upperArmMesh);
+
+    // Articulated Organic Elbow Joint & Padded "X" Compression Forearm
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.275, 0);
+    shoulder.add(elbow);
+
+    // Organically contoured black padded elbow joint & curved forearm compression sleeve (-Y axis down to wrist)
+    const forearmGeo = trackGeo(
+      createSculptedLoftGeometry(
+        [
+          { y: -0.268, rx: 0.034, rz: 0.037, cz: 0.001 },                              // Tapered athletic wrist
+          { y: -0.21, rx: 0.041, rz: 0.045, cz: -0.003, foldAmp: 0.02, foldFreq: 4 },
+          { y: -0.125, rx: 0.051, rz: 0.055, cz: -0.006, foldAmp: 0.022, foldFreq: 4 }, // Brachioradialis forearm swell
+          { y: -0.045, rx: 0.055, rz: 0.058, cz: 0.003 },                              // Padded elbow guard
+          { y: 0.022, rx: 0.054, rz: 0.056, cz: 0.005 },                               // Seamless rounded olecranon elbow joint
+          { y: 0.062, rx: 0.044, rz: 0.046, cz: 0.002 },                               // Tucks cleanly inside jersey short sleeve!
+        ],
+        14
+      )
+    );
+    const forearmMesh = new THREE.Mesh(forearmGeo, armPadMat);
+    forearmMesh.castShadow = true;
+    elbow.add(forearmMesh);
+
+    // Organically contoured matte-black padded paintball glove gripping at wrist (-0.265)
+    const gloveGeo = trackGeo(
+      mergePartGeos([
+        bakeTransform(
+          createSculptedLoftGeometry(
+            [
+              { y: -0.045, rx: 0.032, rz: 0.024, cz: -0.006 }, // Curled fingers around grip
+              { y: -0.01, rx: 0.038, rz: 0.031, cz: -0.004 },  // Knuckle guard
+              { y: 0.028, rx: 0.036, rz: 0.032, cz: 0.0 },     // Palm & wrist cuff
+              { y: 0.052, rx: 0.031, rz: 0.03, cz: 0.0 },
+            ],
+            12
+          ),
+          [0, -0.275, -0.008]
+        ),
+        bakeTransform(
+          new THREE.CapsuleGeometry(0.013, 0.032, 4, 8),
+          [-side * 0.024, -0.285, -0.022],
+          [0.45, 0, side * 0.45]
+        ),
+      ])
+    );
+    const gloveMesh = new THREE.Mesh(gloveGeo, rigBlackMat);
+    elbow.add(gloveMesh);
+
+    return { shoulder, elbow };
+  };
+
+  const leftArmBuilt = buildArticulatedArm(-1);
+  const rightArmBuilt = buildArticulatedArm(1);
+  upperBody.add(leftArmBuilt.shoulder, rightArmBuilt.shoulder);
+
   const weaponPivot = new THREE.Group();
-  weaponPivot.position.set(0, 0.52, -0.03);
+  weaponPivot.position.set(0, 0.51, -0.03);
   upperBody.add(weaponPivot);
-
-  const upperArmSculpt = () =>
-    createSculptedLoftGeometry(
-      [
-        { y: -0.135, rx: 0.05, rz: 0.052, foldAmp: 0.035, foldFreq: 4 }, // Short-sleeve jersey cuff above elbow
-        { y: -0.04, rx: 0.059, rz: 0.063, foldAmp: 0.028, foldFreq: 4 },
-        { y: 0.065, rx: 0.068, rz: 0.072 }, // Deltoid fullness
-        { y: 0.13, rx: 0.056, rz: 0.058 },
-        { y: 0.155, rx: 0.024, rz: 0.024 },
-      ],
-      12
-    );
-
-  const forearmCompressionSculpt = () =>
-    createSculptedLoftGeometry(
-      [
-        { y: -0.145, rx: 0.037, rz: 0.039, foldAmp: 0.02, foldFreq: 4 }, // Sleek wrist compression fit
-        { y: -0.04, rx: 0.048, rz: 0.05, foldAmp: 0.022, foldFreq: 4 }, // Padded forearm guard
-        { y: 0.068, rx: 0.056, rz: 0.058 }, // Padded elbow sleeve
-        { y: 0.148, rx: 0.051, rz: 0.053 }, // Tucks cleanly into short-sleeve jersey cuff!
-      ],
-      12
-    );
-
-  // Short-sleeve sublimated jersey deltoids & upper arms (matching vibrant graphic short sleeves in reference photo!)
-  const shortSleeveParts: THREE.BufferGeometry[] = [
-    bakeTransform(new THREE.SphereGeometry(0.077, 12, 10), [0.228, 0.008, -0.004], [0, 0, 0], [0.95, 1.06, 0.95]),
-    bakeTransform(new THREE.SphereGeometry(0.077, 12, 10), [-0.224, 0.008, -0.01], [0, 0, 0], [0.95, 1.06, 0.95]),
-    bakeTransform(upperArmSculpt(), [0.226, -0.082, -0.052], [0.58, 0, 0.16]),
-    bakeTransform(upperArmSculpt(), [-0.22, -0.08, -0.084], [0.85, 0, -0.26]),
-  ];
-  const shortSleevesMesh = new THREE.Mesh(trackGeo(mergePartGeos(shortSleeveParts)), jerseyMat);
-  weaponPivot.add(shortSleevesMesh);
-
-  // Black HK-Army-Style Padded Elbow & Forearm Compression Sleeves (with crisp white "X" elbow print & stripes!)
-  const compressionArmParts: THREE.BufferGeometry[] = [
-    // Cushioned elbow sleeves bridging upper arm cuff into forearms
-    bakeTransform(new THREE.SphereGeometry(0.055, 12, 10), [0.22, -0.148, -0.114], [0, 0, 0], [0.96, 1.04, 0.96]),
-    bakeTransform(new THREE.SphereGeometry(0.055, 12, 10), [-0.168, -0.14, -0.205], [0, 0, 0], [0.96, 1.04, 0.96]),
-    // Right & Left padded compression forearms
-    bakeTransform(forearmCompressionSculpt(), [0.184, -0.152, -0.222], [1.38, 0, 0.32]),
-    bakeTransform(forearmCompressionSculpt(), [-0.048, -0.138, -0.322], [1.44, 0, -0.84]),
-  ];
-  const compressionArmsMesh = new THREE.Mesh(trackGeo(mergePartGeos(compressionArmParts)), armPadMat);
-  weaponPivot.add(compressionArmsMesh);
-
-  // Matte-Black Padded Paintball Gloves gripping marker grip & foregrip
-  const gloveParts: THREE.BufferGeometry[] = [
-    bakeTransform(new THREE.BoxGeometry(0.052, 0.068, 0.062), [0.134, -0.088, -0.302], [0.2, 0, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.016, 0.036, 4, 6), [0.112, -0.082, -0.332], [0, 0, Math.PI * 0.5]),
-    bakeTransform(new THREE.CapsuleGeometry(0.012, 0.028, 4, 6), [0.114, -0.058, -0.295], [0.5, 0, -0.5]),
-    bakeTransform(new THREE.BoxGeometry(0.05, 0.066, 0.06), [0.112, -0.088, -0.462], [0.15, 0.25, 0]),
-    bakeTransform(new THREE.CapsuleGeometry(0.016, 0.036, 4, 6), [0.134, -0.086, -0.478], [0, 0, Math.PI * 0.5]),
-    bakeTransform(new THREE.CapsuleGeometry(0.012, 0.028, 4, 6), [0.11, -0.056, -0.455], [0.4, 0, 0.6]),
-  ];
-  const glovesMesh = new THREE.Mesh(trackGeo(mergePartGeos(gloveParts)), rigBlackMat);
-  weaponPivot.add(glovesMesh);
 
   // Merged Tactical 3D Paintball Marker (Receiver + Foregrip + Barrel(s) + Electronic Hopper + HPA Tank)
   const barrelLen = weaponId === 'sniper' ? 0.56 : 0.42;
   const gx = 0.13;
   const gy = -0.018;
   const gz = -0.37;
+  const weaponGripRight = new THREE.Vector3(gx, gy - 0.078, gz + 0.052);
+  const weaponGripLeft = new THREE.Vector3(gx - 0.012, gy - 0.072, gz - 0.092);
   const gunParts: THREE.BufferGeometry[] = [
     bakeTransform(new THREE.BoxGeometry(0.05, 0.066, 0.27), [gx, gy, gz]),
     bakeTransform(new THREE.BoxGeometry(0.036, 0.11, 0.048), [gx, gy - 0.072, gz + 0.055], [0.2, 0, 0]),
@@ -1592,6 +1672,7 @@ export function createCharacterModel(
 
   return {
     root,
+    pelvisGroup,
     upperBody,
     headGroup,
     leftLeg: leftLegBuilt.hip,
@@ -1600,7 +1681,13 @@ export function createCharacterModel(
     rightKnee: rightLegBuilt.knee,
     leftFoot: leftLegBuilt.foot,
     rightFoot: rightLegBuilt.foot,
+    leftShoulder: leftArmBuilt.shoulder,
+    rightShoulder: rightArmBuilt.shoulder,
+    leftElbow: leftArmBuilt.elbow,
+    rightElbow: rightArmBuilt.elbow,
     weaponPivot,
+    weaponGripRight,
+    weaponGripLeft,
     muzzleFlash,
     stainGroup,
     hitFlashMaterials: [jerseyMat, armPadMat],
