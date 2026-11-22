@@ -48,11 +48,62 @@ function pointInTriangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
   return !(hasNeg && hasPos);
 }
 
+export const HUT_WALL_THICKNESS_2D = 5.0; // 0.20m thick real timber/log wall
+export const HUT_DOOR_HALF_RATIO = 0.31; // 62% wide rear doorway (~2.1m wide) for effortless walk-in
+export const HUT_WINDOW_HALF_RATIO = 0.28; // 56% wide battle windows on front, left & right walls (~1.9m wide)
+export const HUT_WINDOW_SILL_M = 1.06; // Chest/waist sill: crouching (eye 1.02m) gets full hard cover
+export const HUT_WINDOW_TOP_M = 1.92; // Tall window lintel: standing eye (1.62m) & muzzle (~1.52m) shoot cleanly out
+export const HUT_DOOR_TOP_M = 2.22; // Tall doorway header clearance
+export const HUT_EAVE_HEIGHT_M = 2.42; // Comfortable interior ceiling headroom
+
+interface LocalBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+function resolveCircleLocalBox(
+  lx: number,
+  ly: number,
+  radius: number,
+  box: LocalBox
+): { hit: boolean; pushX: number; pushY: number; nx: number; ny: number } {
+  const clampedX = Math.max(box.minX, Math.min(box.maxX, lx));
+  const clampedY = Math.max(box.minY, Math.min(box.maxY, ly));
+  const diffX = lx - clampedX;
+  const diffY = ly - clampedY;
+  const distSq = diffX * diffX + diffY * diffY;
+
+  if (distSq >= radius * radius) {
+    return { hit: false, pushX: 0, pushY: 0, nx: 0, ny: 0 };
+  }
+
+  if (distSq < 1e-6) {
+    const penL = lx - box.minX;
+    const penR = box.maxX - lx;
+    const penB = ly - box.minY;
+    const penT = box.maxY - ly;
+    const minPen = Math.min(penL, penR, penB, penT);
+    if (minPen === penL) return { hit: true, pushX: -(penL + radius), pushY: 0, nx: -1, ny: 0 };
+    if (minPen === penR) return { hit: true, pushX: penR + radius, pushY: 0, nx: 1, ny: 0 };
+    if (minPen === penB) return { hit: true, pushX: 0, pushY: -(penB + radius), nx: 0, ny: -1 };
+    return { hit: true, pushX: 0, pushY: penT + radius, nx: 0, ny: 1 };
+  }
+
+  const dist = Math.sqrt(distSq);
+  const nx = diffX / dist;
+  const ny = diffY / dist;
+  const overlap = radius - dist;
+  return { hit: true, pushX: nx * overlap, pushY: ny * overlap, nx, ny };
+}
+
 export function resolveCircleBunkerCollision(
   cx: number,
   cy: number,
   radius: number,
-  bunker: BunkerDef
+  bunker: BunkerDef,
+  heightM?: number
 ): CollisionResult {
   if (
     bunker.kind === 'circle' ||
@@ -121,7 +172,7 @@ export function resolveCircleBunkerCollision(
     }
   }
 
-  // 'rect', 'snake', or 'crate' (oriented bounding box)
+  // Oriented local space for 'hut', 'rect', 'snake', 'crate', 'shield', 'tires', 'log', 'spool', 'concrete'
   const rot = bunker.rotation ?? 0;
   const cos = Math.cos(-rot);
   const sin = Math.sin(-rot);
@@ -132,6 +183,120 @@ export function resolveCircleBunkerCollision(
 
   const hw = bunker.w * 0.5;
   const hh = bunker.h * 0.5;
+
+  // Enterable enclosed hut/cabin: hollow interior with wide rear doorway (-X) & shoot-through windows on front (+X), left (-Y), right (+Y)
+  if (bunker.kind === 'hut') {
+    if (Math.abs(localX) > hw + radius || Math.abs(localY) > hh + radius) {
+      return { hit: false, pushX: 0, pushY: 0, nx: 0, ny: 0 };
+    }
+
+    // Above eave height (pitched roof): full footprint blocks high shots
+    if (heightM !== undefined && heightM >= HUT_EAVE_HEIGHT_M) {
+      const roofRes = resolveCircleLocalBox(localX, localY, radius, {
+        minX: -hw,
+        maxX: hw,
+        minY: -hh,
+        maxY: hh,
+      });
+      if (!roofRes.hit) return { hit: false, pushX: 0, pushY: 0, nx: 0, ny: 0 };
+      const invCos = Math.cos(rot);
+      const invSin = Math.sin(rot);
+      return {
+        hit: true,
+        pushX: roofRes.pushX * invCos - roofRes.pushY * invSin,
+        pushY: roofRes.pushX * invSin + roofRes.pushY * invCos,
+        nx: roofRes.nx * invCos - roofRes.ny * invSin,
+        ny: roofRes.nx * invSin + roofRes.ny * invCos,
+      };
+    }
+
+    const wt = Math.min(HUT_WALL_THICKNESS_2D, Math.min(hw, hh) * 0.35);
+    const doorHalf = hh * HUT_DOOR_HALF_RATIO;
+    const winHalfX = hw * HUT_WINDOW_HALF_RATIO;
+    const winHalfY = hh * HUT_WINDOW_HALF_RATIO;
+    const inWindowBand =
+      heightM !== undefined && heightM >= HUT_WINDOW_SILL_M && heightM <= HUT_WINDOW_TOP_M;
+    const inDoorBand = heightM === undefined || heightM <= HUT_DOOR_TOP_M;
+
+    const walls: LocalBox[] = [];
+
+    // 1. Rear wall (-X): wide enterable doorway centered on Y
+    if (inDoorBand) {
+      walls.push(
+        { minX: -hw, maxX: -hw + wt, minY: -hh, maxY: -doorHalf },
+        { minX: -hw, maxX: -hw + wt, minY: doorHalf, maxY: hh }
+      );
+    } else {
+      walls.push({ minX: -hw, maxX: -hw + wt, minY: -hh, maxY: hh });
+    }
+
+    // 2. Front battle wall (+X): shoot-through window in [1.06m, 1.92m]
+    if (inWindowBand) {
+      walls.push(
+        { minX: hw - wt, maxX: hw, minY: -hh, maxY: -winHalfY },
+        { minX: hw - wt, maxX: hw, minY: winHalfY, maxY: hh }
+      );
+    } else {
+      walls.push({ minX: hw - wt, maxX: hw, minY: -hh, maxY: hh });
+    }
+
+    // 3. Left/North side wall (-Y): shoot-through window in [1.06m, 1.92m]
+    if (inWindowBand) {
+      walls.push(
+        { minX: -hw, maxX: -winHalfX, minY: -hh, maxY: -hh + wt },
+        { minX: winHalfX, maxX: hw, minY: -hh, maxY: -hh + wt }
+      );
+    } else {
+      walls.push({ minX: -hw, maxX: hw, minY: -hh, maxY: -hh + wt });
+    }
+
+    // 4. Right/South side wall (+Y): shoot-through window in [1.06m, 1.92m]
+    if (inWindowBand) {
+      walls.push(
+        { minX: -hw, maxX: -winHalfX, minY: hh - wt, maxY: hh },
+        { minX: winHalfX, maxX: hw, minY: hh - wt, maxY: hh }
+      );
+    } else {
+      walls.push({ minX: -hw, maxX: hw, minY: hh - wt, maxY: hh });
+    }
+
+    let curX = localX;
+    let curY = localY;
+    let anyHit = false;
+    let lastNx = 0;
+    let lastNy = 0;
+    for (let i = 0; i < walls.length; i++) {
+      const r = resolveCircleLocalBox(curX, curY, radius, walls[i]);
+      if (r.hit) {
+        anyHit = true;
+        curX += r.pushX;
+        curY += r.pushY;
+        lastNx = r.nx;
+        lastNy = r.ny;
+      }
+    }
+
+    if (!anyHit) {
+      return { hit: false, pushX: 0, pushY: 0, nx: 0, ny: 0 };
+    }
+
+    const totalPushX = curX - localX;
+    const totalPushY = curY - localY;
+    const pushLen = Math.hypot(totalPushX, totalPushY);
+    const lnx = pushLen > 1e-5 ? totalPushX / pushLen : lastNx;
+    const lny = pushLen > 1e-5 ? totalPushY / pushLen : lastNy;
+
+    const invCos = Math.cos(rot);
+    const invSin = Math.sin(rot);
+    return {
+      hit: true,
+      pushX: totalPushX * invCos - totalPushY * invSin,
+      pushY: totalPushX * invSin + totalPushY * invCos,
+      nx: lnx * invCos - lny * invSin,
+      ny: lnx * invSin + lny * invCos,
+    };
+  }
+
   const clampedX = Math.max(-hw, Math.min(hw, localX));
   const clampedY = Math.max(-hh, Math.min(hh, localY));
 
@@ -176,13 +341,14 @@ export function pointHitsAnyBunker(
   x: number,
   y: number,
   radius: number,
-  bunkers: BunkerDef[]
+  bunkers: BunkerDef[],
+  heightM?: number
 ): BunkerDef | null {
   for (let i = 0; i < bunkers.length; i++) {
     const b = bunkers[i];
     const maxDim = Math.max(b.w, b.h) * 0.72 + radius;
     if (Math.abs(x - b.x) > maxDim || Math.abs(y - b.y) > maxDim) continue;
-    const res = resolveCircleBunkerCollision(x, y, radius, b);
+    const res = resolveCircleBunkerCollision(x, y, radius, b, heightM);
     if (res.hit) return b;
   }
   return null;
@@ -199,13 +365,14 @@ export function hasLineOfSight(
   const dy = y2 - y1;
   const dist = Math.hypot(dx, dy);
   if (dist < 10) return true;
-  const steps = Math.ceil(dist / 16);
+  const steps = Math.ceil(dist / 14);
   const stepX = dx / steps;
   const stepY = dy / steps;
   for (let s = 1; s < steps; s++) {
     const px = x1 + stepX * s;
     const py = y1 + stepY * s;
-    if (pointHitsAnyBunker(px, py, 3, bunkers)) {
+    // Check crouched/lower-body height (0.85m, below hut window sills)
+    if (pointHitsAnyBunker(px, py, 3, bunkers, 0.85)) {
       return false;
     }
   }
@@ -223,14 +390,15 @@ export function hasStandingLineOfSight(
   const dy = y2 - y1;
   const dist = Math.hypot(dx, dy);
   if (dist < 10) return true;
-  const steps = Math.ceil(dist / 16);
+  const steps = Math.ceil(dist / 14);
   const stepX = dx / steps;
   const stepY = dy / steps;
   for (let s = 1; s < steps; s++) {
     const px = x1 + stepX * s;
     const py = y1 + stepY * s;
-    const hit = pointHitsAnyBunker(px, py, 3, bunkers);
-    // Standing operators can see and shoot over waist-high cover (tire stacks, spools, barrels, low logs)
+    // Standing eye/muzzle height (1.50m) passes cleanly through open hut windows!
+    const hit = pointHitsAnyBunker(px, py, 3, bunkers, 1.5);
+    // Standing operators can also see and shoot over waist-high cover (tire stacks, spools, barrels, low logs)
     if (hit && hit.tall) {
       return false;
     }
@@ -277,75 +445,81 @@ export function findCoverPosition(
     const nx = dx / dist;
     const ny = dy / dist;
 
-    // Tuck tightly behind the safe shadow face of the bunker (away from threat)
+    // Candidate cover positions: behind the bunker, PLUS inside the cabin for enterable huts!
     const standOff = Math.max(b.w, b.h) * 0.54 + 21;
-    const rawX = b.x + nx * standOff;
-    const rawY = b.y + ny * standOff;
-    const clamped = clampToField(rawX, rawY, 22);
-
-    if (pointHitsAnyBunker(clamped.x, clamped.y, 17, bunkers)) continue;
-
-    const distFromBot = Math.hypot(clamped.x - botX, clamped.y - botY);
-    const forwardProgress =
-      team === 'blue' ? clamped.x / WORLD_WIDTH : 1 - clamped.x / WORLD_WIDTH;
-
-    const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
-    const idealDist = urgent ? 360 : aggression > 0.65 ? 265 : 405;
-    const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.24);
-
-    // Strongly verify that this cover actually breaks direct line of sight from the shooter
-    const blocksLos = !hasLineOfSight(clamped.x, clamped.y, threatX, threatY, bunkers);
-    const losBonus = blocksLos ? (urgent ? 210 : 135) : -120;
-
-    // Prioritize wooden huts (ahşap kulübe) & tire stacks (lastik yığını), then solid barricades & spools
-    const bunkerCoverBonus =
-      b.kind === 'tree'
-        ? urgent
-          ? -120
-          : -65
-        : b.kind === 'hut'
-          ? 96
-          : b.kind === 'tires'
-            ? 92
-            : b.kind === 'shield'
-              ? 74
-              : b.kind === 'spool' || b.kind === 'crate' || b.kind === 'concrete'
-                ? 60
-                : b.kind === 'barrel' || b.kind === 'log' || b.kind === 'rock'
-                  ? 48
-                  : b.tall
-                    ? 36
-                    : 18;
-
-    // Spread bots across different huts & tire stacks instead of stacking on the same cover
-    let crowdPenalty = 0;
-    if (occupied) {
-      for (let i = 0; i < occupied.length; i++) {
-        const od = Math.hypot(clamped.x - occupied[i].x, clamped.y - occupied[i].y);
-        if (od < 72) {
-          crowdPenalty += (72 - od) * 2.4;
-        }
-      }
+    const candidates: Array<{ x: number; y: number; indoorBonus: number }> = [
+      { x: b.x + nx * standOff, y: b.y + ny * standOff, indoorBonus: 0 },
+    ];
+    if (b.kind === 'hut') {
+      candidates.push({ x: b.x, y: b.y, indoorBonus: 42 });
     }
 
-    const proximityWeight = urgent ? 1.18 : 0.56;
-    const progressWeight = urgent ? 55 : 180 + aggression * 175;
+    for (const cand of candidates) {
+      const clamped = clampToField(cand.x, cand.y, 22);
+      if (pointHitsAnyBunker(clamped.x, clamped.y, 17, bunkers)) continue;
 
-    const score =
-      forwardProgress * progressWeight -
-      distFromBot * proximityWeight -
-      distPenalty +
-      losBonus +
-      bunkerCoverBonus -
-      crowdPenalty;
+      const distFromBot = Math.hypot(clamped.x - botX, clamped.y - botY);
+      const forwardProgress =
+        team === 'blue' ? clamped.x / WORLD_WIDTH : 1 - clamped.x / WORLD_WIDTH;
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestX = clamped.x;
-      bestY = clamped.y;
-      bestId = b.id;
-      bestTall = b.tall;
-      bestKind = b.kind;
+      const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
+      const idealDist = urgent ? 360 : aggression > 0.65 ? 265 : 405;
+      const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.24);
+
+      // Strongly verify that this cover actually breaks direct crouched line of sight from the shooter
+      const blocksLos = !hasLineOfSight(clamped.x, clamped.y, threatX, threatY, bunkers);
+      const losBonus = blocksLos ? (urgent ? 210 : 135) : -120;
+
+      // Prioritize wooden huts (ahşap kulübe) & tire stacks (lastik yığını), then solid barricades & spools
+      const bunkerCoverBonus =
+        b.kind === 'tree'
+          ? urgent
+            ? -120
+            : -65
+          : b.kind === 'hut'
+            ? 96 + cand.indoorBonus
+            : b.kind === 'tires'
+              ? 92
+              : b.kind === 'shield'
+                ? 74
+                : b.kind === 'spool' || b.kind === 'crate' || b.kind === 'concrete'
+                  ? 60
+                  : b.kind === 'barrel' || b.kind === 'log' || b.kind === 'rock'
+                    ? 48
+                    : b.tall
+                      ? 36
+                      : 18;
+
+      // Spread bots across different huts & tire stacks instead of stacking on the same cover
+      let crowdPenalty = 0;
+      if (occupied) {
+        for (let i = 0; i < occupied.length; i++) {
+          const od = Math.hypot(clamped.x - occupied[i].x, clamped.y - occupied[i].y);
+          if (od < 72) {
+            crowdPenalty += (72 - od) * 2.4;
+          }
+        }
+      }
+
+      const proximityWeight = urgent ? 1.18 : 0.56;
+      const progressWeight = urgent ? 55 : 180 + aggression * 175;
+
+      const score =
+        forwardProgress * progressWeight -
+        distFromBot * proximityWeight -
+        distPenalty +
+        losBonus +
+        bunkerCoverBonus -
+        crowdPenalty;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestX = clamped.x;
+        bestY = clamped.y;
+        bestId = b.id;
+        bestTall = b.tall;
+        bestKind = b.kind;
+      }
     }
   }
 

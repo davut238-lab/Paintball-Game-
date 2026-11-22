@@ -25,7 +25,7 @@ import {
 
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE_MENU',
-  arenaId: 'training_yard',
+  arenaId: 'bursa_uludag',
   blueScore: 0,
   redScore: 0,
   targetScore: 25,
@@ -74,7 +74,7 @@ export default function App() {
   const engineRef = useRef<PaintballEngine | null>(null);
 
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
-  const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>('training_yard');
+  const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>('bursa_uludag');
   const [menuInitialView, setMenuInitialView] = useState<MenuView>('main');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [muted, setMuted] = useState<boolean>(() => paintballAudio.isMuted());
@@ -128,7 +128,7 @@ export default function App() {
     const engine = new PaintballEngine(
       container,
       profileRef.current,
-      'training_yard',
+      'bursa_uludag',
       (snapshot) => setHud(snapshot),
       handleMatchComplete
     );

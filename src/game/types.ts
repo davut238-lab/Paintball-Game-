@@ -3,6 +3,7 @@ export type TeamId = 'blue' | 'red';
 export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type ArenaId =
+  | 'bursa_uludag'
   | 'training_yard'
   | 'pro_speedball'
   | 'woodland_fort'
@@ -89,7 +90,7 @@ export interface ArenaTheme {
   bunkerStroke: string;
   bunkerAccent: string;
   ambientShadow: string;
-  surfaceType: 'turf' | 'woodland' | 'concrete';
+  surfaceType: 'turf' | 'woodland' | 'concrete' | 'snow';
 }
 
 export interface ArenaDef {
@@ -98,6 +99,7 @@ export interface ArenaDef {
   name: string;
   difficultyLabel: string;
   subtitle: string;
+  previewImage?: string;
   targetScore: number;
   matchDurationSec: number;
   winGoldBonus: number;

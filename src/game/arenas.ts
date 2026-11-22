@@ -221,15 +221,15 @@ const TRAINING_YARD: ArenaDef = {
   bunkers: [
     // Center clearing: Wooden cable spools with brushwood camo, weathered drums & tire stack
     { id: 't_c1', kind: 'spool', x: 700, y: 420, w: 94, h: 52, rotation: 0.08, heightFactor: 20, tall: false },
-    { id: 't_c2', kind: 'hut', x: 700, y: 200, w: 58, h: 62, rotation: 0.12, heightFactor: 32, tall: true },
-    { id: 't_c3', kind: 'hut', x: 700, y: 640, w: 58, h: 62, rotation: -0.12, heightFactor: 32, tall: true },
+    { id: 't_c2', kind: 'hut', x: 700, y: 200, w: 82, h: 82, rotation: 0.12, heightFactor: 32, tall: true },
+    { id: 't_c3', kind: 'hut', x: 700, y: 640, w: 82, h: 82, rotation: -0.12, heightFactor: 32, tall: true },
     { id: 't_c4', kind: 'tires', x: 700, y: 98, w: 96, h: 36, rotation: 0.04, heightFactor: 18, tall: false },
     { id: 't_c5', kind: 'tires', x: 700, y: 742, w: 96, h: 36, rotation: -0.04, heightFactor: 18, tall: false },
 
     // Left (Blue) woodland clearing — paint-splattered plank shields, gabled huts, cable spools & steel drums
     { id: 't_l1', kind: 'shield', x: 280, y: 390, w: 34, h: 78, rotation: 0.12, heightFactor: 26, tall: true },
     { id: 't_l2', kind: 'barrel', x: 355, y: 525, w: 46, h: 46, heightFactor: 20, tall: false },
-    { id: 't_l3', kind: 'hut', x: 465, y: 255, w: 56, h: 60, rotation: 0.2, heightFactor: 32, tall: true },
+    { id: 't_l3', kind: 'hut', x: 465, y: 255, w: 82, h: 82, rotation: 0.2, heightFactor: 32, tall: true },
     { id: 't_l4', kind: 'shield', x: 470, y: 595, w: 34, h: 78, rotation: -0.18, heightFactor: 26, tall: true },
     { id: 't_l5', kind: 'spool', x: 565, y: 430, w: 72, h: 46, rotation: -0.25, heightFactor: 19, tall: false },
     { id: 't_l6', kind: 'shield', x: 345, y: 155, w: 34, h: 74, rotation: 0.24, heightFactor: 26, tall: true },
@@ -238,7 +238,7 @@ const TRAINING_YARD: ArenaDef = {
     // Right (Red) woodland clearing — balanced tactical mirror
     { id: 't_r1', kind: 'shield', x: 1120, y: 450, w: 34, h: 78, rotation: -0.12, heightFactor: 26, tall: true },
     { id: 't_r2', kind: 'barrel', x: 1045, y: 315, w: 46, h: 46, heightFactor: 20, tall: false },
-    { id: 't_r3', kind: 'hut', x: 935, y: 585, w: 56, h: 60, rotation: Math.PI + 0.2, heightFactor: 32, tall: true },
+    { id: 't_r3', kind: 'hut', x: 935, y: 585, w: 82, h: 82, rotation: Math.PI + 0.2, heightFactor: 32, tall: true },
     { id: 't_r4', kind: 'shield', x: 930, y: 245, w: 34, h: 78, rotation: 0.18, heightFactor: 26, tall: true },
     { id: 't_r5', kind: 'spool', x: 835, y: 410, w: 72, h: 46, rotation: 0.25, heightFactor: 19, tall: false },
     { id: 't_r6', kind: 'shield', x: 1055, y: 685, w: 34, h: 74, rotation: -0.24, heightFactor: 26, tall: true },
@@ -302,7 +302,7 @@ const PRO_SPEEDBALL: ArenaDef = {
     { id: 'p_cb', kind: 'log', x: 700, y: 660, w: 116, h: 38, rotation: 0, heightFactor: 18, tall: false },
 
     // Left
-    { id: 'p_lb', kind: 'hut', x: 285, y: 420, w: 58, h: 64, rotation: 0, heightFactor: 32, tall: true },
+    { id: 'p_lb', kind: 'hut', x: 285, y: 420, w: 84, h: 84, rotation: 0, heightFactor: 32, tall: true },
     { id: 'p_ld1', kind: 'shield', x: 430, y: 215, w: 34, h: 78, rotation: -0.25, heightFactor: 26, tall: true },
     { id: 'p_ld2', kind: 'barrel', x: 555, y: 135, w: 48, h: 48, heightFactor: 22, tall: false },
     { id: 'p_lm', kind: 'spool', x: 495, y: 420, w: 78, h: 48, rotation: 0.18, heightFactor: 20, tall: false },
@@ -310,7 +310,7 @@ const PRO_SPEEDBALL: ArenaDef = {
     { id: 'p_ls2', kind: 'shield', x: 550, y: 710, w: 34, h: 74, rotation: 0.12, heightFactor: 26, tall: true },
 
     // Right
-    { id: 'p_rb', kind: 'hut', x: 1115, y: 420, w: 58, h: 64, rotation: Math.PI, heightFactor: 32, tall: true },
+    { id: 'p_rb', kind: 'hut', x: 1115, y: 420, w: 84, h: 84, rotation: Math.PI, heightFactor: 32, tall: true },
     { id: 'p_rd1', kind: 'shield', x: 970, y: 215, w: 34, h: 78, rotation: 0.25, heightFactor: 26, tall: true },
     { id: 'p_rd2', kind: 'barrel', x: 845, y: 135, w: 48, h: 48, heightFactor: 22, tall: false },
     { id: 'p_rm', kind: 'spool', x: 905, y: 420, w: 78, h: 48, rotation: -0.18, heightFactor: 20, tall: false },
@@ -373,15 +373,15 @@ const WOODLAND_FORT: ArenaDef = {
     { id: 'w_tb', kind: 'rock', x: 700, y: 705, w: 68, h: 68, heightFactor: 26, tall: true },
 
     // Left
-    { id: 'w_l1', kind: 'hut', x: 320, y: 260, w: 58, h: 62, rotation: -0.18, heightFactor: 32, tall: true },
-    { id: 'w_l2', kind: 'hut', x: 320, y: 580, w: 58, h: 62, rotation: 0.18, heightFactor: 32, tall: true },
+    { id: 'w_l1', kind: 'hut', x: 320, y: 260, w: 84, h: 84, rotation: -0.18, heightFactor: 32, tall: true },
+    { id: 'w_l2', kind: 'hut', x: 320, y: 580, w: 84, h: 84, rotation: 0.18, heightFactor: 32, tall: true },
     { id: 'w_l3', kind: 'barrel', x: 485, y: 420, w: 52, h: 52, heightFactor: 22, tall: false },
     { id: 'w_l4', kind: 'spool', x: 525, y: 195, w: 80, h: 48, rotation: 0.28, heightFactor: 19, tall: false },
     { id: 'w_l5', kind: 'shield', x: 525, y: 645, w: 34, h: 78, rotation: -0.26, heightFactor: 26, tall: true },
 
     // Right
-    { id: 'w_r1', kind: 'hut', x: 1080, y: 260, w: 58, h: 62, rotation: Math.PI + 0.18, heightFactor: 32, tall: true },
-    { id: 'w_r2', kind: 'hut', x: 1080, y: 580, w: 58, h: 62, rotation: Math.PI - 0.18, heightFactor: 32, tall: true },
+    { id: 'w_r1', kind: 'hut', x: 1080, y: 260, w: 84, h: 84, rotation: Math.PI + 0.18, heightFactor: 32, tall: true },
+    { id: 'w_r2', kind: 'hut', x: 1080, y: 580, w: 84, h: 84, rotation: Math.PI - 0.18, heightFactor: 32, tall: true },
     { id: 'w_r3', kind: 'barrel', x: 915, y: 420, w: 52, h: 52, heightFactor: 22, tall: false },
     { id: 'w_r4', kind: 'shield', x: 875, y: 195, w: 34, h: 78, rotation: -0.26, heightFactor: 26, tall: true },
     { id: 'w_r5', kind: 'spool', x: 875, y: 645, w: 80, h: 48, rotation: -0.28, heightFactor: 19, tall: false },
@@ -495,8 +495,8 @@ const CHAMPIONS_DOME: ArenaDef = {
   bunkers: [
     // Master pine ridge diamond + tactical huts & cable spools
     { id: 'd_c1', kind: 'rock', x: 700, y: 420, w: 74, h: 74, heightFactor: 30, tall: true },
-    { id: 'd_c2', kind: 'hut', x: 700, y: 215, w: 58, h: 62, rotation: Math.PI * 0.5, heightFactor: 32, tall: true },
-    { id: 'd_c3', kind: 'hut', x: 700, y: 625, w: 58, h: 62, rotation: -Math.PI * 0.5, heightFactor: 32, tall: true },
+    { id: 'd_c2', kind: 'hut', x: 700, y: 215, w: 82, h: 82, rotation: Math.PI * 0.5, heightFactor: 32, tall: true },
+    { id: 'd_c3', kind: 'hut', x: 700, y: 625, w: 82, h: 82, rotation: -Math.PI * 0.5, heightFactor: 32, tall: true },
     { id: 'd_c4', kind: 'tires', x: 700, y: 105, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
     { id: 'd_c5', kind: 'tires', x: 700, y: 735, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
 
@@ -504,8 +504,8 @@ const CHAMPIONS_DOME: ArenaDef = {
     { id: 'd_l1', kind: 'shield', x: 280, y: 310, w: 34, h: 82, rotation: -0.22, heightFactor: 26, tall: true },
     { id: 'd_l2', kind: 'shield', x: 280, y: 530, w: 34, h: 82, rotation: 0.22, heightFactor: 26, tall: true },
     { id: 'd_l3', kind: 'spool', x: 445, y: 420, w: 84, h: 52, rotation: 0.2, heightFactor: 20, tall: false },
-    { id: 'd_l4', kind: 'hut', x: 485, y: 185, w: 56, h: 60, rotation: 0.2, heightFactor: 32, tall: true },
-    { id: 'd_l5', kind: 'hut', x: 485, y: 655, w: 56, h: 60, rotation: -0.2, heightFactor: 32, tall: true },
+    { id: 'd_l4', kind: 'hut', x: 485, y: 185, w: 82, h: 82, rotation: 0.2, heightFactor: 32, tall: true },
+    { id: 'd_l5', kind: 'hut', x: 485, y: 655, w: 82, h: 82, rotation: -0.2, heightFactor: 32, tall: true },
     { id: 'd_l6', kind: 'barrel', x: 585, y: 315, w: 48, h: 48, heightFactor: 22, tall: false },
     { id: 'd_l7', kind: 'barrel', x: 585, y: 525, w: 48, h: 48, heightFactor: 22, tall: false },
 
@@ -513,8 +513,8 @@ const CHAMPIONS_DOME: ArenaDef = {
     { id: 'd_r1', kind: 'shield', x: 1120, y: 310, w: 34, h: 82, rotation: 0.22, heightFactor: 26, tall: true },
     { id: 'd_r2', kind: 'shield', x: 1120, y: 530, w: 34, h: 82, rotation: -0.22, heightFactor: 26, tall: true },
     { id: 'd_r3', kind: 'spool', x: 955, y: 420, w: 84, h: 52, rotation: -0.2, heightFactor: 20, tall: false },
-    { id: 'd_r4', kind: 'hut', x: 915, y: 185, w: 56, h: 60, rotation: Math.PI - 0.2, heightFactor: 32, tall: true },
-    { id: 'd_r5', kind: 'hut', x: 915, y: 655, w: 56, h: 60, rotation: Math.PI + 0.2, heightFactor: 32, tall: true },
+    { id: 'd_r4', kind: 'hut', x: 915, y: 185, w: 82, h: 82, rotation: Math.PI - 0.2, heightFactor: 32, tall: true },
+    { id: 'd_r5', kind: 'hut', x: 915, y: 655, w: 82, h: 82, rotation: Math.PI + 0.2, heightFactor: 32, tall: true },
     { id: 'd_r6', kind: 'barrel', x: 815, y: 315, w: 48, h: 48, heightFactor: 22, tall: false },
     { id: 'd_r7', kind: 'barrel', x: 815, y: 525, w: 48, h: 48, heightFactor: 22, tall: false },
 
@@ -534,7 +534,79 @@ const CHAMPIONS_DOME: ArenaDef = {
   ],
 };
 
+const BURSA_ULUDAG: ArenaDef = {
+  id: 'bursa_uludag',
+  levelNumber: 6,
+  name: 'Bursa/Uludağ',
+  difficultyLabel: 'Orta',
+  subtitle: 'Uludağ kayak pisti · Oteller bölgesi, sarı telesiyej hatları, karlı çamlar ve dağ kulübeleri',
+  previewImage: '/assets/aistudio/yeni_sahne.jpg',
+  targetScore: 25,
+  matchDurationSec: 300,
+  winGoldBonus: 170,
+  aiAimJitter: 0.1,
+  aiReactionTime: 0.31,
+  aiFireRateMult: 0.86,
+  aiSpeedMult: 0.95,
+  aiDodgeSkill: 0.4,
+  worldWidth: WORLD_WIDTH,
+  worldHeight: WORLD_HEIGHT,
+  theme: {
+    floorPrimary: '#EAF2FA',
+    floorStripe: '#D6E4F2',
+    wallColor: '#3B5673',
+    wallTop: '#F8FAFC',
+    wallBorder: '#1E293B',
+    chalkLine: 'rgba(59, 130, 246, 0.22)',
+    bunkerFill: '#E2E8F0',
+    bunkerTop: '#FFFFFF',
+    bunkerStroke: '#475569',
+    bunkerAccent: '#F59E0B',
+    ambientShadow: 'rgba(30, 58, 95, 0.34)',
+    surfaceType: 'snow',
+  },
+  bunkers: [
+    // Center Uludağ ski-piste pass: Kar Siperi & Buz Blokları, Kayak Merkezi Güvenlik Ağı & Ahşap Kar Çiti, Karlı Çam Kütük Barikatları
+    { id: 'u_c1', kind: 'rock', x: 700, y: 420, w: 76, h: 76, heightFactor: 21, tall: false },
+    { id: 'u_c2', kind: 'shield', x: 700, y: 205, w: 80, h: 30, rotation: 0.08, heightFactor: 22, tall: false },
+    { id: 'u_c3', kind: 'shield', x: 700, y: 635, w: 80, h: 30, rotation: -0.08, heightFactor: 22, tall: false },
+    { id: 'u_c4', kind: 'log', x: 700, y: 108, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
+    { id: 'u_c5', kind: 'log', x: 700, y: 732, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
+
+    // Left (Blue) alpine ski slope — balanced mix of all 4 Uludağ cover models + 2 enterable windowed alpine cabins
+    { id: 'u_l1', kind: 'tires', x: 290, y: 395, w: 36, h: 82, rotation: 0.14, heightFactor: 22, tall: false },
+    { id: 'u_l2', kind: 'crate', x: 355, y: 545, w: 76, h: 42, rotation: -0.18, heightFactor: 20, tall: false },
+    { id: 'u_l3', kind: 'hut', x: 455, y: 245, w: 86, h: 86, rotation: 0.14, heightFactor: 32, tall: true },
+    { id: 'u_l4', kind: 'hut', x: 470, y: 605, w: 84, h: 84, rotation: -0.14, heightFactor: 32, tall: true },
+    { id: 'u_l5', kind: 'rock', x: 575, y: 425, w: 64, h: 64, heightFactor: 20, tall: false },
+    { id: 'u_l6', kind: 'barrel', x: 335, y: 165, w: 52, h: 52, heightFactor: 21, tall: false },
+    { id: 'u_l7', kind: 'log', x: 345, y: 700, w: 88, h: 36, rotation: -0.16, heightFactor: 19, tall: false },
+
+    // Right (Red) alpine ski slope — balanced tactical mirror of all 4 Uludağ cover models + 2 enterable windowed cabins
+    { id: 'u_r1', kind: 'tires', x: 1110, y: 445, w: 36, h: 82, rotation: -0.14, heightFactor: 22, tall: false },
+    { id: 'u_r2', kind: 'crate', x: 1045, y: 295, w: 76, h: 42, rotation: 0.18, heightFactor: 20, tall: false },
+    { id: 'u_r3', kind: 'hut', x: 945, y: 595, w: 86, h: 86, rotation: Math.PI + 0.14, heightFactor: 32, tall: true },
+    { id: 'u_r4', kind: 'hut', x: 930, y: 235, w: 84, h: 84, rotation: Math.PI - 0.14, heightFactor: 32, tall: true },
+    { id: 'u_r5', kind: 'rock', x: 825, y: 415, w: 64, h: 64, heightFactor: 20, tall: false },
+    { id: 'u_r6', kind: 'barrel', x: 1065, y: 675, w: 52, h: 52, heightFactor: 21, tall: false },
+    { id: 'u_r7', kind: 'log', x: 1055, y: 140, w: 88, h: 36, rotation: 0.16, heightFactor: 19, tall: false },
+
+    // Outer flank snow-laden Uludağ spruces (far edges only so the ski-piste panorama stays wide open like the photo!)
+    { id: 'u_tr1', kind: 'tree', x: 205, y: 185, w: 18, h: 18, heightFactor: 40, tall: true },
+    { id: 'u_tr2', kind: 'tree', x: 215, y: 660, w: 18, h: 18, heightFactor: 40, tall: true },
+    { id: 'u_tr3', kind: 'tree', x: 1195, y: 185, w: 18, h: 18, heightFactor: 40, tall: true },
+    { id: 'u_tr4', kind: 'tree', x: 1185, y: 660, w: 18, h: 18, heightFactor: 40, tall: true },
+  ],
+  powerUpSpawns: [
+    { x: 700, y: 315 },
+    { x: 700, y: 525 },
+    { x: 555, y: 280 },
+    { x: 845, y: 560 },
+  ],
+};
+
 export const ARENAS: Record<ArenaId, ArenaDef> = {
+  bursa_uludag: BURSA_ULUDAG,
   training_yard: TRAINING_YARD,
   pro_speedball: PRO_SPEEDBALL,
   woodland_fort: WOODLAND_FORT,
@@ -543,6 +615,7 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
 };
 
 export const ARENA_LIST: ArenaDef[] = [
+  BURSA_ULUDAG,
   TRAINING_YARD,
   PRO_SPEEDBALL,
   WOODLAND_FORT,

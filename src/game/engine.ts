@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
   ARENAS,
@@ -71,6 +72,52 @@ const RESPAWN_SECONDS = 4.0;
 const ELIM_GOLD_REWARD = 18;
 const EYE_HEIGHT_STAND = 1.62;
 const EYE_HEIGHT_CROUCH = 1.02;
+
+/**
+ * Lightweight AMD FidelityFX-style Contrast-Adaptive Sharpening (CAS) post-pass.
+ * Runs in perceptual sRGB space right after OutputPass with local neighborhood clamping
+ * so edges & micro-textures stay razor-sharp without ringing or halos.
+ */
+const CAS_SHARPEN_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uSharpness: { value: 0.34 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uResolution;
+    uniform float uSharpness;
+    varying vec2 vUv;
+
+    void main() {
+      vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+      vec4 center = texture2D(tDiffuse, vUv);
+      vec3 c = center.rgb;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb;
+      vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
+      vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+
+      vec3 minRgb = min(c, min(min(n, s), min(e, w)));
+      vec3 maxRgb = max(c, max(max(n, s), max(e, w)));
+
+      vec3 amp = sqrt(clamp(min(minRgb, 1.0 - maxRgb) / max(maxRgb, vec3(1e-4)), 0.0, 1.0));
+      float peak = mix(-0.125, -0.2, clamp(uSharpness, 0.0, 1.0));
+      vec3 weight = amp * peak;
+
+      vec3 sharpened = (c + (n + s + e + w) * weight) / max(vec3(1e-4), 1.0 + 4.0 * weight);
+      gl_FragColor = vec4(clamp(sharpened, minRgb, maxRgb), center.a);
+    }
+  `,
+};
 
 interface Projectile3D {
   data: Paintball;
@@ -359,6 +406,20 @@ function getArenaAtmosphere(arena: ArenaDef): {
   hemiGround: number;
   hemiIntensity: number;
 } {
+  if (arena.id === 'bursa_uludag') {
+    // 1:1 Photo-Matched Uludağ Crisp Winter Sky, High-Left Alpine Sun & Cool Cobalt Snow Shadows
+    return {
+      skyColor: 0x7cb0e4,
+      fogColor: 0xd9e8f8,
+      fogDensity: 0.0026,
+      sunColor: 0xfffef8,
+      sunIntensity: 2.65,
+      sunPos: [-36, 26, 18],
+      hemiSky: 0xa4cbf6,
+      hemiGround: 0x8db2de,
+      hemiIntensity: 1.18,
+    };
+  }
   if (arena.id === 'cqb_hangar') {
     return {
       skyColor: 0x1a222d,
@@ -434,6 +495,7 @@ export class PaintballEngine {
   private composer: EffectComposer | null = null;
   private composerRenderTarget: THREE.WebGLRenderTarget | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private sharpenPass: ShaderPass | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private pmremGenerator: THREE.PMREMGenerator;
@@ -646,7 +708,7 @@ export class PaintballEngine {
       (window.innerWidth <= 900 || 'ontouchstart' in window);
     this.maxDecals = this.isSoftwareGl ? 65 : this.isCompactDevice ? 115 : 185;
 
-    // App-Store-grade HiDPI WebGL renderer with full hardware AA & soft shadows
+    // Crisp native HiDPI WebGL renderer (up to 2x Retina DPR on both desktop & mobile/tablet) with hardware AA & 2K soft shadows
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
@@ -654,14 +716,10 @@ export class PaintballEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
-    this.renderer.setPixelRatio(
-      Math.min(
-        window.devicePixelRatio || 1,
-        this.isSoftwareGl ? 0.85 : this.isCompactDevice ? 1.0 : 1.25
-      )
-    );
+    const initialDpr = Math.min(window.devicePixelRatio || 1, this.isSoftwareGl ? 1.0 : 2.0);
+    this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -682,14 +740,14 @@ export class PaintballEngine {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Lights — crisp 1024px PCF directional sunlight + sky/ground hemisphere + subtle bounce fill
+    // Lights — crisp 2048px PCFSoft directional sunlight + sky/ground hemisphere + subtle bounce fill
     this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x2c4a32, 1.05);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff6e5, 2.75);
     this.sunLight.position.set(-28, 28, -22);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    const shadowRes = !this.isCompactDevice && !this.isSoftwareGl ? 2048 : 1024;
+    const shadowRes = !this.isSoftwareGl ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 6;
     this.sunLight.shadow.camera.far = 104;
@@ -705,24 +763,33 @@ export class PaintballEngine {
     this.fillLight.position.set(24, 18, 16);
     this.scene.add(this.fillLight);
 
-    // Ultra-fast HDR Post-Processing Pipeline (0-sample HalfFloat + quarter-res UnrealBloomPass; auto-scales down if GPU < 43 FPS)
+    // Crisp HDR Post-Processing Pipeline: 4x Hardware MSAA HalfFloat target + half-res UnrealBloomPass + OutputPass + FidelityFX CAS sharpening
     if (!this.isSoftwareGl && !this.isCompactDevice) {
+      const msaaSamples = this.renderer.capabilities.isWebGL2
+        ? Math.min(4, this.renderer.capabilities.maxSamples || 4)
+        : 0;
       this.composerRenderTarget = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
-        samples: 0,
+        samples: msaaSamples,
       });
       this.composer = new EffectComposer(this.renderer, this.composerRenderTarget);
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setPixelRatio(initialDpr);
       this.composer.setSize(w, h);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(128, Math.floor(w * 0.25)), Math.max(96, Math.floor(h * 0.25))),
+        new THREE.Vector2(Math.max(128, Math.floor(w * 0.5)), Math.max(96, Math.floor(h * 0.5))),
         0.24,
         0.4,
         0.86
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
+      this.sharpenPass = new ShaderPass(CAS_SHARPEN_SHADER);
+      this.sharpenPass.uniforms.uResolution.value.set(
+        Math.max(1, Math.floor(w * initialDpr)),
+        Math.max(1, Math.floor(h * initialDpr))
+      );
+      this.composer.addPass(this.sharpenPass);
     } else {
       this.qualityTier = this.isSoftwareGl ? 0 : 1;
     }
@@ -956,6 +1023,28 @@ export class PaintballEngine {
 
   private updateForestPollen(): void {
     const t = this.elapsedTime;
+    // Animate dynamic arena props (e.g., Bursa/Uludağ overhead yellow ski-lift T-bar hangers)
+    this.arenaRig?.update?.(t);
+
+    if (this.arena.id === 'bursa_uludag') {
+      // Gentle falling alpine snowflakes with soft mountain wind sway
+      if (this.pollenPoints && this.pollenPoints.visible) {
+        this.pollenPoints.position.set(
+          Math.sin(t * 0.42) * 1.4,
+          4.5 - ((t * 0.95) % 4.5),
+          Math.cos(t * 0.31) * 1.15
+        );
+      }
+      if (this.dustPoints2 && this.dustPoints2.visible) {
+        this.dustPoints2.position.set(
+          Math.cos(t * 0.35 + 1.1) * 1.25,
+          4.5 - ((t * 0.65 + 2.2) % 4.5),
+          Math.sin(t * 0.28 + 0.7) * 1.05
+        );
+      }
+      return;
+    }
+
     if (this.pollenPoints && this.pollenPoints.visible) {
       // Pure object transform drift — zero per-frame vertex buffer uploads!
       this.pollenPoints.position.set(
@@ -981,6 +1070,7 @@ export class PaintballEngine {
     }
 
     const isIndoor = this.arena.id === 'cqb_hangar';
+    const isSnow = this.arena.id === 'bursa_uludag';
     paintballAudio.setAcousticSpace(isIndoor);
 
     const atmo = getArenaAtmosphere(this.arena);
@@ -993,11 +1083,15 @@ export class PaintballEngine {
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
 
-    // Fine floating dust motes visible in BOTH indoor warehouse and sunlit outdoor arenas
+    // Fine floating dust motes / snowflakes visible across indoor, forest, and Uludağ alpine arenas
     if (this.pollenPoints && this.pollenMat) {
       this.pollenPoints.visible = true;
       if (this.dustPoints2) this.dustPoints2.visible = true;
-      if (isIndoor) {
+      if (isSnow) {
+        this.pollenMat.color.setHex(0xffffff);
+        this.pollenMat.opacity = 0.78;
+        this.pollenMat.size = 0.16;
+      } else if (isIndoor) {
         this.pollenMat.color.setHex(0xfef3c7);
         this.pollenMat.opacity = 0.52;
         this.pollenMat.size = 0.13;
@@ -1008,11 +1102,11 @@ export class PaintballEngine {
       }
     }
 
-    // Tune UnrealBloomPass for overhead warehouse lamps vs outdoor sunlit beams
+    // Tune UnrealBloomPass: keep snow threshold above 1.0 so sunlit snow & Uludağ hotel facades stay razor-sharp with zero bloom haze
     if (this.bloomPass) {
-      this.bloomPass.threshold = isIndoor ? 0.78 : 0.85;
-      this.bloomPass.strength = isIndoor ? 0.36 : 0.25;
-      this.bloomPass.radius = isIndoor ? 0.48 : 0.38;
+      this.bloomPass.threshold = isSnow ? 1.15 : isIndoor ? 0.78 : 0.85;
+      this.bloomPass.strength = isSnow ? 0.14 : isIndoor ? 0.36 : 0.25;
+      this.bloomPass.radius = isSnow ? 0.26 : isIndoor ? 0.48 : 0.38;
     }
 
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -1530,54 +1624,107 @@ export class PaintballEngine {
       this.fpWeaponRig.root.visible = isLiveMatch;
     }
 
-    // Pre-seed authentic yellow-green & team paint splatters onto huts, shields, spools, barrels & pine-needle floor
-    const seedColors = ['#D4E458', '#B8D44C', '#00E5FF', '#FF6A14'];
+    // Pre-seed vibrant neon paintball splatters (Uludağ) & authentic team splatters onto cover faces & floor
+    const isUludag = this.arena.id === 'bursa_uludag';
+    const seedColors = isUludag
+      ? ['#00F0FF', '#FF2A85', '#B8FF00', '#FF6B00', '#E879F9']
+      : ['#D4E458', '#B8D44C', '#00E5FF', '#FF6A14'];
     let seedIdx = 0;
     for (const b of this.arena.bunkers) {
-      if (seedIdx >= 18) break;
+      if (seedIdx >= (isUludag ? 26 : 18)) break;
       const wx = toWorldX(b.x);
       const wz = toWorldZ(b.y);
       const bw = b.w * WORLD_SCALE;
       const bd = b.h * WORLD_SCALE;
       const bh = getBunker3DHeight(b);
+      const rot = b.rotation ?? 0;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
 
-      if (
-        b.kind === 'hut' ||
-        b.kind === 'shield' ||
-        b.kind === 'crate' ||
-        b.kind === 'concrete'
-      ) {
+      if (b.kind === 'hut') {
+        // Place pre-seeded battle paint strictly on the solid front lower timber wall below the 1.06m window sill
         const col = seedColors[seedIdx % seedColors.length];
-        const faceSign = wx < 0 ? 1 : -1;
+        const localX = bw * 0.5 + 0.03;
+        const localZ = ((seedIdx % 3) - 1) * Math.min(0.42, bd * 0.18);
+        const sx = wx + localX * cos - localZ * sin;
+        const sz = wz + localX * sin + localZ * cos;
         this.spawnDecal3D(
-          wx + faceSign * (bw * 0.5 + 0.03),
-          Math.min(bh * 0.62, 0.65 + (seedIdx % 3) * 0.24),
-          wz + ((seedIdx % 3) - 1) * Math.min(0.42, bd * 0.2),
-          faceSign,
+          sx,
+          0.54 + (seedIdx % 3) * 0.11,
+          sz,
+          cos,
           0,
-          0,
+          sin,
           col,
-          0.56 + (seedIdx % 3) * 0.14
+          0.54 + (seedIdx % 3) * 0.1
         );
         seedIdx++;
-      } else if (b.kind === 'barrel' || b.kind === 'spool' || b.kind === 'tires') {
+      } else if (
+        b.kind === 'shield' ||
+        b.kind === 'crate' ||
+        b.kind === 'concrete' ||
+        b.kind === 'tires' ||
+        b.kind === 'log'
+      ) {
+        const col = seedColors[seedIdx % seedColors.length];
+        // Pick the broad face of the rectangular bunker so splatters land cleanly on the main barrier surface
+        const broadAlongX = bw >= bd;
+        if (broadAlongX) {
+          const zSign = wz < 0 ? 1 : -1;
+          const localX = ((seedIdx % 3) - 1) * Math.min(0.46, bw * 0.22);
+          const localZ = zSign * (bd * 0.42 + 0.03);
+          const nx = -zSign * sin;
+          const nz = zSign * cos;
+          this.spawnDecal3D(
+            wx + localX * cos - localZ * sin,
+            Math.min(bh * 0.64, 0.52 + (seedIdx % 3) * 0.16),
+            wz + localX * sin + localZ * cos,
+            nx,
+            0,
+            nz,
+            col,
+            0.52 + (seedIdx % 3) * 0.12
+          );
+        } else {
+          const xSign = wx < 0 ? 1 : -1;
+          const localX = xSign * (bw * 0.42 + 0.03);
+          const localZ = ((seedIdx % 3) - 1) * Math.min(0.42, bd * 0.22);
+          const nx = xSign * cos;
+          const nz = xSign * sin;
+          this.spawnDecal3D(
+            wx + localX * cos - localZ * sin,
+            Math.min(bh * 0.64, 0.52 + (seedIdx % 3) * 0.16),
+            wz + localX * sin + localZ * cos,
+            nx,
+            0,
+            nz,
+            col,
+            0.52 + (seedIdx % 3) * 0.12
+          );
+        }
+        seedIdx++;
+      } else if (b.kind === 'barrel' || b.kind === 'spool' || b.kind === 'rock') {
         const col = seedColors[(seedIdx + 1) % seedColors.length];
         const r = bw * 0.5;
+        const ang = wx < 0 ? 0.25 : Math.PI - 0.25;
+        const nx = Math.cos(ang);
+        const nz = Math.sin(ang);
         this.spawnDecal3D(
-          wx - r * 0.85,
-          bh * 0.54,
-          wz,
-          -1,
-          0,
-          0,
+          wx + nx * r * 0.88,
+          Math.min(bh * 0.56, 0.54 + (seedIdx % 2) * 0.18),
+          wz + nz * r * 0.88,
+          nx,
+          0.12,
+          nz,
           col,
-          0.48 + (seedIdx % 2) * 0.12
+          0.5 + (seedIdx % 2) * 0.12
         );
         seedIdx++;
       }
     }
-    // Scattered ground paint splatters & broken yellow paintballs on the pine needles
-    for (let i = 0; i < 12; i++) {
+    // Scattered ground neon paint splatters on snow / pine-needle floor
+    const floorSplatCount = isUludag ? 16 : 12;
+    for (let i = 0; i < floorSplatCount; i++) {
       const bx = 220 + ((i * 197 + 83) % (WORLD_WIDTH - 440));
       const by = 130 + ((i * 149 + 61) % (WORLD_HEIGHT - 260));
       const col = seedColors[i % seedColors.length];
@@ -1589,7 +1736,7 @@ export class PaintballEngine {
         1,
         0,
         col,
-        0.44 + (i % 3) * 0.14
+        0.46 + (i % 3) * 0.15
       );
     }
   }
@@ -1668,21 +1815,36 @@ export class PaintballEngine {
     return this.mouseDownRight || this.adsToggled;
   }
 
+  private getTargetMaxDpr(): number {
+    if (this.isSoftwareGl) return 1.0;
+    if (this.qualityTier === 2) return 2.0;
+    if (this.qualityTier === 1) return this.isCompactDevice ? 2.0 : 1.75;
+    return 1.35;
+  }
+
   // ---- Event Listeners ----
   private handleResize = (): void => {
     const w = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h = Math.max(240, this.container.clientHeight || window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.getTargetMaxDpr());
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setPixelRatio(dpr);
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
       this.bloomPass.resolution.set(
-        Math.max(128, Math.floor(w * 0.25)),
-        Math.max(96, Math.floor(h * 0.25))
+        Math.max(128, Math.floor(w * 0.5)),
+        Math.max(96, Math.floor(h * 0.5))
+      );
+    }
+    if (this.sharpenPass) {
+      this.sharpenPass.uniforms.uResolution.value.set(
+        Math.max(1, Math.floor(w * dpr)),
+        Math.max(1, Math.floor(h * dpr))
       );
     }
   };
@@ -2002,11 +2164,12 @@ export class PaintballEngine {
 
     // Adaptive Real-Time Performance Watchdog: keeps gameplay locked smooth on every GPU!
     this.avgFrameMs = this.avgFrameMs * 0.92 + rawFrameMs * 0.08;
-    if (this.qualityTier > 0 && rawFrameMs < 110) {
-      const slowThreshold = this.qualityTier === 2 ? 22 : 28;
+    // Allow 3.5s startup warmup so shader compilation spikes never lock the game into lower resolution
+    if (this.qualityTier > 0 && this.elapsedTime > 3.5 && rawFrameMs < 110) {
+      const slowThreshold = this.qualityTier === 2 ? 28 : 38;
       if (this.avgFrameMs > slowThreshold) {
         this.slowFrameCount++;
-        if (this.slowFrameCount > 36) {
+        if (this.slowFrameCount > 60) {
           this.slowFrameCount = 0;
           this.stepDownQuality();
         }
@@ -2029,17 +2192,15 @@ export class PaintballEngine {
 
   private stepDownQuality(): void {
     if (this.qualityTier === 2) {
-      // Drop multi-pass EffectComposer -> direct native hardware-AA render + 1.0x DPR (~2.5x faster!)
+      // Drop multi-pass EffectComposer -> direct native hardware-AA render while keeping crisp 1.75x HiDPI DPR!
       this.qualityTier = 1;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
       this.handleResize();
       this.avgFrameMs = 16.6;
     } else if (this.qualityTier === 1) {
-      // Disable real-time shadow depth pass (players retain baked ground contact shadow discs) + 0.85x DPR
+      // Disable real-time shadow depth pass (players retain baked ground contact shadow discs) while keeping crisp 1.35x DPR!
       this.qualityTier = 0;
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 0.85));
       this.handleResize();
       this.avgFrameMs = 16.6;
     }
@@ -3199,13 +3360,13 @@ export class PaintballEngine {
           break;
         }
 
-        // 3. 3D Obstacle impacts (inflatable bunkers, pallets, rusty barrels, concrete blocks + occasional ricochet!)
+        // 3. 3D Obstacle impacts (enterable windowed cabins, realistic barricades, crates, boulders, drums + ricochet!)
         for (let bIdx = 0; bIdx < this.arena.bunkers.length; bIdx++) {
           const bunker = this.arena.bunkers[bIdx];
           const bH = getBunker3DHeight(bunker);
           if (p.wy > bH + 0.05) continue;
 
-          const col = resolveCircleBunkerCollision(px2D, py2D, 3.8, bunker);
+          const col = resolveCircleBunkerCollision(px2D, py2D, 3.8, bunker, p.wy);
           if (col.hit) {
             const impactX = p.wx + col.nx * 0.04;
             const impactZ = p.wz + col.ny * 0.04;
@@ -3773,7 +3934,13 @@ export class PaintballEngine {
       pf.endScale = 0.78 * intensity;
       pf.baseOpacity = Math.min(0.36, 0.24 * intensity);
       pf.drag = 2.8;
-      pf.mat.color.setHex(this.arena.theme.surfaceType === 'woodland' ? 0xb59572 : 0xa59b80);
+      pf.mat.color.setHex(
+        this.arena.theme.surfaceType === 'snow'
+          ? 0xeef6ff
+          : this.arena.theme.surfaceType === 'woodland'
+          ? 0xb59572
+          : 0xa59b80
+      );
       pf.mat.opacity = pf.baseOpacity;
       pf.sprite.position.set(pf.wx, pf.wy, pf.wz);
       pf.sprite.scale.setScalar(pf.startScale);
@@ -4324,9 +4491,19 @@ export class PaintballEngine {
   }
 
   private updateCameraAndWeapon(dt: number): void {
-    // 1. Title Screen: Smooth Live 3D Stadium Broadcast Camera orbiting the real 3v3 fight!
+    // 1. Title Screen: Smooth Live 3D Broadcast Camera (on Bursa/Uludağ, framed 1:1 from the exact uploaded photo's ski-piste vantage point!)
     if (this.gameState === 'TITLE_MENU') {
       this.titleOrbitAngle += dt * 0.14;
+      if (this.arena.id === 'bursa_uludag') {
+        const swayX = Math.sin(this.titleOrbitAngle * 0.7) * 2.6;
+        const swayY = 3.6 + Math.sin(this.titleOrbitAngle * 1.1) * 0.2;
+        this.camera.fov = 46;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(swayX, swayY, 14.5);
+        this.camera.lookAt(swayX * 0.2, 5.8, -29);
+        if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
+        return;
+      }
       const radX = 27;
       const radZ = 21;
       this.camera.fov = 58;

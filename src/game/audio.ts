@@ -604,7 +604,7 @@ class PaintballAudio {
    * (or soft woodland soil/turf crunch outdoors) routed into hall reverb!
    */
   public playFootstep(
-    surface: 'turf' | 'woodland' | 'concrete',
+    surface: 'turf' | 'woodland' | 'concrete' | 'snow',
     speedRatio = 0.75,
     isSprinting = false
   ): void {
@@ -623,39 +623,54 @@ class PaintballAudio {
       surface === 'concrete' || this.isIndoorSpace ? 0.42 : 0.09
     );
 
-    // 1. Sole grit / surface scuff noise
+    // 1. Sole grit / surface scuff noise (crisp crystalline crunch on snow)
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    const baseFreq = surface === 'concrete' ? 1280 : surface === 'woodland' ? 620 : 460;
+    const baseFreq =
+      surface === 'snow'
+        ? 1950
+        : surface === 'concrete'
+        ? 1280
+        : surface === 'woodland'
+        ? 620
+        : 460;
     filter.frequency.setValueAtTime(
       baseFreq * (0.88 + Math.random() * 0.24) * (0.9 + spd * 0.18),
       now
     );
-    filter.Q.setValueAtTime(surface === 'concrete' ? 2.1 : 1.15, now);
+    filter.Q.setValueAtTime(surface === 'snow' ? 1.45 : surface === 'concrete' ? 2.1 : 1.15, now);
 
     const gain = ctx.createGain();
-    const vol = (surface === 'concrete' ? 0.068 : 0.046) * spd * sprintMult;
+    const vol =
+      (surface === 'snow' ? 0.062 : surface === 'concrete' ? 0.068 : 0.046) * spd * sprintMult;
+    const dur = surface === 'snow' ? 0.092 : surface === 'concrete' ? 0.048 : 0.068;
     gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (surface === 'concrete' ? 0.048 : 0.068));
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(mixBus);
     noise.start(now, Math.random() * 0.6);
-    noise.stop(now + 0.075);
+    noise.stop(now + dur + 0.015);
 
-    // 2. Hard rubber cleat heel impact thud (especially distinct & punchy on concrete warehouse floor!)
+    // 2. Hard rubber cleat heel impact thud (muted & cushioned on groomed snow)
     const heel = ctx.createOscillator();
     const hGain = ctx.createGain();
     heel.type = surface === 'concrete' ? 'triangle' : 'sine';
-    const heelStart = (surface === 'concrete' ? 195 : 112) * (0.92 + Math.random() * 0.16);
+    const heelStart =
+      (surface === 'concrete' ? 195 : surface === 'snow' ? 86 : 112) *
+      (0.92 + Math.random() * 0.16);
     heel.frequency.setValueAtTime(heelStart, now);
-    heel.frequency.exponentialRampToValueAtTime(surface === 'concrete' ? 64 : 44, now + 0.042);
+    heel.frequency.exponentialRampToValueAtTime(
+      surface === 'concrete' ? 64 : surface === 'snow' ? 38 : 44,
+      now + 0.042
+    );
 
-    const heelVol = (surface === 'concrete' ? 0.075 : 0.036) * spd * sprintMult;
+    const heelVol =
+      (surface === 'concrete' ? 0.075 : surface === 'snow' ? 0.024 : 0.036) * spd * sprintMult;
     hGain.gain.setValueAtTime(heelVol, now);
     hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
 

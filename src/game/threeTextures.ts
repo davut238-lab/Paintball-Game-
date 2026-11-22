@@ -31,7 +31,7 @@ function finalizeTexture(
  * Procedural AstroTurf / Woodland / Concrete arena ground texture.
  */
 export function createArenaFloorTexture(
-  surfaceType: 'turf' | 'woodland' | 'concrete',
+  surfaceType: 'turf' | 'woodland' | 'concrete' | 'snow',
   primary: string,
   stripe: string,
   anisotropy: number
@@ -41,7 +41,15 @@ export function createArenaFloorTexture(
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const rand = makeSeededRandom(surfaceType === 'turf' ? 101 : surfaceType === 'woodland' ? 202 : 303);
+  const rand = makeSeededRandom(
+    surfaceType === 'turf'
+      ? 101
+      : surfaceType === 'woodland'
+        ? 202
+        : surfaceType === 'snow'
+          ? 404
+          : 303
+  );
 
   ctx.fillStyle = primary;
   ctx.fillRect(0, 0, size, size);
@@ -194,6 +202,60 @@ export function createArenaFloorTexture(
         ctx.arc(x, y, 2.3 + rand() * 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  } else if (surfaceType === 'snow') {
+    // 1:1 Bursa/Uludağ Groomed Ski-Piste Snow (crisp sunlit white-lavender snow, cool periwinkle ski-track ruts & soft powder drifts!)
+    ctx.fillStyle = '#EDF3FA';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 190; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const rad = 38 + rand() * 155;
+      const grad = ctx.createRadialGradient(x, y, 4, x, y, rad);
+      const tone =
+        i % 4 === 0
+          ? 'rgba(176, 198, 228, 0.34)' // cool cobalt-lavender alpine snow hollow (exact photo snow shade)
+          : i % 4 === 1
+            ? 'rgba(255, 255, 255, 0.62)' // bright sunlit powder snow ridge
+            : i % 4 === 2
+              ? 'rgba(196, 214, 238, 0.28)' // soft winter slope contour
+              : 'rgba(236, 244, 254, 0.36)';
+      grad.addColorStop(0, tone);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sweeping criss-crossed twin ski & snowboard carve tracks matching the Uludağ foreground slope
+    for (let t = 0; t < 44; t++) {
+      const sx = rand() * size;
+      const sy = rand() * size;
+      const dx = (rand() - 0.5) * 480;
+      const dy = 180 + rand() * 340;
+      const cx = sx + dx * 0.5 + (rand() - 0.5) * 140;
+      const cy = sy + dy * 0.5;
+      const ex = sx + dx;
+      const ey = sy + dy;
+      ctx.strokeStyle = t % 3 === 0 ? 'rgba(148, 174, 214, 0.32)' : 'rgba(168, 192, 226, 0.24)';
+      ctx.lineWidth = 2.0 + rand() * 2.2;
+      for (const off of [-4.5, 4.5]) {
+        ctx.beginPath();
+        ctx.moveTo(sx + off, sy);
+        ctx.quadraticCurveTo(cx + off, cy, ex + off, ey);
+        ctx.stroke();
+      }
+    }
+
+    // Fine sparkling alpine snow-crystal micro-grain & subtle packed ski-boot texture
+    for (let i = 0; i < 14000; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      ctx.fillStyle =
+        rand() > 0.42 ? 'rgba(255, 255, 255, 0.42)' : 'rgba(154, 180, 218, 0.2)';
+      ctx.fillRect(x, y, 2.2, 2.2);
     }
   } else {
     // High-res concrete industrial hangar floor slabs, expansion joints, oil stains & aggregate speckle
@@ -3350,4 +3412,883 @@ export function createSoftPuffTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Bursa/Uludağ Snow-Blanketed Alpine Mountain Ridge Texture (1024x512):
+ * Bright sunlit snowfields, cool cobalt shadow valleys, ski runs & dark evergreen fir clusters along lower slopes.
+ */
+export function createSnowyMountainTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(8816);
+
+  const grad = ctx.createLinearGradient(0, h, 0, 0);
+  grad.addColorStop(0.0, '#C5D8EC');
+  grad.addColorStop(0.28, '#DCE8F6');
+  grad.addColorStop(0.65, '#EDF4FC');
+  grad.addColorStop(1.0, '#F8FBFF');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Sculpted diagonal alpine snow gullies, blue-violet mountain shadows & sunlit snow cornices
+  for (let i = 0; i < 140; i++) {
+    const x = rand() * w;
+    const y = rand() * h * 0.85;
+    const len = 60 + rand() * 185;
+    const dir = rand() > 0.45 ? 1 : -1;
+    const isShadow = rand() > 0.44;
+    ctx.strokeStyle = isShadow
+      ? 'rgba(130, 162, 202, 0.34)'
+      : 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 6 + rand() * 24;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dir * (40 + rand() * 95), y + len);
+    ctx.stroke();
+  }
+
+  // Exposed dark alpine granite cliff streaks high up the Uludağ ridge
+  for (let i = 0; i < 54; i++) {
+    const x = rand() * w;
+    const y = h * (0.14 + rand() * 0.42);
+    ctx.strokeStyle = 'rgba(78, 96, 118, 0.36)';
+    ctx.lineWidth = 3 + rand() * 9;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 48, y + 14 + rand() * 34);
+    ctx.stroke();
+  }
+
+  // Dark snow-dusted pine forest belts clinging to the lower/mid Uludağ slopes (exact match to Uludağ photo!)
+  for (let cluster = 0; cluster < 26; cluster++) {
+    const cx = rand() * w;
+    const cy = h * (0.58 + rand() * 0.36);
+    const cw = 36 + rand() * 95;
+    const ch = 18 + rand() * 52;
+    for (let t = 0; t < 160; t++) {
+      const tx = cx + (rand() - 0.5) * cw;
+      const ty = cy + (rand() - 0.5) * ch;
+      ctx.fillStyle = rand() > 0.32 ? 'rgba(32, 54, 48, 0.58)' : 'rgba(54, 82, 70, 0.45)';
+      ctx.fillRect(tx, ty, 2.6 + rand() * 3.2, 4.5 + rand() * 7.5);
+      if (rand() > 0.58) {
+        ctx.fillStyle = 'rgba(238, 246, 255, 0.52)';
+        ctx.fillRect(tx, ty, 2.2, 2.2);
+      }
+    }
+  }
+
+  return finalizeTexture(canvas, anisotropy, 4, 1, true);
+}
+
+/**
+ * Heavy Snow-Laden Uludağ Alpine Fir / Spruce Bough Alpha-Cutout Texture (512x512).
+ */
+export function createSnowyPineBoughTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(5519);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Dark woody central bough stem
+  ctx.strokeStyle = '#33261E';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.5, size * 0.96);
+  ctx.lineTo(size * 0.5, size * 0.16);
+  ctx.stroke();
+
+  // Deep winter alpine spruce needle sprays
+  const branches = 26;
+  for (let b = 0; b < branches; b++) {
+    const frac = b / (branches - 1);
+    const by = size * (0.9 - frac * 0.74);
+    const span = size * (0.44 * (1 - frac * 0.68) + 0.08);
+    for (const side of [-1, 1]) {
+      const tipX = size * 0.5 + side * span * (0.85 + rand() * 0.22);
+      const tipY = by - span * (0.24 + rand() * 0.22);
+
+      ctx.strokeStyle = rand() > 0.4 ? '#1B3A2C' : '#244A39';
+      ctx.lineWidth = 6 + (1 - frac) * 5;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, by);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+
+      // Fine radiating dark evergreen needles
+      for (let n = 0; n < 18; n++) {
+        const nf = n / 17;
+        const nx = size * 0.5 + (tipX - size * 0.5) * nf;
+        const ny = by + (tipY - by) * nf;
+        const nLen = 14 + rand() * 18;
+        const nAng = (side > 0 ? -0.55 : Math.PI + 0.55) + (rand() - 0.5) * 1.1;
+        ctx.strokeStyle = rand() > 0.5 ? '#163125' : '#295340';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(nx, ny);
+        ctx.lineTo(nx + Math.cos(nAng) * nLen, ny + Math.sin(nAng) * nLen);
+        ctx.stroke();
+      }
+
+      // Crisp clumps of fresh white alpine snow resting along the upper edge of every pine bough!
+      for (let s = 0; s < 5; s++) {
+        const sf = 0.2 + s * 0.18;
+        const sx = size * 0.5 + (tipX - size * 0.5) * sf;
+        const sy = by + (tipY - by) * sf - 5;
+        const sr = 10 + rand() * 11 * (1 - frac * 0.45);
+        const sg = ctx.createRadialGradient(sx, sy - 2, 1, sx, sy, sr);
+        sg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+        sg.addColorStop(0.65, 'rgba(226, 239, 252, 0.88)');
+        sg.addColorStop(1, 'rgba(210, 228, 248, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, sr * 1.18, sr * 0.72, side * -0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, false);
+}
+
+/**
+ * Uludağ Oteller Bölgesi Ski-Resort Alpine Hotel Facade Texture (512x512):
+ * Crisp daytime Uludağ hotel exterior (cedar timber, slate stone, cream stucco) with neat recessed dark alpine windows & snow-banked plinth.
+ */
+export function createAlpineHotelFacadeTexture(
+  wallColor: string,
+  trimColor: string,
+  anisotropy: number,
+  verticalCladding = false
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(wallColor.charCodeAt(1) * 131 + (verticalCladding ? 97 : 47));
+
+  ctx.fillStyle = wallColor;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical timber/panel ribbing (iconic left cedar hotel in Uludağ photo) or fine masonry texture
+  if (verticalCladding) {
+    for (let x = 0; x < size; x += 8) {
+      ctx.fillStyle = x % 16 === 0 ? 'rgba(30, 18, 10, 0.14)' : 'rgba(255, 245, 232, 0.06)';
+      ctx.fillRect(x, 0, 2, size);
+    }
+  } else {
+    for (let i = 0; i < 3600; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(20,28,40,0.055)';
+      ctx.fillRect(rand() * size, rand() * size, 3, 3);
+    }
+  }
+
+  const rows = 5;
+  const cols = 9;
+  const rowH = (size - 52) / rows;
+  const colW = size / cols;
+
+  // Ground-floor stone alpine plinth & bright snow drift banked against hotel base
+  ctx.fillStyle = '#4E5866';
+  ctx.fillRect(0, size - 52, size, 52);
+  const snowGrad = ctx.createLinearGradient(0, size - 24, 0, size);
+  snowGrad.addColorStop(0, 'rgba(240, 246, 255, 0)');
+  snowGrad.addColorStop(1, 'rgba(240, 246, 255, 0.94)');
+  ctx.fillStyle = snowGrad;
+  ctx.fillRect(0, size - 24, size, 24);
+
+  for (let r = 0; r < rows; r++) {
+    const ry = 14 + r * rowH;
+    ctx.fillStyle = trimColor;
+    ctx.fillRect(0, ry + rowH - 7, size, 4);
+
+    for (let c = 0; c < cols; c++) {
+      const wx = c * colW + 10;
+      const wy = ry + 10;
+      const ww = colW - 20;
+      const wh = rowH - 25;
+
+      // Crisp recessed dark window frame
+      ctx.fillStyle = '#1E2733';
+      ctx.fillRect(wx - 1.5, wy - 1.5, ww + 3, wh + 3);
+
+      // Authentic daytime Uludağ blue-sky glass reflection (rare subtle warm room interior)
+      const wg = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+      if (rand() < 0.08) {
+        wg.addColorStop(0, '#9E8568');
+        wg.addColorStop(1, '#584839');
+      } else {
+        wg.addColorStop(0, '#5A799C');
+        wg.addColorStop(0.5, '#2C3F56');
+        wg.addColorStop(1, '#192434');
+      }
+      ctx.fillStyle = wg;
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // Crisp white/silver window mullion divider
+      ctx.fillStyle = 'rgba(222, 232, 244, 0.65)';
+      ctx.fillRect(wx + ww * 0.5 - 0.8, wy, 1.6, wh);
+      ctx.fillRect(wx, wy + wh * 0.56, ww, 1.4);
+    }
+  }
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Red/white/yellow Uludağ Ski-Lift Station & Café Pavilion signage texture (exact center-left landmark in photo!).
+ */
+export function createUludagSignTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#B91C1C';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#FACC15';
+  ctx.fillRect(0, 0, w, 12);
+  ctx.fillRect(0, h - 12, w, 12);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 50px "Barlow Condensed", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ULUDAĞ · TELESKİ & KAFE', w * 0.5, h * 0.52);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, false);
+}
+
+/**
+ * 1:1 Photo-Matched Curved Uludağ Mountain Massif & Winter Sky Backdrop Texture (2048x1024).
+ * Renders an immediate matching alpine snow-ridge fallback, then seamlessly composites the actual
+ * uploaded Uludağ photo's sky, snow massif, left pine forest hillside & right alpine slope with
+ * feathered transparent edges so it blends invisibly into the 3D sky dome and 3D snow valley!
+ */
+export function createUludagPhotoBackdropTexture(
+  photoUrl: string,
+  anisotropy: number
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const drawFeatherMask = () => {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+
+    // Top-to-bottom vertical feather (smoothly merges into cobalt winter sky above and snow below)
+    const vMask = ctx.createLinearGradient(0, 0, 0, h);
+    vMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+    vMask.addColorStop(0.14, 'rgba(255,255,255,1)');
+    vMask.addColorStop(0.86, 'rgba(255,255,255,1)');
+    vMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = vMask;
+    ctx.fillRect(0, 0, w, h);
+
+    // Left-to-right horizontal edge feather (melts invisibly into the surrounding 3D snowy mountain ring)
+    const hMask = ctx.createLinearGradient(0, 0, w, 0);
+    hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+    hMask.addColorStop(0.09, 'rgba(255,255,255,1)');
+    hMask.addColorStop(0.91, 'rgba(255,255,255,1)');
+    hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hMask;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.restore();
+  };
+
+  // Instant clean winter fallback while the local Uludağ photo decodes (typically <10ms)
+  const fallbackSky = ctx.createLinearGradient(0, 0, 0, h);
+  fallbackSky.addColorStop(0, '#5A8FD0');
+  fallbackSky.addColorStop(0.42, '#C8DEF4');
+  fallbackSky.addColorStop(0.55, '#F3F7FD');
+  fallbackSky.addColorStop(1, '#DCE8F6');
+  ctx.fillStyle = fallbackSky;
+  ctx.fillRect(0, 0, w, h);
+  drawFeatherMask();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.min(16, Math.max(1, anisotropy));
+  tex.needsUpdate = true;
+
+  if (typeof Image !== 'undefined') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.clearRect(0, 0, w, h);
+      // Crop the iconic upper sky + full sweeping Uludağ snow mountain massif + forest hillsides (top 54% of photo)
+      // so the real 3D hotels, yellow lift station & playable 3D ski slope sit cleanly in front with true 3D depth!
+      const srcH = Math.round(img.naturalHeight * 0.54);
+      ctx.drawImage(img, 0, 0, img.naturalWidth, srcH, 0, 0, w, h);
+
+      // Gently harmonize the lower 16% into clean snow-white so hotel rooftops sit cleanly against snowy foothills
+      const snowBlend = ctx.createLinearGradient(0, h * 0.82, 0, h);
+      snowBlend.addColorStop(0, 'rgba(232, 240, 250, 0)');
+      snowBlend.addColorStop(1, 'rgba(232, 240, 250, 0.85)');
+      ctx.fillStyle = snowBlend;
+      ctx.fillRect(0, h * 0.82, w, h * 0.18);
+
+      drawFeatherMask();
+      tex.needsUpdate = true;
+    };
+    img.src = photoUrl;
+  }
+
+  return tex;
+}
+
+/**
+ * Helper to splash vivid neon paintball hits + gravity drips onto a 2D canvas texture.
+ */
+function paintNeonSplatters(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  count: number,
+  seedOffset = 0
+): void {
+  const neonColors = ['#00F0FF', '#FF2A85', '#B8FF00', '#FF6B00', '#38BDF8', '#E879F9'];
+  let s = 4817 + seedOffset * 913;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  for (let i = 0; i < count; i++) {
+    const cx = (0.1 + rnd() * 0.8) * w;
+    const cy = (0.14 + rnd() * 0.72) * h;
+    const r = (0.028 + rnd() * 0.048) * Math.min(w, h);
+    const col = neonColors[Math.floor(rnd() * neonColors.length)];
+
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radial impact spikes & satellite droplets
+    const lobes = 7 + Math.floor(rnd() * 6);
+    for (let k = 0; k < lobes; k++) {
+      const ang = (k / lobes) * Math.PI * 2 + rnd() * 0.5;
+      const dist = r * (0.75 + rnd() * 1.1);
+      const lr = r * (0.14 + rnd() * 0.34);
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, lr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Frozen paint drip running downward
+    const dripLen = r * (1.2 + rnd() * 2.2);
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.28, cy + r * 0.4);
+    ctx.lineTo(cx + r * 0.28, cy + r * 0.4);
+    ctx.lineTo(cx + r * 0.09, cy + dripLen);
+    ctx.arc(cx, cy + dripLen, r * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glossy specular highlight dot on wet frozen paint
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
+ * Sparkling Alpine Snow Cap PBR Texture Set (diffuse map + wind-drift bumpMap + crystal-glint roughnessMap).
+ */
+export function createSnowSparklePBRMaps(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+
+  // 1. Snow albedo with soft wind-sculpted blue-white sastrugi drifts
+  const mapC = document.createElement('canvas');
+  mapC.width = size;
+  mapC.height = size;
+  const mCtx = mapC.getContext('2d')!;
+  mCtx.fillStyle = '#F2F7FD';
+  mCtx.fillRect(0, 0, size, size);
+
+  let s = 1337;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  for (let i = 0; i < 65; i++) {
+    const y = rnd() * size;
+    const h = 10 + rnd() * 34;
+    const grad = mCtx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, 'rgba(205, 224, 245, 0)');
+    grad.addColorStop(0.5, `rgba(196, 218, 242, ${0.14 + rnd() * 0.16})`);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    mCtx.fillStyle = grad;
+    mCtx.fillRect(0, y, size, h);
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    mCtx.fillStyle = rnd() > 0.35 ? 'rgba(255,255,255,0.92)' : 'rgba(186,214,242,0.45)';
+    mCtx.fillRect(x, y, 1.5, 1.5);
+  }
+
+  // 2. Wind-ripple snow bumpMap
+  const bumpC = document.createElement('canvas');
+  bumpC.width = size;
+  bumpC.height = size;
+  const bCtx = bumpC.getContext('2d')!;
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 80; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rx = 28 + rnd() * 90;
+    const ry = 8 + rnd() * 24;
+    const v = Math.floor(110 + rnd() * 55);
+    const g = bCtx.createRadialGradient(x, y, 1, x, y, rx);
+    g.addColorStop(0, `rgba(${v},${v},${v},0.45)`);
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    bCtx.save();
+    bCtx.translate(x, y);
+    bCtx.scale(1, ry / rx);
+    bCtx.fillStyle = g;
+    bCtx.beginPath();
+    bCtx.arc(0, 0, rx, 0, Math.PI * 2);
+    bCtx.fill();
+    bCtx.restore();
+  }
+  for (let i = 0; i < 3200; i++) {
+    const v = 100 + Math.floor(rnd() * 65);
+    bCtx.fillStyle = `rgb(${v},${v},${v})`;
+    bCtx.fillRect(rnd() * size, rnd() * size, 2, 2);
+  }
+
+  // 3. RoughnessMap: matte packed snow (~0.83) speckled with crisp low-roughness ice-crystal glints (~0.14)
+  const roughC = document.createElement('canvas');
+  roughC.width = size;
+  roughC.height = size;
+  const rCtx = roughC.getContext('2d')!;
+  rCtx.fillStyle = 'rgb(212,212,212)';
+  rCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 48; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rad = 18 + rnd() * 52;
+    const g = rCtx.createRadialGradient(x, y, 1, x, y, rad);
+    g.addColorStop(0, 'rgba(125,125,125,0.45)');
+    g.addColorStop(1, 'rgba(212,212,212,0)');
+    rCtx.fillStyle = g;
+    rCtx.beginPath();
+    rCtx.arc(x, y, rad, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+  for (let i = 0; i < 1600; i++) {
+    const v = 24 + Math.floor(rnd() * 38);
+    rCtx.fillStyle = `rgb(${v},${v},${v})`;
+    rCtx.fillRect(rnd() * size, rnd() * size, 2, 2);
+  }
+
+  const map = finalizeTexture(mapC, anisotropy, 2, 2, true);
+  const bumpMap = finalizeTexture(bumpC, anisotropy, 2, 2, true);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  const roughnessMap = finalizeTexture(roughC, anisotropy, 2, 2, true);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  return { map, bumpMap, roughnessMap };
+}
+
+/**
+ * Wet / Frozen Icy Frost PBR Side Maps (bumpMap + roughnessMap) for winter cover vertical surfaces.
+ * Mixes matte hoarfrost crust with glossy wet-ice freeze-thaw glaze streaks.
+ */
+export function createIcyFrostSideMaps(anisotropy: number): {
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  let s = 9021;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+
+  const bumpC = document.createElement('canvas');
+  bumpC.width = size;
+  bumpC.height = size;
+  const bCtx = bumpC.getContext('2d')!;
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  const roughC = document.createElement('canvas');
+  roughC.width = size;
+  roughC.height = size;
+  const rCtx = roughC.getContext('2d')!;
+  rCtx.fillStyle = 'rgb(208,208,208)';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Glossy wet-ice melt streaks running down from top snow cap
+  for (let i = 0; i < 75; i++) {
+    const x = rnd() * size;
+    const w = 4 + rnd() * 18;
+    const len = 90 + rnd() * 340;
+    const rGrad = rCtx.createLinearGradient(0, 0, 0, len);
+    rGrad.addColorStop(0, 'rgba(32,32,32,0.88)');
+    rGrad.addColorStop(0.55, 'rgba(68,68,68,0.62)');
+    rGrad.addColorStop(1, 'rgba(208,208,208,0)');
+    rCtx.fillStyle = rGrad;
+    rCtx.fillRect(x, 0, w, len);
+
+    const bGrad = bCtx.createLinearGradient(0, 0, 0, len);
+    bGrad.addColorStop(0, 'rgba(200,200,200,0.55)');
+    bGrad.addColorStop(1, 'rgba(128,128,128,0)');
+    bCtx.fillStyle = bGrad;
+    bCtx.fillRect(x, 0, w * 0.75, len);
+  }
+
+  // Hoarfrost & pitted ice roughness patches
+  for (let i = 0; i < 65; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rad = 16 + rnd() * 44;
+    const glossy = rnd() > 0.48;
+    const rv = glossy ? 48 : 235;
+    const g = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, `rgba(${rv},${rv},${rv},0.65)`);
+    g.addColorStop(1, 'rgba(180,180,180,0)');
+    rCtx.fillStyle = g;
+    rCtx.beginPath();
+    rCtx.arc(x, y, rad, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  for (let i = 0; i < 2800; i++) {
+    const v = 90 + Math.floor(rnd() * 90);
+    bCtx.fillStyle = `rgb(${v},${v},${v})`;
+    bCtx.fillRect(rnd() * size, rnd() * size, 2, 2);
+  }
+
+  const bumpMap = finalizeTexture(bumpC, anisotropy, 1, 1, true);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  const roughnessMap = finalizeTexture(roughC, anisotropy, 1, 1, true);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  return { bumpMap, roughnessMap };
+}
+
+/**
+ * Alpine Ski-Resort Orange-and-Black Safety Netting Texture (diamond mesh + black reinforced border straps).
+ */
+export function createSkiSafetyNetTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // High-visibility alpine safety orange diamond weave
+  ctx.strokeStyle = '#FF5500';
+  ctx.lineWidth = 7;
+  const step = 32;
+  for (let i = -size; i <= size * 2; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(i, size);
+    ctx.lineTo(i + size, 0);
+    ctx.stroke();
+  }
+
+  // Secondary interwoven dark charcoal reinforcement cords
+  ctx.strokeStyle = '#181C22';
+  ctx.lineWidth = 4;
+  for (let i = -size + step * 0.5; i <= size * 2; i += step * 2) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, size);
+    ctx.lineTo(i + size, 0);
+    ctx.stroke();
+  }
+
+  // Heavy matte-black ski-resort safety top/mid/bottom webbing bands
+  ctx.fillStyle = '#171A20';
+  ctx.fillRect(0, 0, size, 32);
+  ctx.fillRect(0, size - 32, size, 32);
+  ctx.fillRect(0, size * 0.47, size, 22);
+
+  // Orange hazard stripe down center of webbing
+  ctx.fillStyle = '#FF6A00';
+  ctx.fillRect(0, 10, size, 10);
+  ctx.fillRect(0, size - 20, size, 10);
+
+  // Metal grommet rings along top & bottom border
+  for (let gx = 32; gx < size; gx += 64) {
+    for (const gy of [16, size - 16]) {
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  paintNeonSplatters(ctx, size, size, 4, 21);
+
+  return finalizeTexture(canvas, anisotropy, 2, 1, true);
+}
+
+/**
+ * Heavy Orange/Yellow & Black Warning-Striped Snowplow / Ski-Slope Hazard Barrier Texture
+ * complete with frost crust, metallic scratches & vibrant neon paintball splatters.
+ */
+export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#F59E0B';
+  ctx.fillRect(0, 0, w, h);
+
+  const stripeW = 42;
+  for (let x = -h; x < w + h; x += stripeW * 2) {
+    ctx.fillStyle = '#181C22';
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + stripeW, 0);
+    ctx.lineTo(x + stripeW - h * 0.72, h);
+    ctx.lineTo(x - h * 0.72, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#FF5E00';
+    ctx.beginPath();
+    ctx.moveTo(x + stripeW, 0);
+    ctx.lineTo(x + stripeW + 14, 0);
+    ctx.lineTo(x + stripeW + 14 - h * 0.72, h);
+    ctx.lineTo(x + stripeW - h * 0.72, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Heavy top & bottom dark iron rail flanges with rivet bolts
+  ctx.fillStyle = '#252B33';
+  ctx.fillRect(0, 0, w, 24);
+  ctx.fillRect(0, h - 26, w, 26);
+  for (let rx = 24; rx < w; rx += 48) {
+    ctx.fillStyle = '#64748B';
+    ctx.beginPath();
+    ctx.arc(rx, 12, 4, 0, Math.PI * 2);
+    ctx.arc(rx, h - 13, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Winter salt & frost crust along top & bottom rims
+  const topFrost = ctx.createLinearGradient(0, 0, 0, 58);
+  topFrost.addColorStop(0, 'rgba(235, 246, 255, 0.72)');
+  topFrost.addColorStop(1, 'rgba(235, 246, 255, 0)');
+  ctx.fillStyle = topFrost;
+  ctx.fillRect(0, 0, w, 58);
+
+  const botFrost = ctx.createLinearGradient(0, h - 70, 0, h);
+  botFrost.addColorStop(0, 'rgba(220, 236, 252, 0)');
+  botFrost.addColorStop(1, 'rgba(225, 240, 255, 0.78)');
+  ctx.fillStyle = botFrost;
+  ctx.fillRect(0, h - 70, w, 70);
+
+  paintNeonSplatters(ctx, w, h, 7, 44);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, false);
+}
+
+/**
+ * Weathered Alpine Wooden Ski-Resort Equipment Crate Texture with frost rim, stenciled markings & neon paint splatters.
+ */
+export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#8C6B4A';
+  ctx.fillRect(0, 0, size, size);
+
+  let s = 3311;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  const planks = 6;
+  const ph = size / planks;
+  for (let i = 0; i < planks; i++) {
+    const shade = Math.floor((rnd() - 0.5) * 24);
+    ctx.fillStyle = `rgb(${138 + shade}, ${105 + shade}, ${72 + shade})`;
+    ctx.fillRect(0, i * ph + 2, size, ph - 4);
+    ctx.strokeStyle = 'rgba(42, 28, 16, 0.22)';
+    ctx.lineWidth = 1.5;
+    for (let g = 0; g < 9; g++) {
+      const gy = i * ph + 5 + rnd() * (ph - 10);
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(size, gy + (rnd() - 0.5) * 5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#3B2818';
+    ctx.fillRect(0, i * ph, size, 4);
+  }
+
+  ctx.fillStyle = '#EA580C';
+  ctx.fillRect(18, 18, 84, 18);
+  ctx.fillRect(size - 102, size - 36, 84, 18);
+  ctx.fillStyle = 'rgba(24, 28, 34, 0.82)';
+  ctx.font = '800 44px "Barlow Condensed", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ULUDAĞ · SKI', size * 0.5, size * 0.46);
+  ctx.font = '700 24px monospace';
+  ctx.fillText('PİST EKİPMAN · #04', size * 0.5, size * 0.58);
+
+  const frostTop = ctx.createLinearGradient(0, 0, 0, 56);
+  frostTop.addColorStop(0, 'rgba(232, 244, 255, 0.65)');
+  frostTop.addColorStop(1, 'rgba(232, 244, 255, 0)');
+  ctx.fillStyle = frostTop;
+  ctx.fillRect(0, 0, size, 56);
+
+  paintNeonSplatters(ctx, size, size, 6, 77);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, false);
+}
+
+/**
+ * Frosted Snow-Dusted Mountain Fuel Barrel Texture with hazard band, ice drips & vibrant neon paintball splatters.
+ */
+export function createFrostedFuelDrumTexture(
+  anisotropy: number,
+  variant: 'red' | 'yellow' | 'blue'
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const baseHex =
+    variant === 'red' ? '#B93326' : variant === 'yellow' ? '#D99116' : '#2C5982';
+  const bandHex =
+    variant === 'red' ? '#FACC15' : variant === 'yellow' ? '#1E242B' : '#F97316';
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  let s = variant === 'red' ? 701 : variant === 'yellow' ? 1409 : 2113;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  for (let i = 0; i < 140; i++) {
+    ctx.fillStyle =
+      rnd() > 0.5 ? 'rgba(20, 26, 34, 0.14)' : 'rgba(220, 236, 252, 0.12)';
+    ctx.fillRect(rnd() * size, rnd() * size, 2 + rnd() * 6, 30 + rnd() * 140);
+  }
+
+  ctx.fillStyle = bandHex;
+  ctx.fillRect(0, size * 0.42, size, size * 0.16);
+  ctx.fillStyle = '#181C22';
+  ctx.fillRect(0, size * 0.42, size, 5);
+  ctx.fillRect(0, size * 0.58 - 5, size, 5);
+
+  const topIce = ctx.createLinearGradient(0, 0, 0, 128);
+  topIce.addColorStop(0, 'rgba(240, 248, 255, 0.92)');
+  topIce.addColorStop(0.45, 'rgba(214, 234, 252, 0.48)');
+  topIce.addColorStop(1, 'rgba(214, 234, 252, 0)');
+  ctx.fillStyle = topIce;
+  ctx.fillRect(0, 0, size, 128);
+
+  for (let d = 0; d < 28; d++) {
+    const dx = rnd() * size;
+    const dl = 45 + rnd() * 145;
+    const dw = 5 + rnd() * 12;
+    ctx.fillStyle = 'rgba(226, 242, 255, 0.62)';
+    ctx.beginPath();
+    ctx.moveTo(dx - dw * 0.5, 0);
+    ctx.lineTo(dx + dw * 0.5, 0);
+    ctx.lineTo(dx, dl);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const botIce = ctx.createLinearGradient(0, size - 90, 0, size);
+  botIce.addColorStop(0, 'rgba(232, 244, 255, 0)');
+  botIce.addColorStop(1, 'rgba(236, 246, 255, 0.85)');
+  ctx.fillStyle = botIce;
+  ctx.fillRect(0, size - 90, size, 90);
+
+  paintNeonSplatters(ctx, size, size, 6, variant === 'red' ? 11 : variant === 'yellow' ? 33 : 55);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Soft Feathered Contact AO Shadow Texture (cool alpine blue-gray on snow, dark earth on woodland).
+ */
+export function createSoftContactShadowTexture(isSnow: boolean): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const g = ctx.createRadialGradient(cx, cy, size * 0.14, cx, cy, size * 0.5);
+  if (isSnow) {
+    g.addColorStop(0.0, 'rgba(38, 66, 108, 0.56)');
+    g.addColorStop(0.52, 'rgba(58, 88, 132, 0.34)');
+    g.addColorStop(0.82, 'rgba(84, 114, 156, 0.12)');
+    g.addColorStop(1.0, 'rgba(98, 128, 170, 0.0)');
+  } else {
+    g.addColorStop(0.0, 'rgba(11, 15, 8, 0.44)');
+    g.addColorStop(0.58, 'rgba(11, 15, 8, 0.24)');
+    g.addColorStop(1.0, 'rgba(11, 15, 8, 0.0)');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+
 

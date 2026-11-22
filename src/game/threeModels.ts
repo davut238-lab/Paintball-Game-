@@ -8,6 +8,15 @@ import {
   WORLD_WIDTH,
 } from './arenas';
 import {
+  HUT_DOOR_HALF_RATIO,
+  HUT_DOOR_TOP_M,
+  HUT_EAVE_HEIGHT_M,
+  HUT_WALL_THICKNESS_2D,
+  HUT_WINDOW_HALF_RATIO,
+  HUT_WINDOW_SILL_M,
+  HUT_WINDOW_TOP_M,
+} from './physics';
+import {
   createArenaFloorTexture,
   createBirchBarkTexture,
   createBrushwoodCamoTexture,
@@ -18,8 +27,10 @@ import {
   createFabricBumpMap,
   createForestFernTexture,
   createForestFloorBumpMap,
+  createFrostedFuelDrumTexture,
   createGrassBladeTexture,
   createHeadwrapTexture,
+  createIcyFrostSideMaps,
   createLeafCanopyVolumeTexture,
   createLogEndTexture,
   createMarkerBodyTexture,
@@ -36,6 +47,12 @@ import {
   createPineBoughTexture,
   createRockBumpMap,
   createRustyBarrelTexture,
+  createSkiCrateTexture,
+  createSkiSafetyNetTexture,
+  createSnowplowHazardBarrierTexture,
+  createSnowSparklePBRMaps,
+  createSnowyPineBoughTexture,
+  createSoftContactShadowTexture,
   createSunbeamTexture,
   createTerrainDetailTexture,
   createTreeBarkBumpMap,
@@ -65,18 +82,18 @@ export function to2DY(wz: number): number {
 }
 
 export function getBunker3DHeight(b: BunkerDef): number {
-  if (b.kind === 'hut') return 2.58;
-  if (b.kind === 'shield') return 1.78;
+  if (b.kind === 'hut') return 3.15;
+  if (b.kind === 'shield') return b.tall ? 1.78 : 1.38;
   if (b.kind === 'spool') return 1.18;
-  if (b.kind === 'tires') return 1.18;
+  if (b.kind === 'tires') return b.tall ? 1.54 : 1.24;
   if (b.kind === 'tree') return 6.0;
   if (b.kind === 'snake') return 1.12;
-  if (b.kind === 'barrel') return 1.24;
+  if (b.kind === 'barrel') return 1.26;
   if (b.kind === 'concrete') return 1.46;
-  if (b.kind === 'log') return b.tall ? 1.62 : 1.16;
-  if (b.kind === 'rock') return b.tall ? Math.max(1.72, b.heightFactor * 0.072) : 1.28;
+  if (b.kind === 'log') return b.tall ? 1.62 : 1.22;
+  if (b.kind === 'rock') return b.tall ? Math.max(1.72, b.heightFactor * 0.072) : 1.32;
+  if (b.kind === 'crate') return b.tall ? Math.max(1.75, b.heightFactor * 0.078) : 1.32;
   if (!b.tall) return 1.2;
-  if (b.kind === 'crate') return Math.max(1.75, b.heightFactor * 0.078);
   return Math.max(2.05, b.heightFactor * 0.084);
 }
 
@@ -2478,6 +2495,7 @@ export function createPowerUpRig(kind: PowerUpKind): PowerUpRig {
 export interface ArenaEnvironmentRig {
   group: THREE.Group;
   skyTexture?: THREE.CanvasTexture;
+  update?: (elapsedTime: number) => void;
   dispose: () => void;
 }
 
@@ -2659,6 +2677,7 @@ export function createArenaEnvironment(
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
   let skyTexture: THREE.CanvasTexture | undefined;
+  let arenaUpdate: ((elapsedTime: number) => void) | undefined;
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -2688,6 +2707,7 @@ export function createArenaEnvironment(
 
   const isIndoor = arena.id === 'cqb_hangar';
   const isSunset = arena.id === 'champions_dome';
+  const isSnow = arena.id === 'bursa_uludag';
   const phaseSeed = arena.levelNumber * 1.73;
 
   // Realistic asymmetric mountain-valley terrain height function:
@@ -2696,6 +2716,9 @@ export function createArenaEnvironment(
   const apronHalfX = fieldW * 0.5 + 8.5;
   const apronHalfZ = fieldD * 0.5 + 8.5;
   const getValleyHeight = (x: number, z: number): number => {
+    // On Bursa/Uludağ keep the outer snow piste completely flat so the original TextureLoader photo sits cleanly on the horizon
+    if (isSnow) return 0;
+
     const ox = Math.max(0, Math.abs(x) - apronHalfX);
     const oz = Math.max(0, Math.abs(z) - apronHalfZ);
     const edgeDist = Math.hypot(ox, oz);
@@ -2821,14 +2844,34 @@ export function createArenaEnvironment(
       metalness: 0.06,
     })
   );
-  const pineBoughTex = trackTex(createPineBoughTexture(anisotropy));
+  const pineBoughTex = trackTex(
+    isSnow ? createSnowyPineBoughTexture(anisotropy) : createPineBoughTexture(anisotropy)
+  );
   const pineFoliageMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: pineBoughTex,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: isSnow ? 0.78 : 0.88,
       metalness: 0.0,
+    })
+  );
+  const snowSparkleMaps = isSnow ? createSnowSparklePBRMaps(anisotropy) : null;
+  if (snowSparkleMaps) {
+    trackTex(snowSparkleMaps.map);
+    trackTex(snowSparkleMaps.bumpMap);
+    trackTex(snowSparkleMaps.roughnessMap);
+  }
+  const snowCapMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4f9ff,
+      map: snowSparkleMaps ? snowSparkleMaps.map : null,
+      bumpMap: snowSparkleMaps ? snowSparkleMaps.bumpMap : floorBump,
+      bumpScale: 0.032,
+      roughnessMap: snowSparkleMaps ? snowSparkleMaps.roughnessMap : null,
+      roughness: isSnow ? 0.92 : 0.72,
+      metalness: 0.05,
+      envMapIntensity: 1.05,
     })
   );
   const sharedPineTierGeos = [
@@ -2842,13 +2885,15 @@ export function createArenaEnvironment(
   // 0. Natural Sun-Aligned 2K Sky Dome + Two Layered Textured Alpine Mountain Ranges (outdoor arenas)
   if (!isIndoor) {
     // Horizon colors matched 1:1 with engine.ts scene.fog so distant ranges melt seamlessly into sky haze
-    const skyColors: [string, string, string, string, string] = isSunset
-      ? ['#24375C', '#6E6185', '#DF986A', '#2B3325', '#FFE2A0']
-      : arena.id === 'woodland_fort'
-        ? ['#28598A', '#679BC0', '#C2D7DC', '#263622', '#FFF5D8']
-        : arena.id === 'pro_speedball'
-          ? ['#1B58A6', '#589BE0', '#CBE2F2', '#2E4A29', '#FFFCE8']
-          : ['#215CA6', '#619FD8', '#CDDDE2', '#2D3B24', '#FFF5D6'];
+    const skyColors: [string, string, string, string, string] = isSnow
+      ? ['#3A72C0', '#7AB0E6', '#DCEAF8', '#D0E2F5', '#FFFFFF']
+      : isSunset
+        ? ['#24375C', '#6E6185', '#DF986A', '#2B3325', '#FFE2A0']
+        : arena.id === 'woodland_fort'
+          ? ['#28598A', '#679BC0', '#C2D7DC', '#263622', '#FFF5D8']
+          : arena.id === 'pro_speedball'
+            ? ['#1B58A6', '#589BE0', '#CBE2F2', '#2E4A29', '#FFFCE8']
+            : ['#215CA6', '#619FD8', '#CDDDE2', '#2D3B24', '#FFF5D6'];
 
     const skyTex = trackTex(
       createNaturalSkyTexture(
@@ -2872,93 +2917,278 @@ export function createArenaEnvironment(
     const skyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(290, 44, 26)), skyMat);
     group.add(skyDome);
 
-    // Textured Stratified Mountain Slope Material for both parallax mountain ranges
-    const mountainTex = trackTex(createMountainSlopeTexture(isSunset, anisotropy));
-    const buildMountainRange = (
-      innerRad: number,
-      outerRad: number,
-      maxHeight: number,
-      seedOffset: number,
-      tintHex: number,
-      baseYOffset: number
-    ) => {
-      const segs = 96;
-      const geo = trackGeo(new THREE.CylinderGeometry(innerRad, outerRad, maxHeight, segs, 6, true));
-      const rPos = geo.attributes.position as THREE.BufferAttribute;
-      const rColors = new Float32Array(rPos.count * 3);
-      const baseTint = new THREE.Color(tintHex);
-      const lowTint = baseTint.clone().multiplyScalar(0.76);
-      const peakTint = baseTint.clone().multiplyScalar(1.12);
-      const tmpRCol = new THREE.Color();
-
-      for (let i = 0; i < rPos.count; i++) {
-        const vx = rPos.getX(i);
-        const vy = rPos.getY(i);
-        const vz = rPos.getZ(i);
-        const ang = Math.atan2(vz, vx);
-        const hNorm = Math.max(0, Math.min(1, (vy + maxHeight * 0.5) / maxHeight));
-
-        // Ridged multi-octave mountain silhouette (sharp natural crests, asymmetric saddles & valleys)
-        const r1 = 1 - Math.abs(Math.sin(ang * 3 + phaseSeed + seedOffset));
-        const r2 = 1 - Math.abs(Math.cos(ang * 7 - phaseSeed * 0.9 + seedOffset * 1.4));
-        const r3 = 1 - Math.abs(Math.sin(ang * 13 + phaseSeed * 1.7 - seedOffset));
-        const r4 = Math.sin(ang * 23 + seedOffset * 2.1) * 0.5 + 0.5;
-        const peakProfile = 0.24 + r1 * 0.34 + r2 * 0.24 + r3 * 0.12 + r4 * 0.06;
-
-        const worldY =
-          hNorm <= 0.02
-            ? baseYOffset - 6
-            : baseYOffset + Math.pow(Math.max(0, hNorm), 1.08) * peakProfile * maxHeight;
-        const radJitter = 1 + Math.sin(ang * 6 + hNorm * 2.4 + seedOffset) * 0.05;
-        rPos.setXYZ(i, vx * radJitter, worldY, vz * radJitter);
-
-        tmpRCol.copy(lowTint).lerp(peakTint, hNorm);
-        rColors[i * 3] = tmpRCol.r;
-        rColors[i * 3 + 1] = tmpRCol.g;
-        rColors[i * 3 + 2] = tmpRCol.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(rColors, 3));
-      geo.computeVertexNormals();
-
-      const mat = trackMat(
-        new THREE.MeshStandardMaterial({
-          map: mountainTex,
-          vertexColors: true,
-          roughness: 0.98,
-          metalness: 0.0,
-          side: THREE.BackSide,
+    // Textured Stratified Mountain Slope Material for parallax mountain ranges (non-snow outdoor arenas)
+    if (isSnow) {
+      // Directly load the exact unmodified uploaded photo via THREE.TextureLoader (no redrawing, no cropping, no alteration!)
+      const photoTexSizeUniform = { value: new THREE.Vector2(681, 450) };
+      const textureLoader = new THREE.TextureLoader();
+      const originalSceneTex = trackTex(
+        textureLoader.load('/assets/aistudio/yeni_sahne.jpg', (loadedTex) => {
+          const img = loadedTex.image as HTMLImageElement | undefined;
+          if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+            photoTexSizeUniform.value.set(img.naturalWidth, img.naturalHeight);
+          }
         })
       );
-      const mesh = new THREE.Mesh(geo, mat);
-      group.add(mesh);
-    };
+      originalSceneTex.colorSpace = THREE.SRGBColorSpace;
+      originalSceneTex.wrapS = THREE.MirroredRepeatWrapping;
+      originalSceneTex.wrapT = THREE.ClampToEdgeWrapping;
+      // Disable mipmaps so oblique viewing angles never fall back to half-resolution mip levels
+      originalSceneTex.generateMipmaps = false;
+      originalSceneTex.minFilter = THREE.LinearFilter;
+      originalSceneTex.magFilter = THREE.LinearFilter;
+      originalSceneTex.anisotropy = Math.min(16, Math.max(1, anisotropy));
 
-    // Range 1: Near Forested Foothills (deep pine-covered slopes right behind the outer woods)
-    buildMountainRange(126, 146, 34, 0.4, isSunset ? 0x9c8e7c : 0x8ea48c, -1.5);
-    // Range 2: Far Hazy Alpine Peaks (tall craggy ridges receding into atmospheric horizon fog)
-    buildMountainRange(188, 212, 68, 2.35, isSunset ? 0xd0b09e : 0xb8cbd8, -2.5);
+      // Close-hug elliptical panoramic perimeter (rx=40m, rz=29m) safely clears all playable arena corners (28m x 16.8m)
+      // while bringing the surrounding Uludağ resort hotels & mountains nearly 2x closer and ~1.6x larger!
+      const rx = 40;
+      const rz = 29;
+      const segs = 128;
+      // Precompute exact cumulative arc length around the ellipse so all 4 panoramic sides have uniform horizontal scale
+      const cumArc = new Float64Array(segs + 1);
+      let prevEx = 0;
+      let prevEz = rz;
+      for (let j = 1; j <= segs; j++) {
+        const th = (j / segs) * Math.PI * 2;
+        const ex = Math.sin(th) * rx;
+        const ez = Math.cos(th) * rz;
+        cumArc[j] = cumArc[j - 1] + Math.hypot(ex - prevEx, ez - prevEz);
+        prevEx = ex;
+        prevEz = ez;
+      }
+      const totalPerimeter = cumArc[segs];
+      const cylH = 49.0; // Generous stately architectural scale keeping hotel roofs & windows large and prominent above snow bunkers
+      const photoCylGeo = trackGeo(new THREE.CylinderGeometry(1, 1, cylH, segs, 1, true));
+      const pPos = photoCylGeo.attributes.position as THREE.BufferAttribute;
+      const uvAttr = photoCylGeo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < pPos.count; i++) {
+        pPos.setX(i, pPos.getX(i) * rx);
+        pPos.setZ(i, pPos.getZ(i) * rz);
+        const uOrig = uvAttr.getX(i);
+        const segIdx = Math.min(segs, Math.max(0, Math.round(uOrig * segs)));
+        const sNorm = cumArc[segIdx] / totalPerimeter;
+        // Exact unmirrored left-to-right original photo across North (-Z), seamlessly mirrored across East/South/West
+        uvAttr.setX(i, (0.625 - sNorm) * 4);
+      }
+      pPos.needsUpdate = true;
+      uvAttr.needsUpdate = true;
+      photoCylGeo.computeVertexNormals();
+
+      const photoCylMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: originalSceneTex,
+          side: THREE.BackSide,
+          toneMapped: false,
+          fog: false,
+        })
+      );
+      // Real-time GPU 9-tap Catmull-Rom Bicubic + Dual-Scale Architectural Clarity & Edge Recovery
+      // Sharpens hotel facades, windows, roofs, skiers & pines strongly while keeping the blue sky silky-smooth
+      photoCylMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uPhotoTexSize = photoTexSizeUniform;
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            /* glsl */ `
+            #include <common>
+            uniform vec2 uPhotoTexSize;
+
+            vec4 sampleCatmullRom9Tap(sampler2D tex, vec2 uv, vec2 texSize) {
+              vec2 samplePos = uv * texSize;
+              vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
+              vec2 f = samplePos - texPos1;
+
+              vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+              vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+              vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+              vec2 w3 = f * f * (-0.5 + 0.5 * f);
+
+              vec2 w12 = w1 + w2;
+              vec2 offset12 = w2 / max(w12, vec2(1e-5));
+
+              vec2 tc0 = (texPos1 - 1.0) / texSize;
+              vec2 tc12 = (texPos1 + offset12) / texSize;
+              vec2 tc3 = (texPos1 + 2.0) / texSize;
+
+              vec4 result =
+                (texture2D(tex, vec2(tc0.x,  tc0.y )) * w0.x  +
+                 texture2D(tex, vec2(tc12.x, tc0.y )) * w12.x +
+                 texture2D(tex, vec2(tc3.x,  tc0.y )) * w3.x) * w0.y +
+                (texture2D(tex, vec2(tc0.x,  tc12.y)) * w0.x  +
+                 texture2D(tex, vec2(tc12.x, tc12.y)) * w12.x +
+                 texture2D(tex, vec2(tc3.x,  tc12.y)) * w3.x) * w12.y +
+                (texture2D(tex, vec2(tc0.x,  tc3.y )) * w0.x  +
+                 texture2D(tex, vec2(tc12.x, tc3.y )) * w12.x +
+                 texture2D(tex, vec2(tc3.x,  tc3.y )) * w3.x) * w3.y;
+
+              return max(result, vec4(0.0));
+            }
+            `
+          )
+          .replace(
+            '#include <map_fragment>',
+            /* glsl */ `
+            #ifdef USE_MAP
+              vec2 invSize = 1.0 / max(uPhotoTexSize, vec2(1.0));
+              vec4 bicubicSample = sampleCatmullRom9Tap(map, vMapUv, uPhotoTexSize);
+
+              // Focus strongest architectural edge & micro-contrast recovery on buildings/village/trees band (v in 0.25..0.76)
+              // while tapering gently in the smooth upper alpine sky so zero JPEG noise appears in sky gradients
+              float structureBand = smoothstep(0.18, 0.34, vMapUv.y) * (1.0 - smoothstep(0.68, 0.86, vMapUv.y));
+
+              // Perceptual (gamma-sqrt) fine-scale (0.78 texel) + diagonal samples for crisp hotel windows, roofs & cables
+              vec2 dFine = invSize * 0.78;
+              vec3 cP  = sqrt(max(bicubicSample.rgb, vec3(0.0)));
+              vec3 nP  = sqrt(max(texture2D(map, vMapUv + vec2(0.0, dFine.y)).rgb, vec3(0.0)));
+              vec3 sP  = sqrt(max(texture2D(map, vMapUv - vec2(0.0, dFine.y)).rgb, vec3(0.0)));
+              vec3 eP  = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, 0.0)).rgb, vec3(0.0)));
+              vec3 wP  = sqrt(max(texture2D(map, vMapUv - vec2(dFine.x, 0.0)).rgb, vec3(0.0)));
+              vec3 neP = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, dFine.y)).rgb, vec3(0.0)));
+              vec3 swP = sqrt(max(texture2D(map, vMapUv - vec2(dFine.x, dFine.y)).rgb, vec3(0.0)));
+              vec3 nwP = sqrt(max(texture2D(map, vMapUv + vec2(-dFine.x, dFine.y)).rgb, vec3(0.0)));
+              vec3 seP = sqrt(max(texture2D(map, vMapUv + vec2(dFine.x, -dFine.y)).rgb, vec3(0.0)));
+
+              vec3 minP = min(cP, min(min(nP, sP), min(eP, wP)));
+              vec3 maxP = max(cP, max(max(nP, sP), max(eP, wP)));
+              vec3 fineBlur = (nP + sP + eP + wP) * 0.17 + (neP + swP + nwP + seP) * 0.08;
+              vec3 fineDetail = cP - fineBlur;
+
+              // Mid-scale architectural clarity (1.85 texel) restores crisp facade depth & roofline contrast
+              vec2 dMid = invSize * 1.85;
+              vec3 midBlur = (
+                sqrt(max(texture2D(map, vMapUv + vec2(dMid.x, dMid.y)).rgb, vec3(0.0))) +
+                sqrt(max(texture2D(map, vMapUv + vec2(-dMid.x, dMid.y)).rgb, vec3(0.0))) +
+                sqrt(max(texture2D(map, vMapUv + vec2(dMid.x, -dMid.y)).rgb, vec3(0.0))) +
+                sqrt(max(texture2D(map, vMapUv + vec2(-dMid.x, -dMid.y)).rgb, vec3(0.0)))
+              ) * 0.25;
+              vec3 midDetail = cP - midBlur;
+
+              // Edge-weighted amplification: quiet flat sky stays clean, crisp building/tree edges snap into focus
+              float localContrast = length(maxP - minP);
+              float edgeGate = smoothstep(0.015, 0.09, localContrast);
+              float fineGain = mix(0.42, 1.35, structureBand) * mix(0.35, 1.0, edgeGate);
+              float midGain  = mix(0.08, 0.42, structureBand) * edgeGate;
+
+              vec3 enhancedP = cP + fineDetail * fineGain + midDetail * midGain;
+              // Soft halo guard: allows subtle crisp edge recovery beyond blurred JPEG bounds without harsh ringing
+              float haloMargin = mix(0.02, 0.07, structureBand);
+              enhancedP = clamp(enhancedP, max(vec3(0.0), minP - haloMargin), min(vec3(1.0), maxP + haloMargin));
+
+              // Subtle architectural micro-contrast & natural tone definition on buildings/trees
+              float luma = dot(enhancedP, vec3(0.299, 0.587, 0.114));
+              enhancedP = clamp(mix(vec3(luma), enhancedP, 1.0 + 0.08 * structureBand), 0.0, 1.0);
+
+              diffuseColor *= vec4(enhancedP * enhancedP, bicubicSample.a);
+            #endif
+            `
+          );
+      };
+      photoCylMat.customProgramCacheKey = () => 'uludag-bicubic-clarity-v2';
+
+      const photoCylMesh = new THREE.Mesh(photoCylGeo, photoCylMat);
+      // Position vertically so y=0 meets the foreground snow just below the hotels, lifting the full hotel skyline clearly into view!
+      photoCylMesh.position.y = 9.8;
+      group.add(photoCylMesh);
+    } else {
+      const mountainTex = trackTex(createMountainSlopeTexture(isSunset, anisotropy));
+      const buildMountainRange = (
+        innerRad: number,
+        outerRad: number,
+        maxHeight: number,
+        seedOffset: number,
+        tintHex: number,
+        baseYOffset: number
+      ) => {
+        const segs = 96;
+        const geo = trackGeo(new THREE.CylinderGeometry(innerRad, outerRad, maxHeight, segs, 6, true));
+        const rPos = geo.attributes.position as THREE.BufferAttribute;
+        const rColors = new Float32Array(rPos.count * 3);
+        const baseTint = new THREE.Color(tintHex);
+        const lowTint = baseTint.clone().multiplyScalar(0.76);
+        const peakTint = baseTint.clone().multiplyScalar(1.12);
+        const tmpRCol = new THREE.Color();
+
+        for (let i = 0; i < rPos.count; i++) {
+          const vx = rPos.getX(i);
+          const vy = rPos.getY(i);
+          const vz = rPos.getZ(i);
+          const ang = Math.atan2(vz, vx);
+          const hNorm = Math.max(0, Math.min(1, (vy + maxHeight * 0.5) / maxHeight));
+
+          // Ridged multi-octave mountain silhouette (sharp natural crests, asymmetric saddles & valleys)
+          const r1 = 1 - Math.abs(Math.sin(ang * 3 + phaseSeed + seedOffset));
+          const r2 = 1 - Math.abs(Math.cos(ang * 7 - phaseSeed * 0.9 + seedOffset * 1.4));
+          const r3 = 1 - Math.abs(Math.sin(ang * 13 + phaseSeed * 1.7 - seedOffset));
+          const r4 = Math.sin(ang * 23 + seedOffset * 2.1) * 0.5 + 0.5;
+          const peakProfile = 0.24 + r1 * 0.34 + r2 * 0.24 + r3 * 0.12 + r4 * 0.06;
+
+          const worldY =
+            hNorm <= 0.02
+              ? baseYOffset - 6
+              : baseYOffset + Math.pow(Math.max(0, hNorm), 1.08) * peakProfile * maxHeight;
+          const radJitter = 1 + Math.sin(ang * 6 + hNorm * 2.4 + seedOffset) * 0.05;
+          rPos.setXYZ(i, vx * radJitter, worldY, vz * radJitter);
+
+          tmpRCol.copy(lowTint).lerp(peakTint, hNorm);
+          rColors[i * 3] = tmpRCol.r;
+          rColors[i * 3 + 1] = tmpRCol.g;
+          rColors[i * 3 + 2] = tmpRCol.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(rColors, 3));
+        geo.computeVertexNormals();
+
+        const mat = trackMat(
+          new THREE.MeshStandardMaterial({
+            map: mountainTex,
+            vertexColors: true,
+            roughness: 0.98,
+            metalness: 0.0,
+            side: THREE.BackSide,
+          })
+        );
+        const mesh = new THREE.Mesh(geo, mat);
+        group.add(mesh);
+      };
+
+      // Range 1: Near Forested Foothills (deep pine-covered slopes right behind the outer woods)
+      buildMountainRange(126, 146, 34, 0.4, isSunset ? 0x9c8e7c : 0x8ea48c, -1.5);
+      // Range 2: Far Hazy Alpine Peaks (tall craggy ridges receding into atmospheric horizon fog)
+      buildMountainRange(188, 212, 68, 2.35, isSunset ? 0xd0b09e : 0xb8cbd8, -2.5);
+    }
   }
 
   // 1. Extended Ground: High-Res Textured Mountain Valley Terrain (outdoor) or Industrial Floor Skirt (indoor)
   if (!isIndoor) {
-    const terrainDetailTex = trackTex(createTerrainDetailTexture(anisotropy));
+    const terrainDetailTex = isSnow ? null : trackTex(createTerrainDetailTexture(anisotropy));
     const terrainGeo = trackGeo(new THREE.PlaneGeometry(320, 320, 112, 112));
     terrainGeo.rotateX(-Math.PI * 0.5);
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(posAttr.count * 3);
 
-    // Seamless transition from warm pine-needle clearing -> sunlit grass & pine-duff picnic grove -> pine forest slopes
+    // Seamless transition from clearing -> outer staging apron -> surrounding mountain slopes
     const arenaEdgeCol = new THREE.Color(
-      arena.theme.surfaceType === 'turf' ? 0x5c5337 : 0x6b4f38
+      isSnow ? 0xeaf2fa : arena.theme.surfaceType === 'turf' ? 0x5c5337 : 0x6b4f38
     );
     const gravelApronCol = new THREE.Color(
-      isSunset ? 0x6e593e : arena.theme.surfaceType === 'turf' ? 0x5a683a : 0x67563c
+      isSnow
+        ? 0xe2edf8
+        : isSunset
+          ? 0x6e593e
+          : arena.theme.surfaceType === 'turf'
+            ? 0x5a683a
+            : 0x67563c
     );
     const forestFloorCol = new THREE.Color(
-      isSunset ? 0x524b33 : arena.theme.surfaceType === 'turf' ? 0x4f6436 : 0x515836
+      isSnow
+        ? 0xd6e5f5
+        : isSunset
+          ? 0x524b33
+          : arena.theme.surfaceType === 'turf'
+            ? 0x4f6436
+            : 0x515836
     );
-    const pineDuffCol = new THREE.Color(isSunset ? 0x5b4632 : 0x58422f);
-    const highRockCol = new THREE.Color(isSunset ? 0x82766b : 0x767e78);
+    const pineDuffCol = new THREE.Color(isSnow ? 0xc2d7ee : isSunset ? 0x5b4632 : 0x58422f);
+    const highRockCol = new THREE.Color(isSnow ? 0xf4f9ff : isSunset ? 0x82766b : 0x767e78);
     const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -2974,9 +3204,9 @@ export function createArenaEnvironment(
       const patchA = (Math.sin(vx * 0.13 + phaseSeed) * Math.cos(vz * 0.12) + 1) * 0.5;
       const patchB = (Math.sin(vx * 0.06 - vz * 0.07) + 1) * 0.5;
 
-      // Smoothly blend clearing edge -> compacted park gravel apron (1.5..8.5m) -> dark pine-duff forest floor -> rocky upper hills
+      // Smoothly blend clearing edge -> staging apron -> alpine snow slopes / forest slopes
       if (outDist < 2.2) {
-        tmpCol.copy(arenaEdgeCol).lerp(gravelApronCol, outDist / 2.2 * 0.55);
+        tmpCol.copy(arenaEdgeCol).lerp(gravelApronCol, (outDist / 2.2) * 0.55);
       } else if (outDist < 9.5) {
         const gt = (outDist - 2.2) / 7.3;
         tmpCol.copy(gravelApronCol).lerp(forestFloorCol, gt * gt);
@@ -2984,8 +3214,8 @@ export function createArenaEnvironment(
       } else {
         const slopeFactor = Math.min(1, h / 14);
         const rockFactor = Math.max(0, Math.min(1, (h - 9.5) / 14));
-        tmpCol.copy(forestFloorCol).lerp(pineDuffCol, patchA * 0.42);
-        tmpCol.lerp(highRockCol, rockFactor * 0.72 + slopeFactor * 0.16 * patchB);
+        tmpCol.copy(forestFloorCol).lerp(pineDuffCol, patchA * (isSnow ? 0.32 : 0.42));
+        tmpCol.lerp(highRockCol, rockFactor * (isSnow ? 0.82 : 0.72) + slopeFactor * 0.16 * patchB);
       }
 
       colors[i * 3] = tmpCol.r;
@@ -3000,10 +3230,10 @@ export function createArenaEnvironment(
       new THREE.MeshStandardMaterial({
         map: terrainDetailTex,
         bumpMap: floorBump,
-        bumpScale: 0.095,
+        bumpScale: isSnow ? 0.025 : 0.095,
         vertexColors: true,
-        roughness: 0.96,
-        metalness: 0.01,
+        roughness: isSnow ? 0.78 : 0.96,
+        metalness: isSnow ? 0.04 : 0.01,
       })
     );
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -3037,9 +3267,9 @@ export function createArenaEnvironment(
     new THREE.MeshStandardMaterial({
       map: floorTex,
       bumpMap: floorBump,
-      bumpScale: isIndoor ? 0 : 0.075,
-      roughness: arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
-      metalness: 0.02,
+      bumpScale: isIndoor ? 0 : isSnow ? 0.022 : 0.075,
+      roughness: arena.theme.surfaceType === 'snow' ? 0.76 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
+      metalness: isSnow ? 0.05 : 0.02,
     })
   );
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(fieldW, fieldD)), floorMat);
@@ -3260,6 +3490,76 @@ export function createArenaEnvironment(
       shaft.position.set(sx, 4.4, -innerD * 0.34);
       shaft.rotation.set(0.46, 0.08, -0.22);
       group.add(shaft);
+    }
+  } else if (isSnow) {
+    // =========================================================================
+    // BURSA / ULUDAĞ — UNOBSTRUCTED SNOW PISTE FRAMING THE ORIGINAL /assets/aistudio/yeni_sahne.jpg PHOTO!
+    // Zero artificial outer buildings/pylons/trees blocking the original TextureLoader photograph;
+    // only subtle natural snowbanks and slender alpine piste slalom poles mark the playable arena perimeter.
+    // =========================================================================
+    const dummy = new THREE.Object3D();
+    const skiBlueMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        roughness: 0.52,
+        metalness: 0.1,
+      })
+    );
+    const skiRedMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        roughness: 0.52,
+        metalness: 0.1,
+      })
+    );
+
+    const snowBermLongGeo = trackGeo(new THREE.CapsuleGeometry(0.42, innerW + 0.8, 5, 10));
+    snowBermLongGeo.rotateZ(Math.PI * 0.5);
+    const snowBermShortGeo = trackGeo(new THREE.CapsuleGeometry(0.42, innerD + 0.8, 5, 10));
+    snowBermShortGeo.rotateX(Math.PI * 0.5);
+    for (const sz of [-1, 1]) {
+      const berm = new THREE.Mesh(snowBermLongGeo, snowCapMat);
+      berm.scale.set(1, 0.36, 1.5);
+      berm.position.set(0, 0.08, sz * (innerD * 0.5 + 0.45));
+      berm.receiveShadow = true;
+      group.add(berm);
+    }
+    for (const sx of [-1, 1]) {
+      const berm = new THREE.Mesh(snowBermShortGeo, snowCapMat);
+      berm.scale.set(1.5, 0.36, 1);
+      berm.position.set(sx * (innerW * 0.5 + 0.45), 0.08, 0);
+      berm.receiveShadow = true;
+      group.add(berm);
+    }
+
+    const poleGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.036, 1.35, 7));
+    const bluePoles: Array<[number, number]> = [];
+    const redPoles: Array<[number, number]> = [];
+    for (let i = 0; i <= 8; i++) {
+      const px = -innerW * 0.5 + (i / 8) * innerW;
+      (i % 2 === 0 ? bluePoles : redPoles).push([px, -innerD * 0.5 - 0.35], [px, innerD * 0.5 + 0.35]);
+    }
+    for (let i = 1; i < 5; i++) {
+      const pz = -innerD * 0.5 + (i / 5) * innerD;
+      bluePoles.push([-innerW * 0.5 - 0.35, pz]);
+      redPoles.push([innerW * 0.5 + 0.35, pz]);
+    }
+    for (const [list, mat] of [
+      [bluePoles, skiBlueMat],
+      [redPoles, skiRedMat],
+    ] as Array<[Array<[number, number]>, THREE.Material]>) {
+      const inst = new THREE.InstancedMesh(poleGeo, mat, list.length);
+      inst.castShadow = true;
+      for (let i = 0; i < list.length; i++) {
+        dummy.position.set(list[i][0], 0.68, list[i][1]);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      group.add(inst);
     }
   } else {
     // --- AUTHENTIC REAL-WORLD OUTDOOR PAINTBALL COMPLEX PERIMETER ---
@@ -4696,21 +4996,308 @@ export function createArenaEnvironment(
     return m;
   };
 
-  // Soft dark-earth ambient occlusion contact shadow mat grounded beneath every cover piece
+  // Soft feathered ambient occlusion contact shadow (cool blue-gray on snow, dark earth on woodland)
+  const softContactShadowTex = trackTex(createSoftContactShadowTexture(isSnow));
   const contactShadowMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x0b0f08,
+      map: softContactShadowTex,
       transparent: true,
-      opacity: 0.28,
+      opacity: isSnow ? 0.92 : 0.78,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     })
   );
-  const contactDiscGeo = trackGeo(new THREE.CircleGeometry(0.56, 18));
+  const contactDiscGeo = trackGeo(new THREE.PlaneGeometry(1.36, 1.36));
   contactDiscGeo.rotateX(-Math.PI * 0.5);
-  const contactRectGeo = trackGeo(new THREE.PlaneGeometry(1.08, 1.08));
+  const contactRectGeo = trackGeo(new THREE.PlaneGeometry(1.34, 1.34));
   contactRectGeo.rotateX(-Math.PI * 0.5);
 
-  const logMaterials: THREE.Material[] = [barkMat, logEndMat, logEndMat];
+  // Wet/Icy Frost Side PBR Maps for Uludağ winter cover materials
+  const icyFrostMaps = isSnow ? createIcyFrostSideMaps(anisotropy) : null;
+  if (icyFrostMaps) {
+    trackTex(icyFrostMaps.bumpMap);
+    trackTex(icyFrostMaps.roughnessMap);
+  }
+
+  // Realistic forged iron, burlap sandbag, dark weathered timber, glass, glacial ice & Uludağ winter equipment materials
+  const forgedSteelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x262d36,
+      bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+      bumpScale: 0.018,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.62 : 0.44,
+      metalness: 0.82,
+      envMapIntensity: 1.25,
+    })
+  );
+  const sandbagMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isSnow ? 0x9c8e78 : 0x8a795d,
+      bumpMap: vinylBump,
+      bumpScale: 0.032,
+      roughness: 0.94,
+      metalness: 0.02,
+    })
+  );
+  const darkTimberTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isSnow ? 0x463222 : 0x3b2d20,
+      map: barkTex,
+      bumpMap: barkBump,
+      bumpScale: 0.038,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.88 : 0.86,
+      metalness: 0.04,
+    })
+  );
+  const cabinWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: isSnow ? crateTex : logWallTex,
+      color: isSnow ? 0x927051 : 0xffffff,
+      bumpMap: barkBump,
+      bumpScale: 0.042,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.86 : 0.86,
+      metalness: 0.04,
+    })
+  );
+  const cabinFloorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: crateTex,
+      color: 0x6f5741,
+      bumpMap: barkBump,
+      bumpScale: 0.025,
+      roughness: 0.9,
+      metalness: 0.02,
+    })
+  );
+  const alpineGraniteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: mossyRockTex,
+      color: isSnow ? 0x67727e : 0xffffff,
+      bumpMap: rockBump,
+      bumpScale: 0.072,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.88 : 0.9,
+      metalness: 0.08,
+      envMapIntensity: isSnow ? 1.1 : 0.85,
+    })
+  );
+  // Translucent beveled glacial ice blocks for Uludağ Kar Siperleri
+  const glacialIceMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xcbeeff,
+      emissive: 0x1e4c72,
+      emissiveIntensity: 0.14,
+      bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+      bumpScale: 0.032,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: 0.24,
+      metalness: 0.04,
+      transmission: 0.38,
+      ior: 1.31,
+      thickness: 0.65,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.14,
+      transparent: true,
+      opacity: 0.84,
+      envMapIntensity: 1.35,
+    })
+  );
+  // Ski-Resort Orange-Black Safety Netting & Equipment Materials (Uludağ)
+  const skiSafetyNetTex = isSnow ? trackTex(createSkiSafetyNetTexture(anisotropy)) : null;
+  const skiSafetyNetMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: skiSafetyNetTex,
+      color: 0xffffff,
+      alphaTest: 0.32,
+      side: THREE.DoubleSide,
+      roughness: 0.64,
+      metalness: 0.06,
+    })
+  );
+  const snowplowBarrierTex = isSnow ? trackTex(createSnowplowHazardBarrierTexture(anisotropy)) : null;
+  const snowplowBarrierMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: snowplowBarrierTex,
+      bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+      bumpScale: 0.025,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: 0.68,
+      metalness: 0.42,
+      envMapIntensity: 1.15,
+    })
+  );
+  const skiCrateTex = isSnow ? trackTex(createSkiCrateTexture(anisotropy)) : null;
+  const skiCrateMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: skiCrateTex ?? crateTex,
+      bumpMap: barkBump,
+      bumpScale: 0.042,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.84 : 0.86,
+      metalness: 0.04,
+    })
+  );
+  const frostedFuelRedTex = isSnow ? trackTex(createFrostedFuelDrumTexture(anisotropy, 'red')) : null;
+  const frostedFuelYellowTex = isSnow
+    ? trackTex(createFrostedFuelDrumTexture(anisotropy, 'yellow'))
+    : null;
+  const frostedFuelBlueTex = isSnow
+    ? trackTex(createFrostedFuelDrumTexture(anisotropy, 'blue'))
+    : null;
+  const frostedFuelMats = [
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: frostedFuelRedTex ?? barrelRustTex,
+        bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+        bumpScale: 0.028,
+        roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+        roughness: 0.62,
+        metalness: 0.54,
+        envMapIntensity: 1.2,
+      })
+    ),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: frostedFuelYellowTex ?? barrelRustTex,
+        bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+        bumpScale: 0.028,
+        roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+        roughness: 0.62,
+        metalness: 0.52,
+        envMapIntensity: 1.2,
+      })
+    ),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: frostedFuelBlueTex ?? barrelBlueTex,
+        bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
+        bumpScale: 0.028,
+        roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+        roughness: 0.62,
+        metalness: 0.54,
+        envMapIntensity: 1.2,
+      })
+    ),
+  ];
+  const frostedBarkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: barkTex,
+      color: isSnow ? 0xcbd5e1 : 0xffffff,
+      bumpMap: barkBump,
+      bumpScale: 0.068,
+      roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
+      roughness: isSnow ? 0.88 : 0.94,
+      metalness: 0.04,
+    })
+  );
+  const skiPoleCapMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff5a00,
+      roughness: 0.36,
+      metalness: 0.14,
+    })
+  );
+  const alpineSkiMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      roughness: 0.24,
+      metalness: 0.22,
+      envMapIntensity: 1.25,
+    })
+  );
+  const brokenGlassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.08,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const warmLanternMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.65,
+      roughness: 0.2,
+      metalness: 0.05,
+    })
+  );
+  const icicleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdcf4ff,
+      roughness: 0.1,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.78,
+      envMapIntensity: 1.35,
+    })
+  );
+  const unitSandbagGeo = trackGeo(new THREE.CapsuleGeometry(0.145, 0.34, 5, 10));
+  unitSandbagGeo.rotateZ(Math.PI * 0.5);
+  unitSandbagGeo.scale(1.0, 0.62, 0.88);
+  const unitSnowBermGeo = trackGeo(createOrganicGraniteGeo(0.55, 2, 11.7));
+  const unitIcicleGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.24, 5));
+  unitIcicleGeo.rotateX(Math.PI);
+
+  // Helper: sculpt organic wind-drifted snow tepecikleri tucked around the base of any winter cover so nothing floats!
+  const addSnowBaseDrift = (
+    target: THREE.Group,
+    w: number,
+    d: number,
+    isRound: boolean,
+    seed: number,
+    skipNegX = false
+  ) => {
+    if (!isSnow) return;
+    const moundCount = isRound ? 6 : 7;
+    const mInst = new THREE.InstancedMesh(unitSnowBermGeo, snowCapMat, moundCount);
+    mInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    let placed = 0;
+    for (let m = 0; m < moundCount; m++) {
+      const ang = (m / moundCount) * Math.PI * 2 + seed * 0.63;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      let mx: number;
+      let mz: number;
+      if (isRound) {
+        const rad = w * 0.44;
+        mx = cosA * rad;
+        mz = sinA * rad;
+      } else {
+        mx = cosA * (w * 0.46);
+        mz = sinA * (d * 0.46);
+      }
+      if (skipNegX && mx < -w * 0.25 && Math.abs(mz) < d * 0.36) {
+        // Keep enterable cabin doorway threshold unobstructed
+        mx = w * 0.44;
+        mz = (m % 2 === 0 ? 1 : -1) * d * 0.38;
+      }
+      const sx = (isRound ? w * 0.44 : Math.max(0.45, Math.min(1.15, w * 0.34))) * (0.82 + ((m * 7) % 5) * 0.08);
+      const sz = (isRound ? d * 0.44 : Math.max(0.42, Math.min(1.05, d * 0.42))) * (0.82 + ((m * 5) % 4) * 0.09);
+      const sy = 0.2 + ((m * 3) % 4) * 0.055;
+      dummy.position.set(mx, sy * 0.16 - 0.02, mz);
+      dummy.rotation.set(0, ang + 0.4, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      mInst.setMatrixAt(placed++, dummy.matrix);
+    }
+    mInst.instanceMatrix.needsUpdate = true;
+    target.add(mInst);
+  };
+
+  const logMaterials: THREE.Material[] = [
+    isSnow ? frostedBarkMat : barkMat,
+    logEndMat,
+    logEndMat,
+  ];
 
   let bunkerIdx = 0;
   for (const b of arena.bunkers) {
@@ -4726,7 +5313,7 @@ export function createArenaEnvironment(
     bGroup.position.set(wx, 0, wz);
     bGroup.rotation.y = rotY;
 
-    // Ground contact AO shadow patch so every bunker sits heavily planted in the pine needles
+    // Soft feathered ground contact shadow patch (cool alpine blue-gray on Uludağ snow)
     const isRoundBase =
       b.kind === 'rock' ||
       b.kind === 'barrel' ||
@@ -4735,128 +5322,482 @@ export function createArenaEnvironment(
       b.kind === 'tree' ||
       b.kind === 'spool';
     const aoPatch = new THREE.Mesh(isRoundBase ? contactDiscGeo : contactRectGeo, contactShadowMat);
-    aoPatch.position.y = 0.008;
-    aoPatch.scale.set(bw, 1, bd);
+    aoPatch.position.y = 0.01;
+    aoPatch.scale.set(bw * (isSnow ? 1.08 : 0.94), 1, bd * (isSnow ? 1.08 : 0.94));
     bGroup.add(aoPatch);
 
     if (b.kind === 'hut') {
-      // Photo 1 & 2 Authentic Gabled Wooden Half-Log Sentry Hut coated in pale yellow-green paint residue
-      const wallH = 1.62;
-      const eaveH = 1.98;
+      // =========================================================================
+      // REALISTIC ENTERABLE TIMBER CABIN / ALPINE GUARD HOUSE WITH SHOOT-THROUGH WINDOWS
+      // Exact 1:1 geometric match to physics.ts:
+      //  - Rear Wall (-X): Wide Enterable Doorway (62% width, 2.22m tall) + open hinged plank door leaf
+      //  - Front (+X), Left (-Z), Right (+Z) Walls: Large Open Battle Windows (56% width, sill 1.06m .. top 1.92m)
+      //  - Hollow walkable timber plank floor, overhead rafters, warm corner lantern & heavy pitched roof!
+      // =========================================================================
+      const hw = bw * 0.5;
+      const hd = bd * 0.5;
+      const wallT = Math.min(HUT_WALL_THICKNESS_2D * WORLD_SCALE, Math.min(hw, hd) * 0.35);
+      const sillH = HUT_WINDOW_SILL_M;
+      const winTopH = HUT_WINDOW_TOP_M;
+      const doorTopH = HUT_DOOR_TOP_M;
+      const eaveH = HUT_EAVE_HEIGHT_M;
       const roofPeakH = bh;
-      const hw = bw * 0.48;
-      const hd = bd * 0.48;
-      const wallT = 0.14;
-      // Open side faces own team spawn (left side for Blue half, right side for Red half)
-      const openFaceSign = wx <= 0 ? -1 : 1;
+      const floorH = 0.06;
 
-      // Wooden pallet floor base + corner framing posts
-      const frameParts: THREE.BufferGeometry[] = [
-        bakeTransform(new THREE.BoxGeometry(bw * 0.96, 0.12, bd * 0.96), [0, 0.06, 0]),
-      ];
-      for (const sx of [-hw, hw]) {
-        for (const sz of [-hd, hd]) {
-          frameParts.push(
-            bakeTransform(new THREE.BoxGeometry(0.11, eaveH, 0.11), [sx, eaveH * 0.5, sz])
-          );
-        }
-      }
-      // Top eave beam connecting the posts around the viewing gap
-      frameParts.push(
-        bakeTransform(new THREE.BoxGeometry(bw, 0.09, 0.09), [0, eaveH - 0.04, -hd]),
-        bakeTransform(new THREE.BoxGeometry(bw, 0.09, 0.09), [0, eaveH - 0.04, hd]),
-        bakeTransform(new THREE.BoxGeometry(0.09, 0.09, bd), [-hw, eaveH - 0.04, 0]),
-        bakeTransform(new THREE.BoxGeometry(0.09, 0.09, bd), [hw, eaveH - 0.04, 0])
+      const doorHalf = hd * HUT_DOOR_HALF_RATIO;
+      const winHalfX = hw * HUT_WINDOW_HALF_RATIO;
+      const winHalfZ = hd * HUT_WINDOW_HALF_RATIO;
+
+      // 1. Stone Foundation Plinth + Walkable Interior Wooden Plank Floor
+      const plinth = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(bw + 0.08, floorH, bd + 0.08)),
+        concreteMat
       );
-      const frameMesh = new THREE.Mesh(trackGeo(mergePartGeos(frameParts)), crateMat);
-      frameMesh.castShadow = true;
-      frameMesh.receiveShadow = true;
-      bGroup.add(frameMesh);
+      plinth.position.set(0, floorH * 0.5, 0);
+      plinth.receiveShadow = true;
+      bGroup.add(plinth);
 
-      // 3 Half-Log Paint-Splattered Walls (front + left + right, leaving rear entry open!)
-      const wallParts: THREE.BufferGeometry[] = [
-        bakeTransform(new THREE.BoxGeometry(bw, wallH, wallT), [0, 0.12 + wallH * 0.5, -hd]),
-        bakeTransform(new THREE.BoxGeometry(bw, wallH, wallT), [0, 0.12 + wallH * 0.5, hd]),
-        bakeTransform(new THREE.BoxGeometry(wallT, wallH, bd), [-openFaceSign * hw, 0.12 + wallH * 0.5, 0]),
-      ];
-      const wallMesh = new THREE.Mesh(trackGeo(mergePartGeos(wallParts)), logWallMat);
+      const interiorFloor = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(bw - wallT * 1.4, 0.025, bd - wallT * 1.4)),
+        cabinFloorMat
+      );
+      interiorFloor.position.set(0, floorH + 0.01, 0);
+      interiorFloor.receiveShadow = true;
+      bGroup.add(interiorFloor);
+
+      // 2. Solid Structural Timber Walls Built Around Exact Doorway & Window Openings
+      const wallParts: THREE.BufferGeometry[] = [];
+      const addWallBox = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => {
+        const sx = x1 - x0;
+        const sy = y1 - y0;
+        const sz = z1 - z0;
+        if (sx <= 0.01 || sy <= 0.01 || sz <= 0.01) return;
+        wallParts.push(
+          bakeTransform(new THREE.BoxGeometry(sx, sy, sz), [
+            (x0 + x1) * 0.5,
+            (y0 + y1) * 0.5,
+            (z0 + z1) * 0.5,
+          ])
+        );
+      };
+
+      // Rear Wall (-X): Left & right jamb piers + header above 2.22m doorway (doorway centered in [-doorHalf, +doorHalf])
+      addWallBox(-hw, -hw + wallT, floorH, doorTopH, -hd, -doorHalf);
+      addWallBox(-hw, -hw + wallT, floorH, doorTopH, doorHalf, hd);
+      addWallBox(-hw, -hw + wallT, doorTopH, eaveH, -hd, hd);
+
+      // Front Battle Wall (+X): Lower wall below sill (1.06m), left/right piers around window, header above 1.92m
+      addWallBox(hw - wallT, hw, floorH, sillH, -hd, hd);
+      addWallBox(hw - wallT, hw, sillH, winTopH, -hd, -winHalfZ);
+      addWallBox(hw - wallT, hw, sillH, winTopH, winHalfZ, hd);
+      addWallBox(hw - wallT, hw, winTopH, eaveH, -hd, hd);
+
+      // Left / North Side Wall (-Z): Lower wall, piers around window, upper lintel
+      addWallBox(-hw + wallT, hw - wallT, floorH, sillH, -hd, -hd + wallT);
+      addWallBox(-hw + wallT, -winHalfX, sillH, winTopH, -hd, -hd + wallT);
+      addWallBox(winHalfX, hw - wallT, sillH, winTopH, -hd, -hd + wallT);
+      addWallBox(-hw + wallT, hw - wallT, winTopH, eaveH, -hd, -hd + wallT);
+
+      // Right / South Side Wall (+Z): Lower wall, piers around window, upper lintel
+      addWallBox(-hw + wallT, hw - wallT, floorH, sillH, hd - wallT, hd);
+      addWallBox(-hw + wallT, -winHalfX, sillH, winTopH, hd - wallT, hd);
+      addWallBox(winHalfX, hw - wallT, sillH, winTopH, hd - wallT, hd);
+      addWallBox(-hw + wallT, hw - wallT, winTopH, eaveH, hd - wallT, hd);
+
+      const wallMesh = new THREE.Mesh(trackGeo(mergePartGeos(wallParts)), cabinWallMat);
       wallMesh.castShadow = true;
       wallMesh.receiveShadow = true;
       bGroup.add(wallMesh);
 
-      // Open-Gable Pitched Wooden A-Frame Roof (exact silhouette of Photos 1 & 2!)
+      // 3. Heavy Timber Framing: Corner Posts, Interlocking Log Joints, Window Sills/Frames, Door Frame, Ceiling Rafters & Open Shutters
+      const trimParts: THREE.BufferGeometry[] = [];
+      const addTrim = (
+        sx: number,
+        sy: number,
+        sz: number,
+        px: number,
+        py: number,
+        pz: number,
+        rx = 0,
+        ry = 0,
+        rz = 0
+      ) => {
+        trimParts.push(
+          bakeTransform(new THREE.BoxGeometry(sx, sy, sz), [px, py, pz], [rx, ry, rz])
+        );
+      };
+
+      // Corner structural vertical timber columns + notched chalet corner log stubs
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addTrim(0.18, eaveH, 0.18, sx * (hw - 0.04), eaveH * 0.5, sz * (hd - 0.04));
+          // Stacked horizontal log corner projections for authentic alpine cabin craftsmanship
+          for (let ly = 0.24; ly < eaveH - 0.15; ly += 0.3) {
+            addTrim(0.28, 0.11, 0.11, sx * (hw + 0.03), ly, sz * (hd - 0.08));
+            addTrim(0.11, 0.11, 0.28, sx * (hw - 0.08), ly + 0.15, sz * (hd + 0.03));
+          }
+        }
+      }
+
+      // Exposed interior ceiling tie-beams & top wall plates (visible when standing inside looking up!)
+      addTrim(bw + 0.06, 0.11, 0.12, 0, eaveH - 0.04, -hd + wallT * 0.5);
+      addTrim(bw + 0.06, 0.11, 0.12, 0, eaveH - 0.04, hd - wallT * 0.5);
+      addTrim(0.12, 0.11, bd + 0.06, -hw + wallT * 0.5, eaveH - 0.04, 0);
+      addTrim(0.12, 0.11, bd + 0.06, hw - wallT * 0.5, eaveH - 0.04, 0);
+      for (const bx of [-hw * 0.45, 0, hw * 0.45]) {
+        addTrim(0.09, 0.11, bd - wallT, bx, eaveH - 0.06, 0);
+      }
+
+      // Rear Doorway (-X) Heavy Timber Jambs, Header, Threshold Step & Propped-Open Plank Door Leaf
+      addTrim(wallT + 0.06, doorTopH - floorH, 0.09, -hw + wallT * 0.5, (floorH + doorTopH) * 0.5, -doorHalf);
+      addTrim(wallT + 0.06, doorTopH - floorH, 0.09, -hw + wallT * 0.5, (floorH + doorTopH) * 0.5, doorHalf);
+      addTrim(wallT + 0.08, 0.11, doorHalf * 2 + 0.18, -hw + wallT * 0.5, doorTopH, 0);
+      addTrim(0.32, 0.05, doorHalf * 2 + 0.12, -hw - 0.06, 0.025, 0);
+      // Swung-open heavy wooden door leaf folded safely outward against outer rear wall (never blocks walking in!)
+      const doorLeafW = Math.min(0.88, doorHalf * 1.15);
+      addTrim(
+        0.06,
+        doorTopH - floorH - 0.08,
+        doorLeafW,
+        -hw - 0.12,
+        (floorH + doorTopH) * 0.5,
+        -doorHalf - doorLeafW * 0.48,
+        0,
+        -0.22,
+        0
+      );
+
+      // Front Window (+X) Chunky Sill Ledge, Side Jambs, Top Lintel & Open Exterior Wooden Shutters
+      const winH = winTopH - sillH;
+      const winMidY = (sillH + winTopH) * 0.5;
+      addTrim(wallT + 0.14, 0.075, winHalfZ * 2 + 0.22, hw - wallT * 0.5 + 0.02, sillH - 0.015, 0);
+      addTrim(wallT + 0.1, 0.09, winHalfZ * 2 + 0.2, hw - wallT * 0.5, winTopH + 0.02, 0);
+      addTrim(wallT + 0.06, winH, 0.075, hw - wallT * 0.5, winMidY, -winHalfZ);
+      addTrim(wallT + 0.06, winH, 0.075, hw - wallT * 0.5, winMidY, winHalfZ);
+      // Swung-open rustic shutters flanking front window
+      const shutterW = Math.min(0.42, (hd - winHalfZ) * 0.72);
+      addTrim(0.045, winH - 0.04, shutterW, hw + 0.04, winMidY, -winHalfZ - shutterW * 0.56);
+      addTrim(0.045, winH - 0.04, shutterW, hw + 0.04, winMidY, winHalfZ + shutterW * 0.56);
+
+      // Left (-Z) & Right (+Z) Side Windows: Chunky Sills, Jambs, Lintels & Open Shutters
+      for (const sideSign of [-1, 1]) {
+        const wzCenter = sideSign * (hd - wallT * 0.5);
+        addTrim(winHalfX * 2 + 0.22, 0.075, wallT + 0.14, 0, sillH - 0.015, wzCenter + sideSign * 0.02);
+        addTrim(winHalfX * 2 + 0.2, 0.09, wallT + 0.1, 0, winTopH + 0.02, wzCenter);
+        addTrim(0.075, winH, wallT + 0.06, -winHalfX, winMidY, wzCenter);
+        addTrim(0.075, winH, wallT + 0.06, winHalfX, winMidY, wzCenter);
+        const sideShutW = Math.min(0.42, (hw - winHalfX) * 0.72);
+        addTrim(sideShutW, winH - 0.04, 0.045, -winHalfX - sideShutW * 0.56, winMidY, sideSign * (hd + 0.04));
+        addTrim(sideShutW, winH - 0.04, 0.045, winHalfX + sideShutW * 0.56, winMidY, sideSign * (hd + 0.04));
+      }
+
+      const trimMesh = new THREE.Mesh(trackGeo(mergePartGeos(trimParts)), darkTimberTrimMat);
+      trimMesh.castShadow = true;
+      trimMesh.receiveShadow = true;
+      bGroup.add(trimMesh);
+
+      // 4. Non-Blocking Corner Broken-Glass Shards in Window Upper Corners (tactical realism without blocking sight/shots!)
+      const shardGeo = trackGeo(new THREE.BufferGeometry());
+      shardGeo.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([0, 0, 0, 0.22, 0, 0, 0, -0.2, 0], 3)
+      );
+      shardGeo.computeVertexNormals();
+      for (const sz of [-1, 1]) {
+        const frontShard = new THREE.Mesh(shardGeo, brokenGlassMat);
+        frontShard.position.set(hw - wallT * 0.5, winTopH - 0.02, sz * (winHalfZ - 0.03));
+        frontShard.rotation.y = sz > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        bGroup.add(frontShard);
+      }
+
+      // 5. Interior Warm Cabin Wall Lantern (mounted high on rear-left timber beam for atmospheric depth)
+      const lanternHousing = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.075, 0.09, 0.18, 8)),
+        forgedSteelMat
+      );
+      lanternHousing.position.set(-hw + wallT + 0.12, eaveH - 0.24, -doorHalf - 0.16);
+      bGroup.add(lanternHousing);
+      const lanternBulb = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.11, 8)),
+        warmLanternMat
+      );
+      lanternBulb.position.set(-hw + wallT + 0.12, eaveH - 0.24, -doorHalf - 0.16);
+      bGroup.add(lanternBulb);
+
+      // 6. Pitched A-Frame Timber Shingle Roof + Gable End Triangles + Alpine Snow Cap & Icicles
       const slopeRise = roofPeakH - eaveH;
-      const slopeRun = hd + 0.16;
+      const slopeRun = hd + 0.28;
       const slopeLen = Math.hypot(slopeRise, slopeRun);
       const slopeAng = Math.atan2(slopeRise, slopeRun);
       const roofParts: THREE.BufferGeometry[] = [
         bakeTransform(
-          new THREE.BoxGeometry(bw + 0.24, 0.075, slopeLen),
+          new THREE.BoxGeometry(bw + 0.44, 0.09, slopeLen),
           [0, eaveH + slopeRise * 0.5, -slopeRun * 0.5],
           [-slopeAng, 0, 0]
         ),
         bakeTransform(
-          new THREE.BoxGeometry(bw + 0.24, 0.075, slopeLen),
+          new THREE.BoxGeometry(bw + 0.44, 0.09, slopeLen),
           [0, eaveH + slopeRise * 0.5, slopeRun * 0.5],
           [slopeAng, 0, 0]
         ),
-        // Ridge beam
-        bakeTransform(new THREE.BoxGeometry(bw + 0.26, 0.09, 0.09), [0, roofPeakH, 0]),
+        bakeTransform(new THREE.BoxGeometry(bw + 0.48, 0.12, 0.12), [0, roofPeakH + 0.02, 0]),
       ];
-      const roofMesh = new THREE.Mesh(trackGeo(mergePartGeos(roofParts)), splatWoodMat);
+      const roofMesh = new THREE.Mesh(
+        trackGeo(mergePartGeos(roofParts)),
+        isSnow ? darkTimberTrimMat : splatWoodMat
+      );
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       bGroup.add(roofMesh);
+
+      // Front & rear triangular gable infill walls closing the attic neatly under the roof peak
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-hd, 0);
+      gableShape.lineTo(hd, 0);
+      gableShape.lineTo(0, slopeRise);
+      gableShape.closePath();
+      const gableGeo = trackGeo(
+        new THREE.ExtrudeGeometry(gableShape, { depth: wallT * 0.85, bevelEnabled: false })
+      );
+      gableGeo.rotateY(Math.PI * 0.5);
+      for (const gx of [-hw, hw - wallT * 0.85]) {
+        const gable = new THREE.Mesh(gableGeo, cabinWallMat);
+        gable.position.set(gx, eaveH - 0.02, 0);
+        gable.castShadow = true;
+        gable.receiveShadow = true;
+        bGroup.add(gable);
+      }
+
+      if (isSnow) {
+        // Thick wind-packed Uludağ snow blanket overhanging chalet eaves + crystalline hanging icicles
+        const snowEaveParts: THREE.BufferGeometry[] = [
+          bakeTransform(
+            new THREE.BoxGeometry(bw + 0.52, 0.16, slopeLen * 1.03),
+            [0, eaveH + slopeRise * 0.5 + 0.1, -slopeRun * 0.5],
+            [-slopeAng, 0, 0]
+          ),
+          bakeTransform(
+            new THREE.BoxGeometry(bw + 0.52, 0.16, slopeLen * 1.03),
+            [0, eaveH + slopeRise * 0.5 + 0.1, slopeRun * 0.5],
+            [slopeAng, 0, 0]
+          ),
+        ];
+        const snowRoof = new THREE.Mesh(trackGeo(mergePartGeos(snowEaveParts)), snowCapMat);
+        snowRoof.castShadow = true;
+        snowRoof.receiveShadow = true;
+        bGroup.add(snowRoof);
+
+        const icicleGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.22, 5));
+        icicleGeo.rotateX(Math.PI);
+        const icicleCount = 12;
+        const icInst = new THREE.InstancedMesh(icicleGeo, icicleMat, icicleCount);
+        const icDummy = new THREE.Object3D();
+        for (let k = 0; k < icicleCount; k++) {
+          const side = k < 6 ? -1 : 1;
+          const t = (k % 6) / 5;
+          icDummy.position.set(
+            -hw - 0.05 + t * (bw + 0.1),
+            eaveH - 0.14 - (k % 3) * 0.03,
+            side * (hd + 0.22)
+          );
+          icDummy.scale.set(0.8 + (k % 3) * 0.25, 0.75 + ((k * 7) % 5) * 0.16, 0.8 + (k % 3) * 0.25);
+          icDummy.updateMatrix();
+          icInst.setMatrixAt(k, icDummy.matrix);
+        }
+        icInst.instanceMatrix.needsUpdate = true;
+        bGroup.add(icInst);
+        // Embed cabin foundation snugly into drifted snow berms (keeping rear -X doorway clear!)
+        addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx, true);
+      }
     } else if (b.kind === 'shield') {
-      // Photo 1 Authentic Freestanding Slatted Wooden A-Frame Paintball Barricade Shield
       const alongX = bw >= bd;
       const span = Math.max(1.25, alongX ? bw : bd);
       const depth = Math.max(0.55, alongX ? bd : bw);
       const shieldGrp = new THREE.Group();
       if (!alongX) shieldGrp.rotation.y = Math.PI * 0.5;
 
-      // 6 slightly gapped horizontal weathered planks coated in yellow-green paintball residue
+      if (isSnow) {
+        // =========================================================================
+        // ULUDAĞ MODEL 2A: KAYAK MERKEZİ GÜVENLİK AĞI & AHŞAP KAR ÇİTİ
+        // Orange-black ski-resort safety netting stretched on steel poles + heavy wooden snow fence slats
+        // =========================================================================
+        const embedY = 0.14;
+        const postCount = Math.max(3, Math.round(span / 0.92) + 1);
+        const steelParts: THREE.BufferGeometry[] = [];
+        for (let p = 0; p < postCount; p++) {
+          const px = -span * 0.47 + (p / (postCount - 1)) * (span * 0.94);
+          // Main vertical galvanized steel ski-piste pole driven deep into snow
+          steelParts.push(
+            bakeTransform(
+              new THREE.CylinderGeometry(0.036, 0.042, bh + embedY, 8),
+              [px, (bh - embedY) * 0.5, 0]
+            )
+          );
+          // Diagonal steel support struts on end & center poles (staying strictly inside hitbox depth)
+          if (p === 0 || p === postCount - 1 || p === Math.floor(postCount / 2)) {
+            const braceD = Math.min(depth * 0.42, 0.48);
+            const braceLen = Math.hypot(bh * 0.55, braceD);
+            const braceAng = Math.atan2(braceD, bh * 0.55);
+            steelParts.push(
+              bakeTransform(
+                new THREE.BoxGeometry(0.045, braceLen, 0.045),
+                [px, bh * 0.25, -braceD * 0.5],
+                [braceAng, 0, 0]
+              ),
+              bakeTransform(
+                new THREE.BoxGeometry(0.045, braceLen, 0.045),
+                [px, bh * 0.25, braceD * 0.5],
+                [-braceAng, 0, 0]
+              )
+            );
+          }
+          // Bright orange ski-piste safety cap atop each metal pole
+          const cap = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(0.048, 0.042, 0.09, 8)),
+            skiPoleCapMat
+          );
+          cap.position.set(px, bh + 0.02, 0);
+          cap.castShadow = true;
+          shieldGrp.add(cap);
+        }
+        // Horizontal steel tension rails binding the snow fence
+        steelParts.push(
+          bakeTransform(new THREE.BoxGeometry(span * 0.98, 0.04, 0.06), [0, bh * 0.24, 0]),
+          bakeTransform(new THREE.BoxGeometry(span * 0.98, 0.04, 0.06), [0, bh * 0.62, 0]),
+          bakeTransform(new THREE.BoxGeometry(span * 0.98, 0.035, 0.05), [0, bh * 0.95, 0])
+        );
+        const steelMesh = new THREE.Mesh(trackGeo(mergePartGeos(steelParts)), forgedSteelMat);
+        steelMesh.castShadow = true;
+        steelMesh.receiveShadow = true;
+        shieldGrp.add(steelMesh);
+
+        // Wooden Alpine Snow-Fence Slats (dense lower-to-mid timber palings embedded in snow)
+        const slatCount = Math.max(8, Math.round(span / 0.22));
+        const slatH = bh * 0.72 + embedY;
+        const slatParts: THREE.BufferGeometry[] = [];
+        for (let i = 0; i < slatCount; i++) {
+          const sx = -span * 0.45 + (i / (slatCount - 1)) * (span * 0.9);
+          const tiltZ = ((i % 3) - 1) * 0.025;
+          slatParts.push(
+            bakeTransform(
+              new THREE.BoxGeometry(0.145, slatH, 0.045),
+              [sx, (bh * 0.72 - embedY) * 0.5, (i % 2 === 0 ? 1 : -1) * 0.045],
+              [0, 0, tiltZ]
+            )
+          );
+        }
+        // Heavy timber crossbeam backing
+        slatParts.push(
+          bakeTransform(new THREE.BoxGeometry(span * 0.96, 0.09, 0.09), [0, bh * 0.44, 0]),
+          bakeTransform(new THREE.BoxGeometry(span * 0.96, 0.1, 0.11), [0, bh * 0.71, 0])
+        );
+        const slatMesh = new THREE.Mesh(trackGeo(mergePartGeos(slatParts)), cabinWallMat);
+        slatMesh.castShadow = true;
+        slatMesh.receiveShadow = true;
+        shieldGrp.add(slatMesh);
+
+        // Taut Orange-and-Black Ski-Resort Safety Netting Panels on Both Faces
+        const netH = bh * 0.94;
+        const netGeo = trackGeo(new THREE.PlaneGeometry(span * 0.96, netH));
+        for (const zOff of [-0.085, 0.085]) {
+          const netMesh = new THREE.Mesh(netGeo, skiSafetyNetMat);
+          netMesh.position.set(0, netH * 0.5 + 0.02, zOff);
+          netMesh.castShadow = true;
+          netMesh.receiveShadow = true;
+          shieldGrp.add(netMesh);
+        }
+
+        // Thick Sparkling Wind-Packed Snow Cap Along Wooden Snow-Fence Rail & Base Snow Drifts
+        const railSnow = new THREE.Mesh(
+          trackGeo(new THREE.CapsuleGeometry(0.11, Math.max(0.2, span * 0.88), 5, 10)),
+          snowCapMat
+        );
+        railSnow.rotation.z = Math.PI * 0.5;
+        railSnow.scale.set(1.0, 0.72, 1.35);
+        railSnow.position.set(0, bh * 0.75, 0);
+        railSnow.receiveShadow = true;
+        shieldGrp.add(railSnow);
+
+        bGroup.add(shieldGrp);
+        addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
+      } else {
+
+      // Realistic Heavy Weathered Timber & Bolted Steel Tactical Barricade with Sandbag Anchor Base
       const plankParts: THREE.BufferGeometry[] = [];
       const plankCount = 6;
-      const plankH = (bh * 0.92) / plankCount;
+      const plankH = (bh * 0.9) / plankCount;
       for (let i = 0; i < plankCount; i++) {
         const py = 0.08 + (i + 0.5) * plankH;
         plankParts.push(
-          bakeTransform(new THREE.BoxGeometry(span, plankH * 0.86, 0.07), [0, py, 0])
+          bakeTransform(new THREE.BoxGeometry(span, plankH * 0.84, 0.08), [0, py, 0])
         );
       }
-      const plankMesh = new THREE.Mesh(trackGeo(mergePartGeos(plankParts)), splatWoodMat);
+      const plankMesh = new THREE.Mesh(
+        trackGeo(mergePartGeos(plankParts)),
+        isSnow ? cabinWallMat : splatWoodMat
+      );
       plankMesh.castShadow = true;
       plankMesh.receiveShadow = true;
       shieldGrp.add(plankMesh);
 
-      // Left & right upright timber posts + diagonal rear A-frame support braces + base skids
-      const braceParts: THREE.BufferGeometry[] = [];
+      // Galvanized Dark Forged Steel A-Frame Uprights, Diagonal Braces & Ground Anchor Skids
+      const steelParts: THREE.BufferGeometry[] = [];
       const braceLen = Math.hypot(bh * 0.76, depth * 0.88);
       const braceAng = Math.atan2(depth * 0.88, bh * 0.76);
-      for (const sx of [-span * 0.44, span * 0.44]) {
-        braceParts.push(
-          bakeTransform(new THREE.BoxGeometry(0.11, bh, 0.11), [sx, bh * 0.5, 0.04]),
-          bakeTransform(
-            new THREE.BoxGeometry(0.08, braceLen, 0.08),
-            [sx, bh * 0.38, -depth * 0.44],
-            [braceAng, 0, 0]
-          ),
-          bakeTransform(
-            new THREE.BoxGeometry(0.08, braceLen, 0.08),
-            [sx, bh * 0.38, depth * 0.44],
-            [-braceAng, 0, 0]
-          ),
-          bakeTransform(new THREE.BoxGeometry(0.09, 0.07, depth * 1.05), [sx, 0.035, 0])
+      for (const sx of [-span * 0.44, 0, span * 0.44]) {
+        steelParts.push(
+          bakeTransform(new THREE.BoxGeometry(0.095, bh, 0.11), [sx, bh * 0.5, 0.04])
         );
+        if (sx !== 0) {
+          steelParts.push(
+            bakeTransform(
+              new THREE.BoxGeometry(0.07, braceLen, 0.07),
+              [sx, bh * 0.38, -depth * 0.44],
+              [braceAng, 0, 0]
+            ),
+            bakeTransform(
+              new THREE.BoxGeometry(0.07, braceLen, 0.07),
+              [sx, bh * 0.38, depth * 0.44],
+              [-braceAng, 0, 0]
+            ),
+            bakeTransform(new THREE.BoxGeometry(0.11, 0.06, depth * 1.08), [sx, 0.03, 0])
+          );
+        }
       }
-      const braceMesh = new THREE.Mesh(trackGeo(mergePartGeos(braceParts)), crateMat);
-      braceMesh.castShadow = true;
-      braceMesh.receiveShadow = true;
-      shieldGrp.add(braceMesh);
-      bGroup.add(shieldGrp);
+      // Horizontal bolted iron reinforcement straps across front & back
+      steelParts.push(
+        bakeTransform(new THREE.BoxGeometry(span + 0.04, 0.065, 0.13), [0, bh * 0.25, 0]),
+        bakeTransform(new THREE.BoxGeometry(span + 0.04, 0.065, 0.13), [0, bh * 0.78, 0])
+      );
+      const steelMesh = new THREE.Mesh(trackGeo(mergePartGeos(steelParts)), forgedSteelMat);
+      steelMesh.castShadow = true;
+      steelMesh.receiveShadow = true;
+      shieldGrp.add(steelMesh);
+
+      // Stacked Realistic Burlap Sandbags Anchoring Both Faces of the Base
+      const bagCols = Math.max(2, Math.floor(span / 0.55));
+      const bagInst = new THREE.InstancedMesh(unitSandbagGeo, sandbagMat, bagCols * 2);
+      bagInst.castShadow = true;
+      bagInst.receiveShadow = true;
+      const bDummy = new THREE.Object3D();
+      let bi = 0;
+      for (const sideZ of [-0.18, 0.18]) {
+        for (let c = 0; c < bagCols; c++) {
+          const bx = bagCols === 1 ? 0 : -span * 0.36 + (c / (bagCols - 1)) * (span * 0.72);
+          bDummy.position.set(bx, 0.09 + (c % 2) * 0.02, sideZ);
+          bDummy.rotation.set(0, (c % 2 === 0 ? 1 : -1) * 0.08, 0);
+          bDummy.scale.set(1.05, 1.0, 1.05);
+          bDummy.updateMatrix();
+          bagInst.setMatrixAt(bi++, bDummy.matrix);
+        }
+      }
+      bagInst.instanceMatrix.needsUpdate = true;
+      shieldGrp.add(bagInst);
+
+        bGroup.add(shieldGrp);
+      }
     } else if (b.kind === 'spool') {
-      // Photo 1 & 2 Iconic Weathered Wooden Cable Spools (standing/clustered + optional dry brushwood camo pile!)
+      // Iconic Weathered Wooden Cable Spools with dry brushwood camo pile
       const reelR = Math.max(0.56, Math.min(0.68, bh * 0.54));
       const reelW = 0.62;
       const flangeGeo = trackGeo(new THREE.CylinderGeometry(reelR, reelR, 0.07, 20));
@@ -4900,7 +5841,6 @@ export function createArenaEnvironment(
         buildOneSpool(0.16, spread, 1.88, -0.04);
       }
 
-      // Authentic draped dry pine brushwood mound (exact center-field feature of Photos 1 & 2!)
       if (Math.max(bw, bd) >= 2.2 || bunkerIdx % 2 === 1) {
         const brushGeo = trackGeo(createOrganicGraniteGeo(0.76, 1, bunkerIdx * 2.7));
         const brush = new THREE.Mesh(brushGeo, brushwoodMat);
@@ -4911,58 +5851,190 @@ export function createArenaEnvironment(
         bGroup.add(brush);
       }
     } else if (b.kind === 'tires') {
-      // Photo 2 Background: Dense Staggered Stacked Black Rubber Tire Barricade
-      const alongX = bw >= bd;
-      const span = alongX ? bw : bd;
-      const tireR = 0.36;
-      const tireTube = 0.145;
-      const cols = Math.max(2, Math.round(span / (tireR * 1.92)));
-      const rows = 4;
-      const inFieldTireGeo = trackGeo(new THREE.TorusGeometry(tireR, tireTube, 7, 14));
-      inFieldTireGeo.rotateX(Math.PI * 0.5);
+      if (isSnow) {
+        // =========================================================================
+        // ULUDAĞ MODEL 4B: TURUNCU/SARI İKAZ ŞERİTLİ KAR KÜREME BARİYERİ + DAĞ EKİPMAN VARİLİ
+        // Heavy angled warning-striped snowplow roadblock barrier embedded in snow + frosted fuel barrel
+        // =========================================================================
+        const alongX = bw >= bd;
+        const span = Math.max(1.3, alongX ? bw : bd);
+        const depth = Math.max(0.65, alongX ? bd : bw);
+        const barGrp = new THREE.Group();
+        if (!alongX) barGrp.rotation.y = Math.PI * 0.5;
 
-      const tirePositions: Array<[number, number, number, number, number]> = [];
-      for (let c = 0; c < cols; c++) {
-        const alongPos = cols === 1 ? 0 : -span * 0.5 + tireR + (c / (cols - 1)) * Math.max(0.1, span - tireR * 2);
-        const colRows = c === 0 || c === cols - 1 ? rows - 1 : rows;
-        for (let r = 0; r < colRows; r++) {
-          const tx = alongX ? alongPos + (rand() - 0.5) * 0.08 : (rand() - 0.5) * 0.1;
-          const tz = alongX ? (rand() - 0.5) * 0.1 : alongPos + (rand() - 0.5) * 0.08;
-          tirePositions.push([
-            tx,
-            0.14 + r * 0.275,
-            tz,
-            (rand() - 0.5) * 0.08,
-            (rand() - 0.5) * 0.08,
-          ]);
+        const embedY = 0.14;
+        const bladeH = bh * 0.76;
+        // Main heavy warning-striped snowplow blade / ski-slope hazard barrier panel (sunk into snow)
+        const mainBlade = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(span * 0.96, bladeH + embedY, 0.16)),
+          snowplowBarrierMat
+        );
+        mainBlade.position.set(0, (bladeH - embedY) * 0.5 + 0.08, 0.04);
+        mainBlade.rotation.x = -0.14; // Authentic angled snowplow deflection rake!
+        mainBlade.castShadow = true;
+        mainBlade.receiveShadow = true;
+        barGrp.add(mainBlade);
+
+        // Secondary upper hazard reflector rail
+        const topRail = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(span * 0.92, 0.22, 0.11)),
+          snowplowBarrierMat
+        );
+        topRail.position.set(0, bh * 0.82, 0.02);
+        topRail.castShadow = true;
+        topRail.receiveShadow = true;
+        barGrp.add(topRail);
+
+        // Heavy forged-steel A-frame legs, plow ribs & ground skids embedded into snow
+        const steelParts: THREE.BufferGeometry[] = [];
+        const legD = Math.min(depth * 0.86, 0.96);
+        for (const sx of [-span * 0.36, 0, span * 0.36]) {
+          steelParts.push(
+            bakeTransform(new THREE.BoxGeometry(0.09, bh + embedY * 0.5, 0.12), [
+              sx,
+              (bh - embedY) * 0.5,
+              -0.06,
+            ]),
+            bakeTransform(new THREE.BoxGeometry(0.11, 0.09, legD), [sx, -0.02, 0]),
+            bakeTransform(
+              new THREE.BoxGeometry(0.075, bh * 0.82, 0.075),
+              [sx, bh * 0.34, -legD * 0.32],
+              [0.48, 0, 0]
+            ),
+            bakeTransform(
+              new THREE.BoxGeometry(0.075, bh * 0.54, 0.075),
+              [sx, bh * 0.22, legD * 0.28],
+              [-0.55, 0, 0]
+            )
+          );
         }
-      }
-      // One leaning spare tire propped against the stack edge
-      tirePositions.push([
-        alongX ? span * 0.5 - 0.12 : 0.34,
-        0.35,
-        alongX ? 0.34 : span * 0.5 - 0.12,
-        Math.PI * 0.42,
-        0.24,
-      ]);
+        // Steel snowplow scraper cutting edge along the bottom
+        steelParts.push(
+          bakeTransform(new THREE.BoxGeometry(span * 0.98, 0.11, 0.22), [0, 0.03, 0.12])
+        );
+        const steelMesh = new THREE.Mesh(trackGeo(mergePartGeos(steelParts)), forgedSteelMat);
+        steelMesh.castShadow = true;
+        steelMesh.receiveShadow = true;
+        barGrp.add(steelMesh);
 
-      const tInst = new THREE.InstancedMesh(inFieldTireGeo, sharedTireMat, tirePositions.length);
-      tInst.castShadow = true;
-      tInst.receiveShadow = true;
-      const tDummy = new THREE.Object3D();
-      for (let i = 0; i < tirePositions.length; i++) {
-        const [tx, ty, tz, rx, rz] = tirePositions[i];
-        tDummy.position.set(tx, ty, tz);
-        tDummy.rotation.set(rx, rand() * Math.PI, rz);
-        tDummy.scale.setScalar(1);
-        tDummy.updateMatrix();
-        tInst.setMatrixAt(i, tDummy.matrix);
+        // Compact frosted mountain fuel drum braced snugly behind one end (within hitbox envelope)
+        const miniDrumR = Math.min(0.28, depth * 0.36);
+        const miniDrumH = bh * 0.78;
+        const miniDrum = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(miniDrumR, miniDrumR, miniDrumH + embedY, 16)),
+          frostedFuelMats[bunkerIdx % frostedFuelMats.length]
+        );
+        miniDrum.position.set(span * 0.32, (miniDrumH - embedY) * 0.5, -depth * 0.22);
+        miniDrum.castShadow = true;
+        miniDrum.receiveShadow = true;
+        barGrp.add(miniDrum);
+
+        const miniDrumSnow = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(miniDrumR * 0.92, miniDrumR * 1.0, 0.09, 14)),
+          snowCapMat
+        );
+        miniDrumSnow.position.set(span * 0.32, miniDrumH + 0.02, -depth * 0.22);
+        miniDrumSnow.receiveShadow = true;
+        barGrp.add(miniDrumSnow);
+
+        // Thick wind-packed sparkling snow ridge capping the snowplow top rail + hanging icicles
+        const topSnow = new THREE.Mesh(
+          trackGeo(new THREE.CapsuleGeometry(0.12, Math.max(0.2, span * 0.84), 5, 10)),
+          snowCapMat
+        );
+        topSnow.rotation.z = Math.PI * 0.5;
+        topSnow.scale.set(1.0, 0.68, 1.38);
+        topSnow.position.set(0, bh * 0.96, 0.02);
+        topSnow.castShadow = true;
+        topSnow.receiveShadow = true;
+        barGrp.add(topSnow);
+
+        const icCount = 6;
+        const icInst = new THREE.InstancedMesh(unitIcicleGeo, icicleMat, icCount);
+        const icD = new THREE.Object3D();
+        for (let k = 0; k < icCount; k++) {
+          const t = k / (icCount - 1);
+          icD.position.set(-span * 0.4 + t * span * 0.8, bh * 0.85 - (k % 2) * 0.03, 0.12);
+          icD.scale.set(0.85, 0.7 + ((k * 3) % 4) * 0.16, 0.85);
+          icD.updateMatrix();
+          icInst.setMatrixAt(k, icD.matrix);
+        }
+        icInst.instanceMatrix.needsUpdate = true;
+        barGrp.add(icInst);
+
+        bGroup.add(barGrp);
+        addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
+      } else {
+        // Realistic Staggered Stacked Heavy Off-Road Rubber Tires + Flanking Burlap Sandbags
+        const alongX = bw >= bd;
+        const span = alongX ? bw : bd;
+        const tireR = 0.36;
+        const tireTube = 0.145;
+        const cols = Math.max(2, Math.round(span / (tireR * 1.92)));
+        const rows = 4;
+        const inFieldTireGeo = trackGeo(new THREE.TorusGeometry(tireR, tireTube, 8, 16));
+        inFieldTireGeo.rotateX(Math.PI * 0.5);
+
+        const tirePositions: Array<[number, number, number, number, number]> = [];
+        for (let c = 0; c < cols; c++) {
+          const alongPos =
+            cols === 1
+              ? 0
+              : -span * 0.5 + tireR + (c / (cols - 1)) * Math.max(0.1, span - tireR * 2);
+          const colRows = c === 0 || c === cols - 1 ? rows - 1 : rows;
+          for (let r = 0; r < colRows; r++) {
+            const tx = alongX ? alongPos + (rand() - 0.5) * 0.07 : (rand() - 0.5) * 0.08;
+            const tz = alongX ? (rand() - 0.5) * 0.08 : alongPos + (rand() - 0.5) * 0.07;
+            const ty = 0.14 + r * 0.275;
+            tirePositions.push([tx, ty, tz, (rand() - 0.5) * 0.07, (rand() - 0.5) * 0.07]);
+          }
+        }
+        tirePositions.push([
+          alongX ? span * 0.5 - 0.12 : 0.34,
+          0.35,
+          alongX ? 0.34 : span * 0.5 - 0.12,
+          Math.PI * 0.42,
+          0.24,
+        ]);
+
+        const tInst = new THREE.InstancedMesh(inFieldTireGeo, sharedTireMat, tirePositions.length);
+        tInst.castShadow = true;
+        tInst.receiveShadow = true;
+        const tDummy = new THREE.Object3D();
+        for (let i = 0; i < tirePositions.length; i++) {
+          const [tx, ty, tz, rx, rz] = tirePositions[i];
+          tDummy.position.set(tx, ty, tz);
+          tDummy.rotation.set(rx, rand() * Math.PI, rz);
+          tDummy.scale.setScalar(1);
+          tDummy.updateMatrix();
+          tInst.setMatrixAt(i, tDummy.matrix);
+        }
+        tInst.instanceMatrix.needsUpdate = true;
+        tInst.computeBoundingSphere();
+        bGroup.add(tInst);
+
+        const sbCount = Math.max(3, cols + 1);
+        const sbInst = new THREE.InstancedMesh(unitSandbagGeo, sandbagMat, sbCount);
+        sbInst.castShadow = true;
+        sbInst.receiveShadow = true;
+        for (let s = 0; s < sbCount; s++) {
+          const alongS = -span * 0.38 + (s / Math.max(1, sbCount - 1)) * (span * 0.76);
+          const sideOff = (s % 2 === 0 ? 1 : -1) * 0.42;
+          tDummy.position.set(alongX ? alongS : sideOff, 0.095, alongX ? sideOff : alongS);
+          tDummy.rotation.set(
+            0,
+            alongX ? (s % 2 === 0 ? 0.12 : -0.1) : Math.PI * 0.5 + 0.1,
+            0
+          );
+          tDummy.scale.set(1.08, 1.0, 1.08);
+          tDummy.updateMatrix();
+          sbInst.setMatrixAt(s, tDummy.matrix);
+        }
+        sbInst.instanceMatrix.needsUpdate = true;
+        bGroup.add(sbInst);
       }
-      tInst.instanceMatrix.needsUpdate = true;
-      tInst.computeBoundingSphere();
-      bGroup.add(tInst);
     } else if (b.kind === 'tree') {
-      // Photos 1 & 2: Live Tall Slender Whitewashed Turkish Pine Tree Growing Right Inside the Arena!
+      // Live Tall Slender Pine Tree Growing Inside the Arena
       const trunkR = Math.max(0.24, Math.min(0.42, bw * 0.45));
       const trunkH = 9.4 + (bunkerIdx % 3) * 0.9;
       const leanX = ((bunkerIdx % 5) - 2) * 0.015;
@@ -4970,15 +6042,14 @@ export function createArenaEnvironment(
 
       const trunk = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(trunkR * 0.46, trunkR, trunkH, 9)),
-        whitewashedBarkMat
+        isSnow ? frostedBarkMat : whitewashedBarkMat
       );
-      trunk.position.set(0, trunkH * 0.5 - 0.05, 0);
+      trunk.position.set(0, trunkH * 0.5 - 0.14, 0);
       trunk.rotation.set(leanX, bunkerIdx * 1.1, leanZ);
       trunk.castShadow = true;
       trunk.receiveShadow = true;
       bGroup.add(trunk);
 
-      // Subtle upper limb stubs above player sightline (3.9m+) so trunks read like living forest pines
       for (let br = 0; br < 2; br++) {
         const bAng = bunkerIdx * 2.1 + br * 2.6;
         const limb = new THREE.Mesh(
@@ -4990,7 +6061,6 @@ export function createArenaEnvironment(
         bGroup.add(limb);
       }
 
-      // High overarching pine canopy (starting at 4.5m so combat sightlines stay crystal clear!)
       const canopyScale = 0.85 + (bunkerIdx % 3) * 0.1;
       const canopyYs = [4.65, 6.2, 7.65, 8.95];
       for (let k = 0; k < canopyYs.length; k++) {
@@ -5001,179 +6071,441 @@ export function createArenaEnvironment(
         tier.castShadow = k < 2;
         bGroup.add(tier);
       }
+      if (isSnow) addSnowBaseDrift(bGroup, bw * 1.4, bd * 1.4, true, bunkerIdx);
     } else if (b.kind === 'rock') {
-      // Natural Multi-Lobe Fractured Mossy Granite Boulder Cluster matching circular collision radius bw * 0.5
       const r = bw * 0.5;
-      const mainGeo = trackGeo(createOrganicGraniteGeo(r * 0.96, 1, bunkerIdx * 1.9));
-      const mainBoulder = new THREE.Mesh(mainGeo, mossyRockMat);
-      mainBoulder.scale.set(1.02, (bh * 0.62) / Math.max(0.4, r), 0.94);
-      mainBoulder.position.set(0, bh * 0.46, 0);
-      mainBoulder.rotation.set(0.16, rand() * Math.PI, 0.12);
-      mainBoulder.castShadow = true;
-      mainBoulder.receiveShadow = true;
-      bGroup.add(mainBoulder);
+      if (isSnow) {
+        // =========================================================================
+        // ULUDAĞ MODEL 1: KAR SİPERLERİ VE BUZ BLOKLARI
+        // Wind-sculpted snow mound + partially buried rough gray granite boulders + translucent glacial ice blocks
+        // =========================================================================
+        const embedY = 0.15;
 
-      const subGeo = trackGeo(createOrganicGraniteGeo(r * 0.54, 1, bunkerIdx * 3.1));
-      const sub1 = new THREE.Mesh(subGeo, mossyRockMat);
-      sub1.scale.set(1.1, 0.78, 0.95);
-      sub1.position.set(r * 0.46, bh * 0.28, r * 0.26);
-      sub1.rotation.set(0.35, 1.1, -0.2);
-      sub1.castShadow = true;
-      sub1.receiveShadow = true;
-      bGroup.add(sub1);
+        // 1. Sculpted Wind-Packed Natural Snow Mound Base (sunk deep into snow floor, exact fit to circular hitbox r)
+        const driftGeo = trackGeo(createOrganicGraniteGeo(r * 0.94, 2, bunkerIdx * 2.1));
+        const snowMound = new THREE.Mesh(driftGeo, snowCapMat);
+        snowMound.scale.set(1.02, (bh * 0.56) / Math.max(0.45, r), 0.98);
+        snowMound.position.set(0, bh * 0.24 - embedY, 0);
+        snowMound.rotation.set(0.08, bunkerIdx * 0.9, -0.06);
+        snowMound.castShadow = true;
+        snowMound.receiveShadow = true;
+        bGroup.add(snowMound);
 
-      const sub2 = new THREE.Mesh(subGeo, mossyRockMat);
-      sub2.scale.set(0.9, 0.64, 1.05);
-      sub2.position.set(-r * 0.44, bh * 0.22, -r * 0.3);
-      sub2.rotation.set(-0.22, 2.4, 0.3);
-      sub2.castShadow = true;
-      sub2.receiveShadow = true;
-      bGroup.add(sub2);
+        // 2. Partially Snow-Buried Rugged Gray Granite Boulders with Wet/Icy Side Roughness
+        const mainRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.72, 2, bunkerIdx * 1.7));
+        const mainBoulder = new THREE.Mesh(mainRockGeo, alpineGraniteMat);
+        mainBoulder.scale.set(1.04, (bh * 0.62) / Math.max(0.4, r), 0.92);
+        mainBoulder.position.set(-r * 0.16, bh * 0.44 - embedY * 0.4, -r * 0.1);
+        mainBoulder.rotation.set(0.18, bunkerIdx * 1.3, 0.12);
+        mainBoulder.castShadow = true;
+        mainBoulder.receiveShadow = true;
+        bGroup.add(mainBoulder);
 
-      const mossCap = new THREE.Mesh(
-        trackGeo(new THREE.DodecahedronGeometry(r * 0.48, 1)),
-        mossAccentMat
-      );
-      mossCap.scale.set(1.15, 0.24, 0.95);
-      mossCap.position.set(-0.08, bh * 0.89, 0.05);
-      mossCap.receiveShadow = true;
-      bGroup.add(mossCap);
+        const sideRockGeo = trackGeo(createOrganicGraniteGeo(r * 0.46, 2, bunkerIdx * 3.3));
+        const sideBoulder = new THREE.Mesh(sideRockGeo, alpineGraniteMat);
+        sideBoulder.scale.set(1.12, 0.74, 0.95);
+        sideBoulder.position.set(r * 0.34, bh * 0.24 - embedY * 0.5, r * 0.28);
+        sideBoulder.rotation.set(-0.22, 1.4, 0.2);
+        sideBoulder.castShadow = true;
+        sideBoulder.receiveShadow = true;
+        bGroup.add(sideBoulder);
+
+        // 3. Semi-Transparent Faceted Glacial Ice Blocks Jutting Out of the Snowbank!
+        const iceBlockSpecs: Array<[number, number, number, number, number, number, number, number, number]> = [
+          [r * 0.32, bh * 0.52, -r * 0.22, r * 0.56, bh * 0.74, r * 0.44, 0.12, 0.42, -0.18],
+          [-r * 0.36, bh * 0.34, r * 0.28, r * 0.44, bh * 0.56, r * 0.38, -0.16, 1.15, 0.22],
+          [r * 0.08, bh * 0.62, r * 0.24, r * 0.38, bh * 0.52, r * 0.34, 0.22, -0.65, 0.1],
+        ];
+        for (const [ix, iy, iz, sx, sy, sz, rx, ry, rz] of iceBlockSpecs) {
+          const iceGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.54, 1.0, 6));
+          const iceMesh = new THREE.Mesh(iceGeo, glacialIceMat);
+          iceMesh.scale.set(sx, sy, sz);
+          iceMesh.position.set(ix, iy - embedY * 0.3, iz);
+          iceMesh.rotation.set(rx, ry + bunkerIdx * 0.5, rz);
+          iceMesh.castShadow = true;
+          iceMesh.receiveShadow = true;
+          bGroup.add(iceMesh);
+        }
+
+        // 4. Wind-Sculpted Sparkling Snow Cap Crowning the Granite & Ice Crest
+        const crestSnowGeo = trackGeo(createOrganicGraniteGeo(r * 0.66, 2, bunkerIdx * 4.9));
+        const crestSnow = new THREE.Mesh(crestSnowGeo, snowCapMat);
+        crestSnow.scale.set(1.06, 0.3, 0.94);
+        crestSnow.position.set(-r * 0.12, bh * 0.84, -r * 0.08);
+        crestSnow.receiveShadow = true;
+        bGroup.add(crestSnow);
+
+        addSnowBaseDrift(bGroup, bw, bd, true, bunkerIdx);
+      } else {
+        // Woodland Mossy Granite Boulder Outcrop
+        const mainGeo = trackGeo(createOrganicGraniteGeo(r * 0.96, 2, bunkerIdx * 1.9));
+        const mainBoulder = new THREE.Mesh(mainGeo, mossyRockMat);
+        mainBoulder.scale.set(1.08, (bh * 0.6) / Math.max(0.4, r), 0.95);
+        mainBoulder.position.set(0, bh * 0.44, 0);
+        mainBoulder.rotation.set(0.14, rand() * Math.PI, 0.1);
+        mainBoulder.castShadow = true;
+        mainBoulder.receiveShadow = true;
+        bGroup.add(mainBoulder);
+
+        const subGeo = trackGeo(createOrganicGraniteGeo(r * 0.56, 2, bunkerIdx * 3.1));
+        const sub1 = new THREE.Mesh(subGeo, mossyRockMat);
+        sub1.scale.set(1.18, 0.72, 0.96);
+        sub1.position.set(r * 0.48, bh * 0.25, r * 0.26);
+        sub1.rotation.set(0.32, 1.1, -0.18);
+        sub1.castShadow = true;
+        sub1.receiveShadow = true;
+        bGroup.add(sub1);
+
+        const sub2 = new THREE.Mesh(subGeo, mossyRockMat);
+        sub2.scale.set(0.96, 0.62, 1.1);
+        sub2.position.set(-r * 0.45, bh * 0.21, -r * 0.3);
+        sub2.rotation.set(-0.2, 2.4, 0.28);
+        sub2.castShadow = true;
+        sub2.receiveShadow = true;
+        bGroup.add(sub2);
+
+        const mossCap = new THREE.Mesh(
+          trackGeo(new THREE.DodecahedronGeometry(r * 0.52, 2)),
+          mossAccentMat
+        );
+        mossCap.scale.set(1.15, 0.24, 0.95);
+        mossCap.position.set(-0.04, bh * 0.88, 0.04);
+        mossCap.receiveShadow = true;
+        bGroup.add(mossCap);
+      }
     } else if (b.kind === 'log') {
-      // Stacked Felled Pine Timber Log Barricade oriented cleanly along the longer of bw / bd
+      // =========================================================================
+      // ULUDAĞ MODEL 3 (when isSnow): KÜTÜK BARİKATLAR VE ÇAM KÜTÜKLERİ
+      // Bark-textured fallen pine trunks & stacked cut logs + heavy snow drifts + crystalline hanging icicles
+      // =========================================================================
       const alongX = bw >= bd;
       const logLen = alongX ? bw : bd;
       const crossSpan = alongX ? bd : bw;
-      const logR = Math.max(0.24, Math.min(0.42, crossSpan * 0.32));
+      const logR = Math.max(0.24, Math.min(0.4, crossSpan * 0.31));
+      const embedY = isSnow ? 0.12 : 0;
 
-      const logGeo = trackGeo(new THREE.CylinderGeometry(logR * 0.94, logR, logLen, 14));
+      const logGeo = trackGeo(new THREE.CylinderGeometry(logR * 0.92, logR, logLen * 0.98, 16));
       if (alongX) {
         logGeo.rotateZ(Math.PI * 0.5);
       } else {
         logGeo.rotateX(Math.PI * 0.5);
       }
 
-      const offsets: Array<[number, number]> = [
-        [-logR * 0.85, logR * 0.88],
-        [logR * 0.85, logR * 0.88],
-        [0, Math.min(bh - logR * 0.82, logR * 2.38)],
+      const offsets: Array<[number, number, number]> = [
+        [-logR * 0.86, logR * 0.88 - embedY, 0.015],
+        [logR * 0.86, logR * 0.88 - embedY, -0.012],
+        [0, Math.min(bh - logR * 0.85, logR * 2.34) - embedY * 0.6, 0.02],
       ];
-      for (const [lat, ly] of offsets) {
+      for (const [lat, ly, yawJit] of offsets) {
         const logMesh = new THREE.Mesh(logGeo, logMaterials);
         if (alongX) {
           logMesh.position.set(0, ly, lat);
         } else {
           logMesh.position.set(lat, ly, 0);
         }
+        logMesh.rotation.y = yawJit;
         logMesh.castShadow = true;
         logMesh.receiveShadow = true;
         bGroup.add(logMesh);
       }
 
-      const stakeH = bh * 0.92;
-      const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.075, stakeH, 7));
+      if (isSnow) {
+        // Cut shorter firewood/pine log end-stack tucked cleanly into the flank of the fallen trunk
+        const cutLogGeo = trackGeo(new THREE.CylinderGeometry(logR * 0.58, logR * 0.62, logLen * 0.42, 12));
+        if (alongX) cutLogGeo.rotateZ(Math.PI * 0.5);
+        else cutLogGeo.rotateX(Math.PI * 0.5);
+        for (const [endSign, latSign] of [
+          [-0.24, 1],
+          [0.24, -1],
+        ]) {
+          const cutLog = new THREE.Mesh(cutLogGeo, logMaterials);
+          const posA = endSign * logLen;
+          const posC = latSign * logR * 1.15;
+          cutLog.position.set(alongX ? posA : posC, logR * 1.48 - embedY * 0.5, alongX ? posC : posA);
+          cutLog.rotation.y = endSign * 0.16;
+          cutLog.castShadow = true;
+          cutLog.receiveShadow = true;
+          bGroup.add(cutLog);
+        }
+      }
+
+      const stakeH = bh * 0.94 + embedY;
+      const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.078, stakeH, 8));
+      const bandGeo = trackGeo(new THREE.TorusGeometry(logR * 1.15, 0.022, 6, 14));
+      if (alongX) bandGeo.rotateY(Math.PI * 0.5);
+
       for (const endSign of [-0.36, 0.36]) {
+        const posAlong = endSign * logLen;
+        const band = new THREE.Mesh(bandGeo, forgedSteelMat);
+        band.position.set(alongX ? posAlong : 0, logR * 1.4 - embedY * 0.5, alongX ? 0 : posAlong);
+        band.scale.set(1.0, 1.35, 1.45);
+        bGroup.add(band);
+
         for (const sideSign of [-1, 1]) {
-          const stake = new THREE.Mesh(stakeGeo, barkMat);
-          const posAlong = endSign * logLen;
-          const posCross = sideSign * (logR * 1.85);
+          const stake = new THREE.Mesh(stakeGeo, isSnow ? frostedBarkMat : barkMat);
+          const posCross = sideSign * Math.min(crossSpan * 0.46, logR * 1.72);
           if (alongX) {
-            stake.position.set(posAlong, stakeH * 0.5, posCross);
+            stake.position.set(posAlong, (stakeH - embedY * 2) * 0.5, posCross);
           } else {
-            stake.position.set(posCross, stakeH * 0.5, posAlong);
+            stake.position.set(posCross, (stakeH - embedY * 2) * 0.5, posAlong);
           }
           stake.castShadow = true;
           stake.receiveShadow = true;
           bGroup.add(stake);
         }
       }
+
+      if (isSnow) {
+        // Thick undulating wind-packed snow pillow heaped atop the pine logs + crystalline hanging icicles!
+        const snowY = Math.min(bh - 0.06, logR * 2.95 - embedY * 0.4);
+        const snowTop = new THREE.Mesh(
+          trackGeo(new THREE.CapsuleGeometry(logR * 0.84, Math.max(0.2, logLen * 0.84), 6, 12)),
+          snowCapMat
+        );
+        if (alongX) snowTop.rotation.z = Math.PI * 0.5;
+        else snowTop.rotation.x = Math.PI * 0.5;
+        snowTop.scale.set(1, 0.52, 1.08);
+        snowTop.position.set(0, snowY, 0);
+        snowTop.castShadow = true;
+        snowTop.receiveShadow = true;
+        bGroup.add(snowTop);
+
+        // Hanging crystalline icicles along both edges of the snow-laden pine trunk
+        const icCount = 12;
+        const icInst = new THREE.InstancedMesh(unitIcicleGeo, icicleMat, icCount);
+        const icDummy = new THREE.Object3D();
+        for (let k = 0; k < icCount; k++) {
+          const side = k < 6 ? -1 : 1;
+          const t = (k % 6) / 5;
+          const posA = -logLen * 0.42 + t * logLen * 0.84;
+          const posC = side * (logR * 0.82);
+          icDummy.position.set(
+            alongX ? posA : posC,
+            snowY - 0.14 - (k % 3) * 0.025,
+            alongX ? posC : posA
+          );
+          icDummy.scale.set(0.85 + (k % 2) * 0.25, 0.78 + ((k * 5) % 4) * 0.18, 0.85);
+          icDummy.updateMatrix();
+          icInst.setMatrixAt(k, icDummy.matrix);
+        }
+        icInst.instanceMatrix.needsUpdate = true;
+        bGroup.add(icInst);
+
+        addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
+      }
     } else if (b.kind === 'crate') {
-      // GPU-Instanced Open-Slatted Weathered Wooden Shipping Pallets
-      const palletPieces: Array<{ pos: [number, number, number]; scale: [number, number, number]; rotY?: number }> = [];
-      if (b.tall) {
-        const layers = 4;
-        const layerH = bh / layers;
-        for (let l = 0; l < layers; l++) {
-          const baseY = l * layerH;
-          const jRot = (rand() - 0.5) * 0.04;
-          for (const sx of [-bw * 0.42, 0, bw * 0.42]) {
-            palletPieces.push({
-              pos: [sx, baseY + layerH * 0.34, 0],
-              scale: [0.11, layerH * 0.62, bd * 0.94],
-              rotY: jRot,
-            });
+      // =========================================================================
+      // ULUDAĞ MODEL 2B (when isSnow): ÜST ÜSTE YIĞILMIŞ AHŞAP KAYAK SANDIKLARI
+      // Stacked alpine wooden ski-equipment crates with icy roughness, neon paint splatters, strapped skis & snow caps
+      // =========================================================================
+      const alongX = bw >= bd;
+      const span = alongX ? bw : bd;
+      const depth = Math.max(0.55, alongX ? bd : bw);
+      const crateGrp = new THREE.Group();
+      if (!alongX) crateGrp.rotation.y = Math.PI * 0.5;
+      const embedY = isSnow ? 0.1 : 0;
+
+      const buildRealisticCrate = (
+        cx: number,
+        cy: number,
+        cz: number,
+        cw: number,
+        ch: number,
+        cd: number,
+        ry = 0,
+        addSnowCap = true
+      ) => {
+        const cg = new THREE.Group();
+        cg.position.set(cx, cy, cz);
+        cg.rotation.y = ry;
+
+        const core = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(cw - 0.06, ch - 0.08, cd - 0.06)),
+          isSnow ? skiCrateMat : crateMat
+        );
+        core.castShadow = true;
+        core.receiveShadow = true;
+        cg.add(core);
+
+        const frameParts: THREE.BufferGeometry[] = [];
+        const bT = 0.06;
+        for (const sy of [-ch * 0.46, ch * 0.46]) {
+          frameParts.push(
+            bakeTransform(new THREE.BoxGeometry(cw, bT, bT), [0, sy, cd * 0.47]),
+            bakeTransform(new THREE.BoxGeometry(cw, bT, bT), [0, sy, -cd * 0.47]),
+            bakeTransform(new THREE.BoxGeometry(bT, bT, cd), [cw * 0.47, sy, 0]),
+            bakeTransform(new THREE.BoxGeometry(bT, bT, cd), [-cw * 0.47, sy, 0])
+          );
+        }
+        for (const sx of [-cw * 0.47, cw * 0.47]) {
+          for (const sz of [-cd * 0.47, cd * 0.47]) {
+            frameParts.push(bakeTransform(new THREE.BoxGeometry(bT, ch, bT), [sx, 0, sz]));
           }
-          for (let s = 0; s < 3; s++) {
-            const sz = -bd * 0.36 + (s / 2) * (bd * 0.72);
-            palletPieces.push({
-              pos: [0, baseY + layerH * 0.78, sz],
-              scale: [bw, 0.06, bd * 0.24],
-              rotY: jRot,
-            });
+        }
+        const diagLen = Math.hypot(cw * 0.82, ch * 0.78);
+        const diagAng = Math.atan2(ch * 0.78, cw * 0.82);
+        frameParts.push(
+          bakeTransform(new THREE.BoxGeometry(diagLen, 0.055, 0.03), [0, 0, cd * 0.48], [0, 0, diagAng]),
+          bakeTransform(new THREE.BoxGeometry(diagLen, 0.055, 0.03), [0, 0, -cd * 0.48], [0, 0, -diagAng])
+        );
+        const frameMesh = new THREE.Mesh(trackGeo(mergePartGeos(frameParts)), darkTimberTrimMat);
+        frameMesh.castShadow = true;
+        frameMesh.receiveShadow = true;
+        cg.add(frameMesh);
+
+        const metalParts: THREE.BufferGeometry[] = [];
+        for (const sx of [-cw * 0.48, cw * 0.48]) {
+          for (const sy of [-ch * 0.46, ch * 0.46]) {
+            for (const sz of [-cd * 0.48, cd * 0.48]) {
+              metalParts.push(bakeTransform(new THREE.BoxGeometry(0.11, 0.11, 0.11), [sx, sy, sz]));
+            }
+          }
+        }
+        for (const sz of [-cd * 0.495, cd * 0.495]) {
+          metalParts.push(
+            bakeTransform(new THREE.BoxGeometry(0.06, 0.14, 0.03), [-cw * 0.22, ch * 0.36, sz]),
+            bakeTransform(new THREE.BoxGeometry(0.06, 0.14, 0.03), [cw * 0.22, ch * 0.36, sz])
+          );
+        }
+        const metalMesh = new THREE.Mesh(trackGeo(mergePartGeos(metalParts)), forgedSteelMat);
+        cg.add(metalMesh);
+
+        if (isSnow && addSnowCap) {
+          // Sculpted rounded snow drift cap crowning the wooden ski crate lid
+          const snowLid = new THREE.Mesh(
+            trackGeo(new THREE.BoxGeometry(cw * 0.97, 0.11, cd * 0.97)),
+            snowCapMat
+          );
+          snowLid.position.y = ch * 0.5 + 0.045;
+          snowLid.receiveShadow = true;
+          cg.add(snowLid);
+
+          const snowCrest = new THREE.Mesh(
+            trackGeo(new THREE.CapsuleGeometry(Math.min(cw, cd) * 0.24, Math.max(0.12, cw * 0.44), 4, 8)),
+            snowCapMat
+          );
+          snowCrest.rotation.z = Math.PI * 0.5;
+          snowCrest.scale.set(1.0, 0.42, 1.15);
+          snowCrest.position.set(0, ch * 0.5 + 0.08, 0);
+          snowCrest.receiveShadow = true;
+          cg.add(snowCrest);
+        }
+        crateGrp.add(cg);
+      };
+
+      const skidH = 0.11;
+      for (const sx of [-span * 0.38, 0, span * 0.38]) {
+        const skid = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.12, skidH + embedY, depth * 0.92)),
+          darkTimberTrimMat
+        );
+        skid.position.set(sx, (skidH - embedY) * 0.5, 0);
+        skid.receiveShadow = true;
+        crateGrp.add(skid);
+      }
+
+      if (b.tall || isSnow) {
+        // Multi-tier stacked wooden ski-equipment crates fitting exact hitbox (span x depth x bh)
+        const lowerH = (bh - skidH) * 0.56;
+        const upperH = (bh - skidH) * 0.44;
+        buildRealisticCrate(
+          -span * 0.24,
+          skidH - embedY * 0.4 + lowerH * 0.5,
+          0,
+          span * 0.48,
+          lowerH,
+          depth * 0.92,
+          0.02,
+          !isSnow
+        );
+        buildRealisticCrate(
+          span * 0.24,
+          skidH - embedY * 0.4 + lowerH * 0.5,
+          0.02,
+          span * 0.48,
+          lowerH,
+          depth * 0.9,
+          -0.03,
+          true
+        );
+        buildRealisticCrate(
+          -span * 0.08,
+          skidH - embedY * 0.4 + lowerH + upperH * 0.5,
+          -0.02,
+          span * 0.62,
+          upperH,
+          depth * 0.84,
+          0.05,
+          true
+        );
+
+        if (isSnow) {
+          // Pair of carved alpine skis strapped snugly against the stacked ski crate side (inside hitbox!)
+          const skiH = bh * 0.98;
+          const skiGeo = trackGeo(new THREE.BoxGeometry(0.1, skiH, 0.022));
+          for (let sk = 0; sk < 2; sk++) {
+            const ski = new THREE.Mesh(skiGeo, sk === 0 ? alpineSkiMat : skiPoleCapMat);
+            ski.position.set(span * 0.36 + sk * 0.11, skiH * 0.5 - 0.06, depth * 0.45);
+            ski.rotation.set(-0.08, 0, sk === 0 ? 0.04 : -0.05);
+            ski.castShadow = true;
+            crateGrp.add(ski);
           }
         }
       } else {
-        const alongX = bw >= bd;
-        const span = alongX ? bw : bd;
-        const depth = Math.max(0.32, alongX ? bd : bw);
-        const slatCount = 5;
-        const slatH = (bh / slatCount) * 0.72;
-        const rOff = alongX ? 0 : Math.PI * 0.5;
-        const cosR = Math.cos(rOff);
-        const sinR = Math.sin(rOff);
-        const pushLocal = (lx: number, ly: number, lz: number, sx: number, sy: number, sz: number) => {
-          palletPieces.push({
-            pos: [lx * cosR + lz * sinR, ly, -lx * sinR + lz * cosR],
-            scale: [sx, sy, sz],
-            rotY: rOff,
-          });
-        };
-        for (const sx of [-span * 0.42, 0, span * 0.42]) {
-          pushLocal(sx, bh * 0.5, 0, 0.11, bh, Math.min(0.18, depth * 0.5));
-        }
-        for (let s = 0; s < slatCount; s++) {
-          const sy = (s + 0.5) * (bh / slatCount);
-          for (const faceZ of [-depth * 0.28, depth * 0.28]) {
-            pushLocal(0, sy, faceZ, span, slatH, 0.045);
-          }
-        }
+        const crateH = bh - skidH;
+        buildRealisticCrate(
+          -span * 0.24,
+          skidH + crateH * 0.5,
+          0.02,
+          span * 0.52,
+          crateH,
+          depth * 0.94,
+          0.03
+        );
+        buildRealisticCrate(
+          span * 0.26,
+          skidH + crateH * 0.44,
+          -0.03,
+          span * 0.46,
+          crateH * 0.88,
+          depth * 0.88,
+          -0.05
+        );
       }
-
-      const unitBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-      const pInst = new THREE.InstancedMesh(unitBoxGeo, crateMat, palletPieces.length);
-      pInst.castShadow = true;
-      pInst.receiveShadow = true;
-      const pDummy = new THREE.Object3D();
-      for (let i = 0; i < palletPieces.length; i++) {
-        const pc = palletPieces[i];
-        pDummy.position.set(pc.pos[0], pc.pos[1], pc.pos[2]);
-        pDummy.rotation.set(0, pc.rotY ?? 0, 0);
-        pDummy.scale.set(pc.scale[0], pc.scale[1], pc.scale[2]);
-        pDummy.updateMatrix();
-        pInst.setMatrixAt(i, pDummy.matrix);
-      }
-      pInst.instanceMatrix.needsUpdate = true;
-      pInst.computeBoundingSphere();
-      bGroup.add(pInst);
+      bGroup.add(crateGrp);
+      if (isSnow) addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
     } else if (b.kind === 'barrel') {
-      // Tactical Cluster of Weathered Rusty Brown & Faded Slate-Blue 55-Gallon Oil Drums
+      // =========================================================================
+      // ULUDAĞ MODEL 4A (when isSnow): DAĞ EKİPMAN VARİLLERİ (DONMUŞ KARLI METAL YAKIT VARİLLERİ)
+      // Cluster of 3 frosted snow-covered fuel drums packed tightly within exact circular hitbox r = bw * 0.5
+      // =========================================================================
       const clusterR = bw * 0.5;
-      const drumR = Math.min(0.46, clusterR * 0.52);
-      const drumOffsets: Array<[number, number, number, boolean]> = [
-        [-drumR * 0.9, -drumR * 0.45, 1.0, false],
-        [drumR * 0.9, -drumR * 0.4, 0.98, true],
-        [0, drumR * 0.85, 1.03, rand() > 0.45],
+      const drumR = Math.min(0.45, clusterR * 0.46);
+      const offsetDist = Math.min(clusterR - drumR * 1.02, drumR * 1.06);
+      const embedY = isSnow ? 0.13 : 0;
+      const drumOffsets: Array<[number, number, number, number]> = [
+        [-offsetDist * 0.86, -offsetDist * 0.52, 1.0, 0],
+        [offsetDist * 0.86, -offsetDist * 0.48, 0.96, 1],
+        [0, offsetDist * 0.92, 1.02, 2],
       ];
-      const drumGeo = trackGeo(new THREE.CylinderGeometry(drumR, drumR, bh, 18));
-      const hoopGeo = trackGeo(new THREE.TorusGeometry(drumR + 0.015, 0.02, 6, 18));
+      const drumGeo = trackGeo(new THREE.CylinderGeometry(drumR, drumR, bh + embedY, 20));
+      const hoopGeo = trackGeo(new THREE.TorusGeometry(drumR + 0.015, 0.02, 7, 20));
+      const chimeGeo = trackGeo(new THREE.TorusGeometry(drumR, 0.024, 7, 20));
+      const bungGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8));
 
-      for (const [ox, oz, hScale, useBlue] of drumOffsets) {
+      for (const [ox, oz, hScale, matIdx] of drumOffsets) {
         const dH = bh * hScale;
-        const dMat = useBlue ? barrelBlueMat : barrelMat;
-        const rMat = useBlue ? barrelBlueRimMat : barrelRimMat;
+        const dMat = isSnow
+          ? frostedFuelMats[(matIdx + bunkerIdx) % frostedFuelMats.length]
+          : matIdx === 1
+            ? barrelBlueMat
+            : barrelMat;
+        const rMat = isSnow ? forgedSteelMat : matIdx === 1 ? barrelBlueRimMat : barrelRimMat;
 
         const drum = new THREE.Mesh(drumGeo, dMat);
-        drum.scale.y = hScale;
-        drum.position.set(ox, dH * 0.5, oz);
+        drum.scale.y = (dH + embedY) / (bh + embedY);
+        drum.position.set(ox, (dH - embedY) * 0.5, oz);
+        drum.rotation.y = (matIdx * 1.9 + bunkerIdx) * 0.7;
         drum.castShadow = true;
         drum.receiveShadow = true;
         bGroup.add(drum);
@@ -5181,10 +6513,51 @@ export function createArenaEnvironment(
         for (const hy of [0.32, 0.68]) {
           const hoop = new THREE.Mesh(hoopGeo, rMat);
           hoop.rotation.x = Math.PI * 0.5;
-          hoop.position.set(ox, dH * hy, oz);
+          hoop.position.set(ox, dH * hy - embedY * 0.35, oz);
           bGroup.add(hoop);
         }
+        const topChime = new THREE.Mesh(chimeGeo, forgedSteelMat);
+        topChime.rotation.x = Math.PI * 0.5;
+        topChime.position.set(ox, dH - embedY * 0.15, oz);
+        bGroup.add(topChime);
+
+        const bung1 = new THREE.Mesh(bungGeo, forgedSteelMat);
+        bung1.position.set(ox + drumR * 0.4, dH - embedY * 0.15 + 0.01, oz + drumR * 0.16);
+        bGroup.add(bung1);
+
+        if (isSnow) {
+          // Thick domed sparkling snow cap + frozen icicles hanging off the metal drum rim
+          const snowLid = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(drumR * 0.88, drumR * 1.03, 0.11, 16)),
+            snowCapMat
+          );
+          snowLid.position.set(ox, dH - embedY * 0.15 + 0.045, oz);
+          snowLid.receiveShadow = true;
+          bGroup.add(snowLid);
+
+          const snowDome = new THREE.Mesh(
+            trackGeo(new THREE.SphereGeometry(drumR * 0.88, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+            snowCapMat
+          );
+          snowDome.scale.set(1.0, 0.34, 1.0);
+          snowDome.position.set(ox, dH - embedY * 0.15 + 0.09, oz);
+          snowDome.receiveShadow = true;
+          bGroup.add(snowDome);
+
+          for (let ic = 0; ic < 3; ic++) {
+            const icAng = ic * 2.1 + matIdx * 1.1;
+            const icicle = new THREE.Mesh(unitIcicleGeo, icicleMat);
+            icicle.position.set(
+              ox + Math.cos(icAng) * (drumR + 0.01),
+              dH - embedY * 0.15 - 0.09,
+              oz + Math.sin(icAng) * (drumR + 0.01)
+            );
+            icicle.scale.set(0.75, 0.65 + (ic % 2) * 0.25, 0.75);
+            bGroup.add(icicle);
+          }
+        }
       }
+      if (isSnow) addSnowBaseDrift(bGroup, bw, bd, true, bunkerIdx);
     } else if (b.kind === 'concrete') {
       // Heavy Raw Poured Concrete Slab / Fortification Wall
       const mainH = bh * 0.92;
@@ -5310,6 +6683,7 @@ export function createArenaEnvironment(
   return {
     group,
     skyTexture,
+    update: arenaUpdate,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

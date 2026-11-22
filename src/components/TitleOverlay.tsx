@@ -189,7 +189,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         </div>
       )}
 
-      {/* Level Selector View (5 Progressive Arenas) */}
+      {/* Level Selector View */}
       {view === 'levels' && (
         <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
           <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[78vh] flex flex-col">
@@ -200,7 +200,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               <p className="mt-1 text-xs text-slate-400">
                 Zorluk arttıkça maç sonu altın ödülü büyür ·{' '}
                 <span className="font-mono-num text-slate-300">
-                  {profile.completedArenas.length}/5 Tamamlandı
+                  {profile.completedArenas.length}/{ARENA_LIST.length} Tamamlandı
                 </span>
               </p>
             </div>
@@ -218,22 +218,31 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                         : 'border-white/10 bg-white/[0.03] hover:border-white/20'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm sm:text-base font-bold text-white truncate">
-                          {arena.name}
-                        </span>
-                        {done && (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                            <Check className="h-3.5 w-3.5" />
-                            Kazanıldı
+                    <div className="flex items-center gap-3 min-w-0">
+                      {arena.previewImage && (
+                        <img
+                          src={arena.previewImage}
+                          alt={arena.name}
+                          className="h-16 w-24 sm:h-[72px] sm:w-28 rounded-lg object-cover border border-white/15 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm sm:text-base font-bold text-white truncate">
+                            {arena.name}
                           </span>
-                        )}
+                          {done && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                              <Check className="h-3.5 w-3.5" />
+                              Kazanıldı
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-400">
+                          {arena.difficultyLabel} · Hedef {arena.targetScore} Eleme · Zafer +{arena.winGoldBonus} Altın
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">{arena.subtitle}</div>
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-400">
-                        {arena.difficultyLabel} · Hedef {arena.targetScore} Eleme · Zafer +{arena.winGoldBonus} Altın
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">{arena.subtitle}</div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
