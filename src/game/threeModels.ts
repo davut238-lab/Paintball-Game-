@@ -36,6 +36,7 @@ import {
   createMarkerBodyTexture,
   createMossyRockTexture,
   createMountainSlopeTexture,
+  createMuzzleFlashTexture,
   createNaturalSkyTexture,
   createNettingTexture,
   createOperatorFaceTexture,
@@ -104,8 +105,8 @@ export interface FirstPersonWeaponRig {
   magGroup: THREE.Group;
   boltCarrier: THREE.Mesh;
   chargingHandle: THREE.Mesh;
-  muzzleFlash: THREE.Mesh;
-  muzzleFlash2?: THREE.Mesh;
+  muzzleFlash: THREE.Object3D;
+  muzzleFlash2?: THREE.Object3D;
   hopperBalls: THREE.Mesh[];
   opticDot: THREE.Mesh;
   paintMaterial: THREE.MeshStandardMaterial;
@@ -693,7 +694,7 @@ export function createFirstPersonMarker(
   // 6. CLASS-SPECIFIC HEAVY STEEL BARRELS & PORTED MUZZLE BRAKES
   // =========================================================================
   let muzzleZ = -0.52;
-  let muzzleFlash2: THREE.Mesh | undefined;
+  let muzzleFlash2: THREE.Object3D | undefined;
 
   if (weaponId === 'dual') {
     muzzleZ = -0.5;
@@ -1244,27 +1245,87 @@ export function createFirstPersonMarker(
   leftArmGroup.add(leftForearm);
 
   // =========================================================================
-  // 9. HIGH-PRESSURE MUZZLE BLAST FLASH (PORTED COMPENSATOR PLUME)
+  // 9. HIGH-PRESSURE MUZZLE BLAST FLASH (COMPRESSED AIR + NEON PAINT MIST)
   // =========================================================================
-  const flashMat = trackMat(
+  const flashStarTex = trackTex(createMuzzleFlashTexture());
+  const flashCoreMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: new THREE.Color(paintLight),
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     })
   );
-  const muzzleFlash = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.048, 8, 8)), flashMat);
-  muzzleFlash.scale.set(0.85, 0.72, 1.95);
-  muzzleFlash.position.set(weaponId === 'dual' ? -0.021 : 0, 0.016, muzzleZ - 0.032);
-  muzzleFlash.visible = false;
+  const flashStarMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: flashStarTex,
+      color: new THREE.Color(paintLight).lerp(new THREE.Color(0xffffff), 0.35),
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+  );
+  const flashRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(paintColor).lerp(new THREE.Color(0xdbeafe), 0.45),
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+  );
+  const flashCoreGeo = trackGeo(new THREE.SphereGeometry(0.032, 8, 8));
+  const flashStarGeo = trackGeo(new THREE.PlaneGeometry(0.21, 0.21));
+  const flashJetGeo = trackGeo(new THREE.PlaneGeometry(0.11, 0.25));
+  const flashRingGeo = trackGeo(new THREE.RingGeometry(0.032, 0.082, 14));
+
+  const buildMuzzleFlashGroup = (xOff: number): THREE.Group => {
+    const fg = new THREE.Group();
+    fg.position.set(xOff, 0.016, muzzleZ - 0.036);
+
+    const core = new THREE.Mesh(flashCoreGeo, flashCoreMat);
+    core.scale.set(0.85, 0.85, 2.2);
+    core.position.z = -0.025;
+    fg.add(core);
+
+    // Front radial starburst facing the player
+    const frontStar = new THREE.Mesh(flashStarGeo, flashStarMat);
+    frontStar.position.z = -0.018;
+    fg.add(frontStar);
+
+    // Crossed forward gas-jet plumes streaming along barrel axis
+    const jetH = new THREE.Mesh(flashJetGeo, flashStarMat);
+    jetH.rotation.x = Math.PI * 0.5;
+    jetH.position.z = -0.115;
+    fg.add(jetH);
+
+    const jetV = new THREE.Mesh(flashJetGeo, flashStarMat);
+    jetV.rotation.x = Math.PI * 0.5;
+    jetV.rotation.y = Math.PI * 0.5;
+    jetV.position.z = -0.115;
+    fg.add(jetV);
+
+    // Crisp compressed-air + paint mist shock ring
+    const ring = new THREE.Mesh(flashRingGeo, flashRingMat);
+    ring.position.z = -0.055;
+    fg.add(ring);
+
+    fg.visible = false;
+    return fg;
+  };
+
+  const muzzleFlash = buildMuzzleFlashGroup(weaponId === 'dual' ? -0.021 : 0);
   root.add(muzzleFlash);
 
   if (weaponId === 'dual') {
-    muzzleFlash2 = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.048, 8, 8)), flashMat);
-    muzzleFlash2.scale.set(0.85, 0.72, 1.95);
-    muzzleFlash2.position.set(0.021, 0.016, muzzleZ - 0.032);
-    muzzleFlash2.visible = false;
+    muzzleFlash2 = buildMuzzleFlashGroup(0.021);
     root.add(muzzleFlash2);
   }
 
@@ -2862,6 +2923,69 @@ export function createArenaEnvironment(
     trackTex(snowSparkleMaps.bumpMap);
     trackTex(snowSparkleMaps.roughnessMap);
   }
+  // Zero-texture-fetch procedural view-dependent specular snow crystal glints for Uludağ winter sunlight
+  const sunDirNorm = new THREE.Vector3(
+    sunPos?.[0] ?? -38,
+    sunPos?.[1] ?? 22,
+    sunPos?.[2] ?? 16
+  ).normalize();
+  const applySnowCrystalSparkle = (mat: THREE.MeshStandardMaterial, strength: number, scale: number) => {
+    mat.customProgramCacheKey = () => `uludag_snow_sparkle_${strength.toFixed(2)}_${scale.toFixed(1)}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSnowSunDir = { value: sunDirNorm };
+      shader.uniforms.uSparkleStrength = { value: strength };
+      shader.uniforms.uSparkleScale = { value: scale };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vSnowWorldPos;`
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          vec4 snowWp = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            snowWp = instanceMatrix * snowWp;
+          #endif
+          snowWp = modelMatrix * snowWp;
+          vSnowWorldPos = snowWp.xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vSnowWorldPos;
+          uniform vec3 uSnowSunDir;
+          uniform float uSparkleStrength;
+          uniform float uSparkleScale;
+          vec3 snowHash3(vec3 p) {
+            p = fract(p * vec3(443.8975, 397.2973, 491.1871));
+            p += dot(p, p.yxz + 19.19);
+            return fract((p.xxy + p.yxx) * p.zyx);
+          }`
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `{
+            vec3 viewVec = cameraPosition - vSnowWorldPos;
+            float camDist = length(viewVec);
+            float distMask = 1.0 - smoothstep(2.5, 28.0, camDist);
+            if (distMask > 0.01) {
+              vec3 cell = floor(vSnowWorldPos * uSparkleScale);
+              vec3 h = snowHash3(cell);
+              vec3 microN = normalize(vec3((h.x - 0.5) * 0.95, 1.0, (h.y - 0.5) * 0.95));
+              vec3 halfVec = normalize(uSnowSunDir + viewVec / max(camDist, 0.001));
+              float spec = pow(max(dot(microN, halfVec), 0.0), 42.0);
+              float glint = step(0.84, h.z) * spec * distMask * uSparkleStrength;
+              gl_FragColor.rgb += vec3(0.88, 0.96, 1.0) * glint;
+            }
+          }
+          #include <dithering_fragment>`
+        );
+    };
+  };
+
   const snowCapMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf4f9ff,
@@ -2869,11 +2993,14 @@ export function createArenaEnvironment(
       bumpMap: snowSparkleMaps ? snowSparkleMaps.bumpMap : floorBump,
       bumpScale: 0.032,
       roughnessMap: snowSparkleMaps ? snowSparkleMaps.roughnessMap : null,
-      roughness: isSnow ? 0.92 : 0.72,
-      metalness: 0.05,
-      envMapIntensity: 1.05,
+      roughness: isSnow ? 0.9 : 0.72,
+      metalness: 0.06,
+      envMapIntensity: 1.12,
     })
   );
+  if (isSnow) {
+    applySnowCrystalSparkle(snowCapMat, 0.62, 18.0);
+  }
   const sharedPineTierGeos = [
     trackGeo(createOrganicPineTierGeo(0.7, 2.95, 2.6, 10)),
     trackGeo(createOrganicPineTierGeo(0.55, 2.65, 2.5, 9)),
@@ -3215,11 +3342,15 @@ export function createArenaEnvironment(
     new THREE.MeshStandardMaterial({
       map: floorTex,
       bumpMap: floorBump,
-      bumpScale: isIndoor ? 0 : isSnow ? 0.022 : 0.075,
-      roughness: arena.theme.surfaceType === 'snow' ? 0.76 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
-      metalness: isSnow ? 0.05 : 0.02,
+      bumpScale: isIndoor ? 0 : isSnow ? 0.024 : 0.075,
+      roughness: arena.theme.surfaceType === 'snow' ? 0.74 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
+      metalness: isSnow ? 0.06 : 0.02,
+      envMapIntensity: isSnow ? 1.12 : 1.0,
     })
   );
+  if (isSnow) {
+    applySnowCrystalSparkle(floorMat, 0.74, 24.0);
+  }
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(fieldW, fieldD)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.position.y = 0;
@@ -4950,15 +5081,15 @@ export function createArenaEnvironment(
     new THREE.MeshBasicMaterial({
       map: softContactShadowTex,
       transparent: true,
-      opacity: isSnow ? 0.92 : 0.78,
+      opacity: isSnow ? 0.96 : 0.84,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     })
   );
-  const contactDiscGeo = trackGeo(new THREE.PlaneGeometry(1.36, 1.36));
+  const contactDiscGeo = trackGeo(new THREE.PlaneGeometry(1.44, 1.44));
   contactDiscGeo.rotateX(-Math.PI * 0.5);
-  const contactRectGeo = trackGeo(new THREE.PlaneGeometry(1.34, 1.34));
+  const contactRectGeo = trackGeo(new THREE.PlaneGeometry(1.42, 1.42));
   contactRectGeo.rotateX(-Math.PI * 0.5);
 
   // Wet/Icy Frost Side PBR Maps for Uludağ winter cover materials

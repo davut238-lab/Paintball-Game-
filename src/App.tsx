@@ -56,6 +56,7 @@ const INITIAL_HUD: HudSnapshot = {
   isAiming: false,
   isCrouching: false,
   pointerLocked: false,
+  enemyOnCrosshair: false,
   hitMarkerActive: false,
   hitMarkerElim: false,
   damageFlash: 0,

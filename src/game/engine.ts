@@ -144,8 +144,8 @@ interface Droplet3D {
   vz: number;
   life: number;
   maxLife: number;
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  baseScale: number;
+  isSnow: boolean;
 }
 
 interface Puff3D {
@@ -168,7 +168,7 @@ interface Puff3D {
 
 interface Decal3D {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.MeshStandardMaterial;
   createdAt: number;
   maxAge: number;
   active: boolean;
@@ -186,6 +186,9 @@ const _normalVec = new THREE.Vector3();
 const _upVec = new THREE.Vector3(0, 1, 0);
 const _lookTarget = new THREE.Vector3();
 const _trailQuat = new THREE.Quaternion();
+const _dropDummy = new THREE.Object3D();
+const _dropColor = new THREE.Color();
+const _dropZeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
 // Zero-allocation Analytical 2-Bone IK constants & scratch objects (exact match to createCharacterModel bone lengths)
 const IK_LEG_L1 = 0.42; // Hip -> Knee
@@ -407,17 +410,17 @@ function getArenaAtmosphere(arena: ArenaDef): {
   hemiIntensity: number;
 } {
   if (arena.id === 'bursa_uludag') {
-    // 1:1 Photo-Matched Uludağ Crisp Winter Sky, High-Left Alpine Sun & Cool Cobalt Snow Shadows
+    // Crisp Uludağ Winter Sun Angle, Cool Alpine Blue Atmospheric FogExp2 & Cobalt Snow Bounce
     return {
       skyColor: 0x7cb0e4,
-      fogColor: 0xd9e8f8,
-      fogDensity: 0.0026,
-      sunColor: 0xfffef8,
-      sunIntensity: 2.65,
-      sunPos: [-36, 26, 18],
-      hemiSky: 0xa4cbf6,
-      hemiGround: 0x8db2de,
-      hemiIntensity: 1.18,
+      fogColor: 0xd6e8fb,
+      fogDensity: 0.0038,
+      sunColor: 0xfffcf2,
+      sunIntensity: 2.8,
+      sunPos: [-38, 22, 16],
+      hemiSky: 0x9ec8f8,
+      hemiGround: 0x7ca4d4,
+      hemiIntensity: 1.15,
     };
   }
   if (arena.id === 'cqb_hangar') {
@@ -575,6 +578,8 @@ export class PaintballEngine {
   private sharedTrailGeo: THREE.CylinderGeometry;
 
   private droplets: Droplet3D[] = [];
+  private dropletInstancedMesh: THREE.InstancedMesh | null = null;
+  private dropletInstancedMat: THREE.MeshStandardMaterial | null = null;
   private sharedDropletGeo: THREE.SphereGeometry;
 
   // Pooled HPA compressed-air muzzle smoke puffs & boot-kick ground dust clouds (zero per-frame GC!)
@@ -593,6 +598,10 @@ export class PaintballEngine {
   private pollenTex: THREE.CanvasTexture | null = null;
   private dustPoints2: THREE.Points | null = null;
   private dustGeo2: THREE.BufferGeometry | null = null;
+  // GPU-animated wind-driven depth-layered snowfall for Uludağ (1 draw call, 0 CPU vertex uploads!)
+  private snowPoints: THREE.Points | null = null;
+  private snowGeo: THREE.BufferGeometry | null = null;
+  private snowMat: THREE.ShaderMaterial | null = null;
 
   // Match & Gameplay state
   private blueScore = 0;
@@ -653,6 +662,8 @@ export class PaintballEngine {
   private readonly playerMaxHpaPsi = 3000;
   private adsBlend = 0;
   private recoilKick = 0;
+  private recoilRoll = 0;
+  private muzzleFlashSpin = 0;
   private weaponBobTime = 0;
   private swayX = 0;
   private swayY = 0;
@@ -663,6 +674,7 @@ export class PaintballEngine {
   private hitMarkerElim = false;
   private damageFlash = 0;
   private shakeIntensity = 0;
+  private fireShake = 0;
   private titleOrbitAngle = 0;
 
   // Input state
@@ -715,16 +727,14 @@ export class PaintballEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.09;
     const initialDpr = Math.min(
       window.devicePixelRatio || 1,
       this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.35 : 1.75
     );
     this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = this.isCompactDevice
-      ? THREE.PCFShadowMap
-      : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -745,7 +755,7 @@ export class PaintballEngine {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
-    // Lights — fast crisp directional sunlight + sky/ground hemisphere + subtle bounce fill
+    // Lights — fast crisp directional sunlight + sky/ground hemisphere + subtle cool rim bounce fill
     this.hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x2c4a32, 1.05);
     this.scene.add(this.hemiLight);
 
@@ -754,17 +764,18 @@ export class PaintballEngine {
     this.sunLight.castShadow = !this.isSoftwareGl;
     const shadowRes = this.isSoftwareGl ? 512 : this.isCompactDevice ? 1024 : 1536;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+    this.sunLight.shadow.radius = this.isCompactDevice ? 2.2 : 3.0;
     this.sunLight.shadow.camera.near = 6;
     this.sunLight.shadow.camera.far = 96;
-    this.sunLight.shadow.camera.left = -30;
-    this.sunLight.shadow.camera.right = 30;
-    this.sunLight.shadow.camera.top = 19;
-    this.sunLight.shadow.camera.bottom = -19;
+    this.sunLight.shadow.camera.left = -28;
+    this.sunLight.shadow.camera.right = 28;
+    this.sunLight.shadow.camera.top = 18;
+    this.sunLight.shadow.camera.bottom = -18;
     this.sunLight.shadow.bias = -0.00035;
     this.sunLight.shadow.normalBias = 0.022;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xbcd8f5, 0.68);
+    this.fillLight = new THREE.DirectionalLight(0xb8d8ff, 0.72);
     this.fillLight.position.set(24, 18, 16);
     this.scene.add(this.fillLight);
 
@@ -801,8 +812,8 @@ export class PaintballEngine {
 
     // Shared pooled geometries & splatter textures
     this.sharedBallGeo = new THREE.SphereGeometry(0.11, 10, 10);
-    this.sharedTrailGeo = new THREE.CylinderGeometry(0.042, 0.008, 1.0, 6, 1, true);
-    this.sharedDropletGeo = new THREE.SphereGeometry(0.055, 6, 6);
+    this.sharedTrailGeo = new THREE.CylinderGeometry(0.052, 0.006, 1.0, 6, 1, true);
+    this.sharedDropletGeo = new THREE.SphereGeometry(0.056, 6, 6);
     this.sharedDecalGeo = new THREE.PlaneGeometry(1, 1);
     this.splatterTextures = createSplatterTextures();
     this.puffTex = createSoftPuffTexture();
@@ -879,17 +890,24 @@ export class PaintballEngine {
       });
     }
 
-    // Droplet burst particle pool
-    const dropletCount = this.isSoftwareGl ? 48 : 96;
+    // Single-draw-call InstancedMesh pool for 3D wet paint droplets & snow powder impact bursts (60 FPS mobile!)
+    const dropletCount = this.isSoftwareGl ? 64 : this.isCompactDevice ? 128 : 180;
+    this.dropletInstancedMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.2,
+      metalness: 0.06,
+      envMapIntensity: 1.25,
+    });
+    this.dropletInstancedMesh = new THREE.InstancedMesh(
+      this.sharedDropletGeo,
+      this.dropletInstancedMat,
+      dropletCount
+    );
+    this.dropletInstancedMesh.frustumCulled = false;
+    this.dropletInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < dropletCount; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0x0ea5e9,
-        transparent: true,
-        opacity: 0.9,
-      });
-      const mesh = new THREE.Mesh(this.sharedDropletGeo, mat);
-      mesh.visible = false;
-      this.scene.add(mesh);
+      this.dropletInstancedMesh.setMatrixAt(i, _dropZeroMatrix);
+      this.dropletInstancedMesh.setColorAt(i, _dropColor.setHex(0xffffff));
       this.droplets.push({
         active: false,
         wx: 0,
@@ -900,13 +918,18 @@ export class PaintballEngine {
         vz: 0,
         life: 0,
         maxLife: 0.4,
-        mesh,
-        mat,
+        baseScale: 1,
+        isSnow: false,
       });
     }
+    this.dropletInstancedMesh.instanceMatrix.needsUpdate = true;
+    if (this.dropletInstancedMesh.instanceColor) {
+      this.dropletInstancedMesh.instanceColor.needsUpdate = true;
+    }
+    this.scene.add(this.dropletInstancedMesh);
 
-    // Soft smoke & woodland boot-dust puff sprite pool (HPA muzzle air mist + footsteps dust)
-    const puffCount = this.isSoftwareGl ? 32 : 64;
+    // Soft smoke, snow-impact mist & woodland boot-dust puff sprite pool (zero per-frame GC!)
+    const puffCount = this.isSoftwareGl ? 32 : 72;
     for (let i = 0; i < puffCount; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.puffTex,
@@ -937,14 +960,19 @@ export class PaintballEngine {
       });
     }
 
-    // Bounded fading & live-dripping 3D paint splatter decals pool
+    // Bounded fading & live-dripping glossy wet 3D paint splatter decals pool
     for (let i = 0; i < this.maxDecals; i++) {
       const tex = this.splatterTextures[i % this.splatterTextures.length];
-      const mat = new THREE.MeshBasicMaterial({
+      const mat = new THREE.MeshStandardMaterial({
         map: tex,
         color: 0x0ea5e9,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.14,
+        roughness: 0.14,
+        metalness: 0.08,
+        envMapIntensity: 1.35,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -1024,6 +1052,82 @@ export class PaintballEngine {
     this.dustGeo2.setAttribute('position', new THREE.BufferAttribute(positions2, 3));
     this.dustPoints2 = new THREE.Points(this.dustGeo2, this.pollenMat);
     this.scene.add(this.dustPoints2);
+
+    // Dedicated GPU-animated depth-layered Uludağ alpine snowfall (1 draw call, 0 CPU buffer uploads!)
+    const snowCount = this.isSoftwareGl ? 280 : this.isCompactDevice ? 740 : 1120;
+    const snowSpanX = fieldW + 14;
+    const snowSpanY = 12.5;
+    const snowSpanZ = fieldD + 14;
+    const snowPos = new Float32Array(snowCount * 3);
+    const snowSizes = new Float32Array(snowCount);
+    const snowSpeeds = new Float32Array(snowCount);
+    const snowPhases = new Float32Array(snowCount);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * snowSpanX;
+      snowPos[i * 3 + 1] = Math.random() * snowSpanY;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * snowSpanZ;
+      snowSizes[i] = 2.6 + Math.random() * 5.2;
+      snowSpeeds[i] = 0.72 + Math.random() * 1.15;
+      snowPhases[i] = Math.random() * Math.PI * 2;
+    }
+    this.snowGeo = new THREE.BufferGeometry();
+    this.snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    this.snowGeo.setAttribute('aSize', new THREE.BufferAttribute(snowSizes, 1));
+    this.snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeeds, 1));
+    this.snowGeo.setAttribute('aPhase', new THREE.BufferAttribute(snowPhases, 1));
+
+    this.snowMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uBoxSize: { value: new THREE.Vector3(snowSpanX, snowSpanY, snowSpanZ) },
+        uPixelRatio: { value: this.renderer.getPixelRatio() },
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aSpeed;
+        attribute float aPhase;
+        uniform float uTime;
+        uniform vec3 uBoxSize;
+        uniform float uPixelRatio;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          // Continuous diagonal alpine mountain wind + swirling eddies wrapped seamlessly inside arena volume
+          float gust = sin(uTime * 0.45 + aPhase) * 1.15;
+          p.x = mod(p.x + uTime * (0.95 + aSpeed * 0.35) + gust + uBoxSize.x * 0.5, uBoxSize.x) - uBoxSize.x * 0.5;
+          p.y = mod(p.y - uTime * (1.25 * aSpeed), uBoxSize.y) + 0.15;
+          p.z = mod(p.z + uTime * 0.42 + cos(uTime * 0.38 + aPhase * 1.3) * 0.85 + uBoxSize.z * 0.5, uBoxSize.z) - uBoxSize.z * 0.5;
+
+          vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+          float dist = max(1.2, -mvPos.z);
+          gl_PointSize = clamp((aSize * 24.0 * uPixelRatio) / dist, 1.4, 15.0);
+          // Soft fade near camera lens & distant horizon for velvety depth-of-field snow
+          float nearFade = smoothstep(0.9, 2.8, dist);
+          float farFade = 1.0 - smoothstep(26.0, 56.0, dist);
+          float floorFade = smoothstep(0.15, 0.9, p.y);
+          vAlpha = nearFade * farFade * floorFade * (0.58 + 0.32 * sin(aPhase + uTime * 1.4));
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        varying float vAlpha;
+        void main() {
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float d = length(uv);
+          if (d > 0.5) discard;
+          float soft = 1.0 - smoothstep(0.14, 0.5, d);
+          vec3 snowCol = mix(vec3(0.84, 0.93, 1.0), vec3(1.0, 1.0, 1.0), soft);
+          gl_FragColor = vec4(snowCol, soft * vAlpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.snowPoints = new THREE.Points(this.snowGeo, this.snowMat);
+    this.snowPoints.frustumCulled = false;
+    this.snowPoints.visible = false;
+    this.scene.add(this.snowPoints);
   }
 
   private updateForestPollen(): void {
@@ -1032,20 +1136,8 @@ export class PaintballEngine {
     this.arenaRig?.update?.(t);
 
     if (this.arena.id === 'bursa_uludag') {
-      // Gentle falling alpine snowflakes with soft mountain wind sway
-      if (this.pollenPoints && this.pollenPoints.visible) {
-        this.pollenPoints.position.set(
-          Math.sin(t * 0.42) * 1.4,
-          4.5 - ((t * 0.95) % 4.5),
-          Math.cos(t * 0.31) * 1.15
-        );
-      }
-      if (this.dustPoints2 && this.dustPoints2.visible) {
-        this.dustPoints2.position.set(
-          Math.cos(t * 0.35 + 1.1) * 1.25,
-          4.5 - ((t * 0.65 + 2.2) % 4.5),
-          Math.sin(t * 0.28 + 0.7) * 1.05
-        );
+      if (this.snowMat && this.snowPoints?.visible) {
+        this.snowMat.uniforms.uTime.value = t;
       }
       return;
     }
@@ -1081,6 +1173,7 @@ export class PaintballEngine {
     const atmo = getArenaAtmosphere(this.arena);
     this.scene.background = new THREE.Color(atmo.skyColor);
     this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
+    this.renderer.toneMappingExposure = isSnow ? 1.12 : 1.08;
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(atmo.sunPos[0], atmo.sunPos[1], atmo.sunPos[2]);
@@ -1088,19 +1181,21 @@ export class PaintballEngine {
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
 
-    // Fine floating dust motes / snowflakes visible across indoor, forest, and Uludağ alpine arenas
+    // Switch between dedicated GPU alpine snowfall (Uludağ) and floating sunlit motes (woodland/indoor)
+    if (this.snowPoints) {
+      this.snowPoints.visible = isSnow;
+      if (this.snowMat) {
+        this.snowMat.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
+      }
+    }
     if (this.pollenPoints && this.pollenMat) {
-      this.pollenPoints.visible = true;
-      if (this.dustPoints2) this.dustPoints2.visible = true;
-      if (isSnow) {
-        this.pollenMat.color.setHex(0xffffff);
-        this.pollenMat.opacity = 0.78;
-        this.pollenMat.size = 0.16;
-      } else if (isIndoor) {
+      this.pollenPoints.visible = !isSnow;
+      if (this.dustPoints2) this.dustPoints2.visible = !isSnow;
+      if (isIndoor) {
         this.pollenMat.color.setHex(0xfef3c7);
         this.pollenMat.opacity = 0.52;
         this.pollenMat.size = 0.13;
-      } else {
+      } else if (!isSnow) {
         this.pollenMat.color.setHex(this.arena.id === 'champions_dome' ? 0xffe4b0 : 0xfff8dc);
         this.pollenMat.opacity = 0.42;
         this.pollenMat.size = 0.11;
@@ -1109,9 +1204,9 @@ export class PaintballEngine {
 
     // Tune UnrealBloomPass: keep snow threshold above 1.0 so sunlit snow & Uludağ hotel facades stay razor-sharp with zero bloom haze
     if (this.bloomPass) {
-      this.bloomPass.threshold = isSnow ? 1.15 : isIndoor ? 0.78 : 0.85;
-      this.bloomPass.strength = isSnow ? 0.14 : isIndoor ? 0.36 : 0.25;
-      this.bloomPass.radius = isSnow ? 0.26 : isIndoor ? 0.48 : 0.38;
+      this.bloomPass.threshold = isSnow ? 1.12 : isIndoor ? 0.78 : 0.85;
+      this.bloomPass.strength = isSnow ? 0.18 : isIndoor ? 0.36 : 0.25;
+      this.bloomPass.radius = isSnow ? 0.28 : isIndoor ? 0.48 : 0.38;
     }
 
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -1175,9 +1270,12 @@ export class PaintballEngine {
       p.trailMesh.visible = false;
       this.projectilePool.push(p);
     }
-    for (const dr of this.droplets) {
-      dr.active = false;
-      dr.mesh.visible = false;
+    for (let i = 0; i < this.droplets.length; i++) {
+      this.droplets[i].active = false;
+      this.dropletInstancedMesh?.setMatrixAt(i, _dropZeroMatrix);
+    }
+    if (this.dropletInstancedMesh) {
+      this.dropletInstancedMesh.instanceMatrix.needsUpdate = true;
     }
     for (const pf of this.puffs) {
       pf.active = false;
@@ -1266,6 +1364,7 @@ export class PaintballEngine {
     } else {
       paintballAudio.stopNatureAmbience();
     }
+    paintballAudio.startActionMusic();
 
     // Request Pointer Lock on desktop fine-pointer devices for instant FPS mouse look
     const hasFinePointer =
@@ -1280,6 +1379,7 @@ export class PaintballEngine {
   public returnToTitle(): void {
     this.exitPointerLockSafe();
     paintballAudio.stopNatureAmbience();
+    paintballAudio.stopActionMusic();
     this.gameState = 'TITLE_MENU';
     this.matchSummary = null;
     this.bannerText = null;
@@ -1313,6 +1413,7 @@ export class PaintballEngine {
       this.canvasLookPointerId = null;
       this.touchFiring = false;
       paintballAudio.stopNatureAmbience();
+      paintballAudio.setActionMusicDucked(true);
       this.exitPointerLockSafe();
       this.emitHud(true);
     } else if (this.gameState === 'PAUSED') {
@@ -1321,6 +1422,7 @@ export class PaintballEngine {
       if (this.arena.id !== 'cqb_hangar') {
         paintballAudio.startNatureAmbience();
       }
+      paintballAudio.setActionMusicDucked(false);
       const hasFinePointer =
         typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
       if (hasFinePointer) {
@@ -1424,6 +1526,7 @@ export class PaintballEngine {
     this.unbindEvents();
     this.exitPointerLockSafe();
     paintballAudio.stopNatureAmbience();
+    paintballAudio.stopActionMusic();
 
     this.clearCharacterRigs();
     this.clearPowerUpRigs();
@@ -1444,6 +1547,11 @@ export class PaintballEngine {
       this.scene.remove(this.dustPoints2);
       this.dustGeo2?.dispose();
     }
+    if (this.snowPoints) {
+      this.scene.remove(this.snowPoints);
+      this.snowGeo?.dispose();
+      this.snowMat?.dispose();
+    }
     this.pollenTex?.dispose();
     for (const p of [...this.projectiles, ...this.projectilePool]) {
       this.scene.remove(p.mesh);
@@ -1451,9 +1559,10 @@ export class PaintballEngine {
       p.mat.dispose();
       p.trailMat.dispose();
     }
-    for (const dr of this.droplets) {
-      this.scene.remove(dr.mesh);
-      dr.mat.dispose();
+    if (this.dropletInstancedMesh) {
+      this.scene.remove(this.dropletInstancedMesh);
+      this.dropletInstancedMesh.dispose();
+      this.dropletInstancedMat?.dispose();
     }
     for (const pf of this.puffs) {
       this.scene.remove(pf.sprite);
@@ -1624,6 +1733,8 @@ export class PaintballEngine {
     this.playerHpaPsi = this.playerMaxHpaPsi;
     this.adsBlend = 0;
     this.recoilKick = 0;
+    this.recoilRoll = 0;
+    this.fireShake = 0;
 
     if (this.fpWeaponRig) {
       this.fpWeaponRig.root.visible = isLiveMatch;
@@ -1851,6 +1962,9 @@ export class PaintballEngine {
         Math.max(1, Math.floor(w * dpr)),
         Math.max(1, Math.floor(h * dpr))
       );
+    }
+    if (this.snowMat) {
+      this.snowMat.uniforms.uPixelRatio.value = dpr;
     }
   };
 
@@ -3116,20 +3230,27 @@ export class PaintballEngine {
 
     p.fireCooldown = spec.fireInterval / (rateMult * rapidMult);
     p.ammo = Math.max(0, p.ammo - 1);
-    p.muzzleFlashTimer = 0.065;
+    p.muzzleFlashTimer = 0.075;
     p.recoilOffset = 1;
 
     if (p.isHuman) {
       this.shotsFired += 1;
       this.playerHpaPsi = Math.max(180, this.playerHpaPsi - 10);
-      this.recoilKick = Math.min(1, this.recoilKick + (spec.id === 'sniper' ? 0.72 : 0.36));
+      this.recoilKick = Math.min(
+        1,
+        this.recoilKick + (spec.id === 'sniper' ? 0.8 : spec.id === 'scatter' ? 0.56 : 0.42)
+      );
+      this.recoilRoll = (Math.random() < 0.5 ? -1 : 1) * (0.028 + Math.random() * 0.022);
+      this.muzzleFlashSpin = Math.random() * Math.PI * 2;
+      // Crisp micro camera screen shake scaled by weapon class (fast exponential decay so aim stays rock-solid!)
+      const shotShake = spec.id === 'sniper' ? 0.02 : spec.id === 'scatter' ? 0.014 : 0.0095;
+      this.fireShake = Math.max(this.fireShake, shotShake * (this.isPlayerAiming() ? 0.65 : 1.0));
       this.firingSpreadBloom = Math.min(
         1,
         this.firingSpreadBloom + (spec.id === 'sniper' ? 0.44 : spec.id === 'scatter' ? 0.38 : 0.22)
       );
       this.adrenaline = Math.min(1, this.adrenaline + 0.06);
-      // Subtle visual weapon kick only (no jarring world camera shake!)
-      this.pitch = Math.min(0.88, this.pitch + (this.isPlayerAiming() ? 0.0025 : 0.004));
+      this.pitch = Math.min(0.88, this.pitch + (this.isPlayerAiming() ? 0.003 : 0.0048));
       this.targetPitch = this.pitch;
       paintballAudio.playShot(p.weaponId, true);
     } else if (this.gameState === 'PLAYING') {
@@ -3331,10 +3452,11 @@ export class PaintballEngine {
         p.data.x = px2D;
         p.data.y = py2D;
 
-        // 1. Floor impact
+        // 1. Floor impact (vibrant wet paint splatter + 3D droplets + snow powder splash on Uludağ)
         if (p.wy <= 0.06) {
-          this.spawnDecal3D(p.wx, 0.025, p.wz, 0, 1, 0, p.data.color, 0.56);
-          this.spawnDropletBurst(p.wx, 0.1, p.wz, 0, 1, 0, p.data.color, 7);
+          const isSnowArena = this.arena.theme.surfaceType === 'snow';
+          this.spawnDecal3D(p.wx, 0.025, p.wz, 0, 1, 0, p.data.color, 0.6);
+          this.spawnDropletBurst(p.wx, 0.1, p.wz, 0, 1, 0, p.data.color, 8, isSnowArena);
           hit = true;
           break;
         }
@@ -3406,9 +3528,19 @@ export class PaintballEngine {
               0,
               col.ny,
               p.data.color,
-              0.64
+              0.68
             );
-            this.spawnDropletBurst(impactX, p.wy, impactZ, col.nx, 0.25, col.ny, p.data.color, 9);
+            this.spawnDropletBurst(
+              impactX,
+              p.wy,
+              impactZ,
+              col.nx,
+              0.25,
+              col.ny,
+              p.data.color,
+              10,
+              this.arena.theme.surfaceType === 'snow'
+            );
             const surf =
               bunker.kind === 'rock'
                 ? 'rock'
@@ -3493,7 +3625,7 @@ export class PaintballEngine {
         // Orient aerodynamic paintball air-tracer streak smoothly along velocity vector
         const spd = Math.hypot(p.vx, p.vy, p.vz);
         if (spd > 1) {
-          const trailLen = Math.min(1.65, Math.max(0.28, p.data.traveled * 0.55), spd * 0.044);
+          const trailLen = Math.min(2.15, Math.max(0.38, p.data.traveled * 0.68), spd * 0.056);
           const invS = 1 / spd;
           _vecA.set(p.vx * invS, p.vy * invS, p.vz * invS);
           p.trailMesh.position.set(
@@ -3504,7 +3636,7 @@ export class PaintballEngine {
           _trailQuat.setFromUnitVectors(_upVec, _vecA);
           p.trailMesh.quaternion.copy(_trailQuat);
           p.trailMesh.scale.set(1, trailLen, 1);
-          p.trailMat.opacity = Math.min(0.42, 0.16 + p.data.traveled * 0.06);
+          p.trailMat.opacity = Math.min(0.56, 0.24 + p.data.traveled * 0.08);
         }
       }
     }
@@ -3751,6 +3883,7 @@ export class PaintballEngine {
     this.mouseDownRight = false;
     this.touchFiring = false;
     paintballAudio.stopNatureAmbience();
+    paintballAudio.stopActionMusic();
     this.exitPointerLockSafe();
 
     const winner: TeamId | 'draw' =
@@ -3840,48 +3973,147 @@ export class PaintballEngine {
     ny: number,
     nz: number,
     colorHex: string,
-    count: number
+    count: number,
+    withSnowPowder = false
   ): void {
+    const inst = this.dropletInstancedMesh;
+    if (!inst) return;
+
+    const snowExtra = withSnowPowder ? Math.max(4, Math.floor(count * 0.6)) : 0;
+    const totalNeeded = count + snowExtra;
     let spawned = 0;
-    for (let i = 0; i < this.droplets.length && spawned < count; i++) {
+    let colorDirty = false;
+
+    for (let i = 0; i < this.droplets.length && spawned < totalNeeded; i++) {
       const d = this.droplets[i];
       if (d.active) continue;
+      const isSnowFlake = spawned >= count;
       d.active = true;
-      d.wx = wx;
-      d.wy = wy;
-      d.wz = wz;
-      const spd = 2.4 + Math.random() * 4.8;
-      d.vx = (nx + (Math.random() - 0.5) * 1.5) * spd;
-      d.vy = (ny + 0.4 + Math.random() * 0.9) * spd;
-      d.vz = (nz + (Math.random() - 0.5) * 1.5) * spd;
+      d.isSnow = isSnowFlake;
+      d.wx = wx + (Math.random() - 0.5) * 0.06;
+      d.wy = wy + (Math.random() - 0.5) * 0.06;
+      d.wz = wz + (Math.random() - 0.5) * 0.06;
+      const spd = isSnowFlake ? 1.8 + Math.random() * 3.8 : 2.6 + Math.random() * 5.2;
+      d.vx = (nx + (Math.random() - 0.5) * 1.65) * spd;
+      d.vy = (ny + 0.45 + Math.random() * 0.95) * spd;
+      d.vz = (nz + (Math.random() - 0.5) * 1.65) * spd;
       d.life = 0;
-      d.maxLife = 0.25 + Math.random() * 0.24;
-      d.mat.color.set(colorHex);
-      d.mat.opacity = 0.92;
-      const sc = 0.65 + Math.random() * 0.95;
-      d.mesh.scale.setScalar(sc);
-      d.mesh.position.set(wx, wy, wz);
-      d.mesh.visible = true;
+      d.maxLife = isSnowFlake ? 0.34 + Math.random() * 0.28 : 0.28 + Math.random() * 0.26;
+      d.baseScale = isSnowFlake ? 0.55 + Math.random() * 0.85 : 0.7 + Math.random() * 1.05;
+
+      if (isSnowFlake) {
+        _dropColor.setHex(Math.random() > 0.35 ? 0xf5faff : 0xdbeeff);
+      } else {
+        _dropColor.set(colorHex);
+      }
+      inst.setColorAt(i, _dropColor);
+      colorDirty = true;
+
+      _dropDummy.position.set(d.wx, d.wy, d.wz);
+      _dropDummy.scale.setScalar(d.baseScale);
+      _dropDummy.rotation.set(0, 0, 0);
+      _dropDummy.updateMatrix();
+      inst.setMatrixAt(i, _dropDummy.matrix);
+      spawned++;
+    }
+
+    if (colorDirty) {
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    }
+
+    // Add soft bursting alpine snow powder mist puff when hitting Uludağ snow, rocks, or pine logs
+    if (withSnowPowder) {
+      this.spawnSnowImpactPuff(wx, wy, wz, nx, ny, nz);
+    }
+  }
+
+  private spawnSnowImpactPuff(
+    wx: number,
+    wy: number,
+    wz: number,
+    nx: number,
+    ny: number,
+    nz: number
+  ): void {
+    let spawned = 0;
+    for (let i = 0; i < this.puffs.length && spawned < 2; i++) {
+      const pf = this.puffs[i];
+      if (pf.active) continue;
+      pf.active = true;
+      pf.wx = wx + nx * 0.08 + (Math.random() - 0.5) * 0.1;
+      pf.wy = wy + ny * 0.08 + (Math.random() - 0.5) * 0.08;
+      pf.wz = wz + nz * 0.08 + (Math.random() - 0.5) * 0.1;
+      const spd = 1.1 + Math.random() * 1.6;
+      pf.vx = (nx + (Math.random() - 0.5) * 0.8) * spd;
+      pf.vy = (ny + 0.55 + Math.random() * 0.5) * spd;
+      pf.vz = (nz + (Math.random() - 0.5) * 0.8) * spd;
+      pf.life = 0;
+      pf.maxLife = 0.36 + Math.random() * 0.24;
+      pf.startScale = 0.22;
+      pf.endScale = 0.88 + Math.random() * 0.28;
+      pf.baseOpacity = 0.42;
+      pf.drag = 3.8;
+      pf.mat.color.setHex(0xeef7ff);
+      pf.mat.opacity = pf.baseOpacity;
+      pf.sprite.position.set(pf.wx, pf.wy, pf.wz);
+      pf.sprite.scale.setScalar(pf.startScale);
+      pf.sprite.visible = true;
       spawned++;
     }
   }
 
   private updateDroplets(dt: number): void {
+    const inst = this.dropletInstancedMesh;
+    if (!inst) return;
+
+    let anyUpdated = false;
     for (let i = 0; i < this.droplets.length; i++) {
       const d = this.droplets[i];
       if (!d.active) continue;
+      anyUpdated = true;
       d.life += dt;
       if (d.life >= d.maxLife || d.wy < 0.02) {
         d.active = false;
-        d.mesh.visible = false;
+        inst.setMatrixAt(i, _dropZeroMatrix);
         continue;
       }
-      d.vy -= 13.5 * dt;
+      const grav = d.isSnow ? 9.5 : 14.2;
+      d.vy -= grav * dt;
+      if (d.isSnow) {
+        const drag = Math.exp(-2.6 * dt);
+        d.vx *= drag;
+        d.vz *= drag;
+      }
       d.wx += d.vx * dt;
       d.wy += d.vy * dt;
       d.wz += d.vz * dt;
-      d.mesh.position.set(d.wx, d.wy, d.wz);
-      d.mat.opacity = 1 - d.life / d.maxLife;
+
+      const lifeFrac = 1 - d.life / d.maxLife;
+      const sc = d.baseScale * (0.28 + 0.72 * lifeFrac);
+      _dropDummy.position.set(d.wx, d.wy, d.wz);
+      if (d.isSnow) {
+        _dropDummy.quaternion.identity();
+        _dropDummy.scale.setScalar(sc);
+      } else {
+        // Stretch wet paint droplets along their flight velocity vector for realistic splash kinematics!
+        const spd = Math.hypot(d.vx, d.vy, d.vz);
+        if (spd > 0.6) {
+          const invS = 1 / spd;
+          _vecA.set(d.vx * invS, d.vy * invS, d.vz * invS);
+          _dropDummy.quaternion.setFromUnitVectors(_upVec, _vecA);
+          _dropDummy.scale.set(sc * 0.78, sc * Math.min(2.2, 1.05 + spd * 0.14), sc * 0.78);
+        } else {
+          _dropDummy.quaternion.identity();
+          _dropDummy.scale.setScalar(sc);
+        }
+      }
+      _dropDummy.updateMatrix();
+      inst.setMatrixAt(i, _dropDummy.matrix);
+    }
+
+    if (anyUpdated) {
+      inst.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -4004,7 +4236,8 @@ export class PaintballEngine {
     slot.dripFactor = isVert ? 0.28 + Math.random() * 0.24 : 0;
 
     slot.mat.color.set(colorHex);
-    slot.mat.opacity = 0.94;
+    slot.mat.emissive.set(colorHex);
+    slot.mat.opacity = 0.96;
 
     slot.mesh.position.set(wx + nx * 0.018, slot.baseY, wz + nz * 0.018);
     _normalVec.set(nx, ny, nz).normalize();
@@ -4579,22 +4812,22 @@ export class PaintballEngine {
     const targetBobY =
       bobWeight > 0
         ? Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-          (this.isSprinting ? 0.014 : human.crouching ? 0.005 : 0.008) *
+          (this.isSprinting ? 0.022 : human.crouching ? 0.007 : 0.0125) *
           bobWeight
         : isSliding
           ? -0.055 * slideFrac
           : 0;
     const targetBobX =
       bobWeight > 0
-        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.009 : 0.0045) * bobWeight
+        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.013 : 0.0068) * bobWeight
         : 0;
     const targetBobRoll =
       bobWeight > 0
-        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0055 : 0.0025) * bobWeight
+        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0085 : 0.0038) * bobWeight
         : 0;
-    this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 10, dt);
-    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 10, dt);
-    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 10, dt);
+    this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 11, dt);
+    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 11, dt);
+    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 11, dt);
 
     // Measure angular camera rotation velocity for weighted 3D marker inertia lag
     const dYaw = this.yaw - this.prevCameraYaw;
@@ -4639,8 +4872,11 @@ export class PaintballEngine {
     const targetSpread = THREE.MathUtils.lerp(rawSpread, 0.04, this.adsBlend);
     this.crosshairSpread = THREE.MathUtils.damp(this.crosshairSpread, targetSpread, 14, dt);
 
-    const shakeX = this.shakeIntensity > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 0.45 : 0;
-    const shakeY = this.shakeIntensity > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 0.45 : 0;
+    this.fireShake = THREE.MathUtils.damp(this.fireShake, 0, 28, dt);
+    const totalShake = this.shakeIntensity + this.fireShake;
+    const shakeX = totalShake > 0.0005 ? (Math.random() - 0.5) * totalShake * 0.52 : 0;
+    const shakeY = totalShake > 0.0005 ? (Math.random() - 0.5) * totalShake * 0.52 : 0;
+    const shakeRoll = totalShake > 0.0005 ? (Math.random() - 0.5) * totalShake * 0.38 : 0;
 
     // Apply Q/E Cover Lean lateral camera shift (clamped against bunkers), sprint head-bob, slide bank & landing spring
     const leanMeters = this.getSafeLeanWorldOffset(human);
@@ -4651,14 +4887,19 @@ export class PaintballEngine {
     const slideRoll = isSliding ? -0.095 * Math.sin(slideFrac * Math.PI) : 0;
     const slidePitch = isSliding ? 0.032 * Math.sin(slideFrac * Math.PI) : 0;
     const rollTilt =
-      slideRoll - this.leanAmount * 0.125 + this.headBobRoll + strafeBank;
+      slideRoll - this.leanAmount * 0.125 + this.headBobRoll + strafeBank + shakeRoll;
 
     this.camera.position.set(
       toWorldX(human.x) + rightX * (leanMeters + this.headBobX) + shakeX,
       this.currentEyeHeight + this.playerJumpY + this.landSpringY + this.headBobY + shakeY,
       toWorldZ(human.y) + rightZ * (leanMeters + this.headBobX)
     );
-    this.camera.rotation.set(this.pitch - this.landPitchKick + slidePitch, this.yaw, rollTilt, 'YXZ');
+    this.camera.rotation.set(
+      this.pitch - this.landPitchKick + slidePitch + this.fireShake * 0.35,
+      this.yaw,
+      rollTilt,
+      'YXZ'
+    );
 
     // Sync Web Audio 3D Spatial AudioListener with exact camera world position & forward/up vectors!
     this.camera.getWorldDirection(_vecA);
@@ -4677,6 +4918,7 @@ export class PaintballEngine {
     // Animate Heavy First-Person Tactical Rifle, Reciprocating Bolt, Curved Magazine & Gloved Hands
     if (this.fpWeaponRig) {
       this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 15.5, dt);
+      this.recoilRoll = THREE.MathUtils.damp(this.recoilRoll, 0, 18.0, dt);
       this.swayX = THREE.MathUtils.damp(this.swayX, 0, 8.5, dt);
       this.swayY = THREE.MathUtils.damp(this.swayY, 0, 8.5, dt);
 
@@ -4686,15 +4928,21 @@ export class PaintballEngine {
       const baseY = THREE.MathUtils.lerp(-0.158, -0.082, this.adsBlend);
       const baseZ = THREE.MathUtils.lerp(-0.34, -0.235, this.adsBlend);
 
-      // Smooth step-synced figure-8 heavy rifle sway matching realistic 2–3 step/s cadence
-      const wBobScale = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.86) : 0;
-      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.012 : 0.0055) * wBobScale;
+      // Smooth step-synced figure-8 heavy rifle sway matching realistic walking & sprinting cadence
+      const wBobScale = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.85) : 0;
+      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.0175 : 0.0085) * wBobScale;
       const wBobY =
         Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-        (this.isSprinting ? 0.011 : 0.0052) *
+        (this.isSprinting ? 0.0155 : 0.0076) *
         wBobScale;
-      // Subtle idle breathing drift on heavy rifle
-      const idleBreathY = Math.sin(this.elapsedTime * (2.1 + this.adrenaline * 2.4)) * 0.0024 * (1 - this.adsBlend * 0.65);
+      const wBobRoll = Math.sin(human.walkPhase) * (this.isSprinting ? 0.036 : 0.015) * wBobScale;
+
+      // Realistic organic figure-8 rifle breathing rhythm (speeds up naturally with sprint/combat adrenaline)
+      const breathFreq = 1.9 + this.adrenaline * 2.2;
+      const breathScale = 1 - this.adsBlend * 0.68;
+      const idleBreathY = Math.sin(this.elapsedTime * breathFreq) * 0.0036 * breathScale;
+      const idleBreathX = Math.cos(this.elapsedTime * breathFreq * 0.5) * 0.0018 * breathScale;
+      const idleBreathPitch = Math.sin(this.elapsedTime * breathFreq - 0.5) * 0.0042 * breathScale;
 
       // 5-Phase Tactical Magazine Swap + Charging Handle Bolt-Rack Reload Animation!
       let reloadDrop = 0;
@@ -4814,7 +5062,12 @@ export class PaintballEngine {
       const wipeRoll = -0.15 * wipeArc;
 
       this.fpWeaponRig.root.position.set(
-        baseX + wBobX + this.weaponLagX + this.swayX * (1 - this.adsBlend * 0.65) + wipeArc * 0.032,
+        baseX +
+          wBobX +
+          idleBreathX +
+          this.weaponLagX +
+          this.swayX * (1 - this.adsBlend * 0.65) +
+          wipeArc * 0.032,
         baseY +
           wBobY +
           idleBreathY +
@@ -4824,10 +5077,11 @@ export class PaintballEngine {
           this.weaponLagY +
           this.swayY * (1 - this.adsBlend * 0.65) +
           reloadDrop,
-        baseZ + this.recoilKick * 0.072
+        baseZ + this.recoilKick * 0.082
       );
       this.fpWeaponRig.root.rotation.set(
-        this.recoilKick * 0.132 +
+        this.recoilKick * 0.148 +
+          idleBreathPitch +
           reloadPitch +
           sprintPitch +
           this.weaponLagY * 2.0 -
@@ -4839,16 +5093,30 @@ export class PaintballEngine {
         reloadRoll +
           wipeRoll +
           slideWeaponRoll +
+          wBobRoll +
+          this.recoilRoll +
           this.weaponLagRoll -
           this.leanAmount * 0.085 +
           (human.crouching && !aiming ? -0.07 : 0)
       );
 
-      // Muzzle flash visibility
+      // Explosive animated compressed-air + paint mist muzzle blast flash
       const flashOn = human.muzzleFlashTimer > 0;
       this.fpWeaponRig.muzzleFlash.visible = flashOn;
+      if (flashOn) {
+        const flashFrac = THREE.MathUtils.clamp(human.muzzleFlashTimer / 0.075, 0, 1);
+        const flashScale = 0.55 + flashFrac * 0.85;
+        this.fpWeaponRig.muzzleFlash.rotation.z = this.muzzleFlashSpin;
+        this.fpWeaponRig.muzzleFlash.scale.set(flashScale, flashScale, 0.75 + flashFrac * 0.65);
+      }
       if (this.fpWeaponRig.muzzleFlash2) {
         this.fpWeaponRig.muzzleFlash2.visible = flashOn;
+        if (flashOn) {
+          const flashFrac = THREE.MathUtils.clamp(human.muzzleFlashTimer / 0.075, 0, 1);
+          const flashScale = 0.55 + flashFrac * 0.85;
+          this.fpWeaponRig.muzzleFlash2.rotation.z = -this.muzzleFlashSpin;
+          this.fpWeaponRig.muzzleFlash2.scale.set(flashScale, flashScale, 0.75 + flashFrac * 0.65);
+        }
       }
 
       // Show remaining rounds visibly inside the smoked translucent magazine witness window

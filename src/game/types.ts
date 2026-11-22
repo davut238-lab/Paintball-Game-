@@ -329,6 +329,7 @@ export interface HudSnapshot {
   isAiming: boolean;
   isCrouching: boolean;
   pointerLocked: boolean;
+  enemyOnCrosshair: boolean;
   hitMarkerActive: boolean;
   hitMarkerElim: boolean;
   damageFlash: number; // 0..1

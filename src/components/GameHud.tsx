@@ -52,20 +52,20 @@ export const GameHud: React.FC<GameHudProps> = ({
         ? 'Lekeli'
         : 'Kritik';
 
-  const gapPx = Math.round(4 + hud.crosshairSpread * 24);
-  const tickLenPx = hud.isSprinting ? 12 : hud.isCrouching ? 9 : 10;
-  const fogLevel = Math.min(1, hud.maskFog * 0.78 + hud.breathPulse * 0.34);
-  const fogClearStop = Math.max(38, Math.round(52 - hud.breathPulse * 10 - hud.maskFog * 8));
+  const gapPx = Math.round(4 + hud.crosshairSpread * 20);
+  const tickLenPx = hud.isSprinting ? 11 : hud.isCrouching ? 9 : 10;
+  const fogLevel = Math.min(1, hud.maskFog * 0.42 + hud.breathPulse * 0.22);
+  const fogClearStop = Math.max(74, Math.round(84 - hud.breathPulse * 5 - hud.maskFog * 5));
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
-      {/* Subtle Translucent Tactical Paintball Helmet & Visor Inner Frame (outer perimeter only; >88% clear center) */}
+      {/* Ultra-Clean Perimeter Helmet Rim Only (>94% crystal-clear center for razor-sharp visibility) */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background: hud.isAiming
-            ? 'radial-gradient(ellipse 74% 72% at center, rgba(0,0,0,0) 60%, rgba(6,10,14,0.42) 88%, rgba(3,5,8,0.78) 100%)'
-            : 'radial-gradient(ellipse 82% 80% at center, rgba(0,0,0,0) 68%, rgba(6,10,14,0.28) 89%, rgba(3,5,8,0.68) 100%)',
+            ? 'radial-gradient(ellipse 84% 82% at center, rgba(0,0,0,0) 76%, rgba(6,10,14,0.24) 93%, rgba(3,5,8,0.52) 100%)'
+            : 'radial-gradient(ellipse 88% 86% at center, rgba(0,0,0,0) 80%, rgba(6,10,14,0.14) 94%, rgba(3,5,8,0.42) 100%)',
         }}
       />
       <svg
@@ -76,84 +76,49 @@ export const GameHud: React.FC<GameHudProps> = ({
       >
         <defs>
           <linearGradient id="helmetShellGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(16, 20, 24, 0.74)" />
-            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.48)" />
-            <stop offset="100%" stopColor="rgba(8, 11, 15, 0.76)" />
-          </linearGradient>
-          <linearGradient id="visorGlintGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="rgba(232, 244, 255, 0.14)" />
-            <stop offset="22%" stopColor="rgba(226, 240, 255, 0.0)" />
-            <stop offset="78%" stopColor="rgba(226, 240, 255, 0.0)" />
-            <stop offset="100%" stopColor="rgba(186, 220, 248, 0.10)" />
+            <stop offset="0%" stopColor="rgba(14, 18, 22, 0.56)" />
+            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.34)" />
+            <stop offset="100%" stopColor="rgba(8, 11, 15, 0.58)" />
           </linearGradient>
         </defs>
-        {/* Translucent molded outer paintball mask brow, temple bolsters & chin respirator contour */}
+        {/* Slim outer paintball helmet frame keeping virtually the entire viewport crisp and unobstructed */}
         <path
-          d="M0 0 H1440 V900 H0 Z M66 44 Q360 14 720 28 Q1080 14 1374 44 Q1422 440 1368 844 Q1125 876 854 858 Q720 832 586 858 Q315 876 72 844 Q18 440 66 44 Z"
+          d="M0 0 H1440 V900 H0 Z M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
           fill="url(#helmetShellGrad)"
           fillRule="evenodd"
         />
-        {/* Dual-pane thermal polycarbonate visor rubber gasket inner bevel */}
         <path
-          d="M66 44 Q360 14 720 28 Q1080 14 1374 44 Q1422 440 1368 844 Q1125 876 854 858 Q720 832 586 858 Q315 876 72 844 Q18 440 66 44 Z"
+          d="M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
           fill="none"
-          stroke="rgba(162, 186, 208, 0.24)"
-          strokeWidth="3"
+          stroke="rgba(162, 186, 208, 0.16)"
+          strokeWidth="2"
         />
-        {/* Outer helmet brow anti-fog vent slots & molded temple strap rivets */}
-        <g fill="rgba(226, 232, 240, 0.15)">
-          <rect x="636" y="10" width="30" height="4" rx="2" />
-          <rect x="684" y="12" width="72" height="4" rx="2" />
-          <rect x="774" y="10" width="30" height="4" rx="2" />
-          <circle cx="38" cy="450" r="4" opacity="0.55" />
-          <circle cx="1402" cy="450" r="4" opacity="0.55" />
-        </g>
-        <path
-          d="M622 852 Q720 822 818 852"
-          fill="none"
-          stroke="rgba(203, 213, 225, 0.2)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        />
-        {/* Subtle curved polycarbonate visor optical reflection at corners */}
-        <rect x="0" y="0" width="1440" height="900" fill="url(#visorGlintGrad)" />
       </svg>
 
-      {/* Near-Miss Suppression: Momentary Optical Focus Shift, Chromatic Edge Fringe & Adrenaline Tunnel Vignette */}
-      {(hud.suppression > 0.02 || hud.adrenaline > 0.25) && (
+      {/* Subtle Near-Miss Edge Pulse (keeps center sharp & clear) */}
+      {(hud.suppression > 0.04 || hud.adrenaline > 0.35) && (
         <div
           className="absolute inset-0 pointer-events-none transition-opacity duration-75"
           style={{
-            opacity: Math.min(1, hud.suppression * 0.98 + Math.max(0, hud.adrenaline - 0.25) * 0.34),
-            transform: hud.suppression > 0.05 ? `scale(${(1 + hud.suppression * 0.024).toFixed(4)})` : undefined,
-            background: `radial-gradient(ellipse ${Math.round(66 - hud.suppression * 18)}% ${Math.round(
-              66 - hud.suppression * 18
-            )}% at center, rgba(0,0,0,0) 34%, rgba(20,30,48,${(
-              hud.suppression * 0.46 +
-              hud.adrenaline * 0.14
-            ).toFixed(2)}) 74%, rgba(2,6,23,${(
-              hud.suppression * 0.74 +
-              hud.adrenaline * 0.2
+            opacity: Math.min(0.62, hud.suppression * 0.58 + Math.max(0, hud.adrenaline - 0.35) * 0.18),
+            background: `radial-gradient(ellipse 82% 80% at center, rgba(0,0,0,0) 68%, rgba(16,24,40,${(
+              hud.suppression * 0.3 +
+              hud.adrenaline * 0.08
+            ).toFixed(2)}) 88%, rgba(2,6,23,${(
+              hud.suppression * 0.48 +
+              hud.adrenaline * 0.12
             ).toFixed(2)}) 100%)`,
-            boxShadow:
-              hud.suppression > 0.06
-                ? `inset ${Math.round(hud.suppression * 16)}px 0 ${Math.round(hud.suppression * 75)}px rgba(56, 189, 248, ${(
-                    hud.suppression * 0.28
-                  ).toFixed(2)}), inset ${-Math.round(hud.suppression * 16)}px 0 ${Math.round(hud.suppression * 75)}px rgba(248, 113, 113, ${(
-                    hud.suppression * 0.22
-                  ).toFixed(2)})`
-                : undefined,
           }}
         />
       )}
 
-      {/* Breath-Synchronized Thermal Mask Lens Condensation (Buğulanma) while sprinting or in combat */}
-      {fogLevel > 0.02 && (
+      {/* Feather-Light Outer-Edge Breath Condensation (never clouds center aim!) */}
+      {fogLevel > 0.05 && (
         <div
           className="absolute inset-0 pointer-events-none transition-opacity duration-150"
           style={{
-            opacity: Math.min(0.82, fogLevel * 0.86),
-            background: `radial-gradient(ellipse at center, rgba(226,238,248,0) ${fogClearStop}%, rgba(214,230,242,0.24) 76%, rgba(235,244,250,0.54) 100%)`,
+            opacity: Math.min(0.26, fogLevel * 0.32),
+            background: `radial-gradient(ellipse at center, rgba(226,238,248,0) ${fogClearStop}%, rgba(220,236,248,0.16) 90%, rgba(235,244,250,0.34) 100%)`,
           }}
         />
       )}
@@ -350,34 +315,47 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker */}
       {hud.gameState === 'PLAYING' && hud.playerAlive && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-          {/* Outer dynamic tactical ticks reacting to movement, sprint, jump & firing bloom */}
+          {/* Outer dynamic tactical ticks reacting to movement, sprint, jump, firing bloom & enemy lock-on */}
           {!hud.isAiming && (
             <>
               <div
-                className="absolute left-1/2 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                className={`absolute left-1/2 w-[2px] -translate-x-1/2 shadow-[0_0_2px_rgba(0,0,0,0.95)] transition-all duration-75 ${
+                  hud.enemyOnCrosshair ? 'bg-red-500' : 'bg-white/95'
+                }`}
                 style={{ bottom: `${gapPx}px`, height: `${tickLenPx}px` }}
               />
               <div
-                className="absolute left-1/2 w-[2px] -translate-x-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                className={`absolute left-1/2 w-[2px] -translate-x-1/2 shadow-[0_0_2px_rgba(0,0,0,0.95)] transition-all duration-75 ${
+                  hud.enemyOnCrosshair ? 'bg-red-500' : 'bg-white/95'
+                }`}
                 style={{ top: `${gapPx}px`, height: `${tickLenPx}px` }}
               />
               <div
-                className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                className={`absolute top-1/2 h-[2px] -translate-y-1/2 shadow-[0_0_2px_rgba(0,0,0,0.95)] transition-all duration-75 ${
+                  hud.enemyOnCrosshair ? 'bg-red-500' : 'bg-white/95'
+                }`}
                 style={{ right: `${gapPx}px`, width: `${tickLenPx}px` }}
               />
               <div
-                className="absolute top-1/2 h-[2px] -translate-y-1/2 bg-white/90 shadow-[0_0_2px_rgba(0,0,0,0.9)] transition-all duration-75"
+                className={`absolute top-1/2 h-[2px] -translate-y-1/2 shadow-[0_0_2px_rgba(0,0,0,0.95)] transition-all duration-75 ${
+                  hud.enemyOnCrosshair ? 'bg-red-500' : 'bg-white/95'
+                }`}
                 style={{ left: `${gapPx}px`, width: `${tickLenPx}px` }}
               />
             </>
           )}
 
+          {/* Crisp tactical enemy lock-on ring cue when crosshair snaps onto a visible opponent */}
+          {hud.enemyOnCrosshair && (
+            <div className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-red-500/90 shadow-[0_0_6px_rgba(239,68,68,0.8)]" />
+          )}
+
           {/* Precision center aiming dot */}
           <div
             className={`rounded-full ${
-              hud.isAiming
+              hud.enemyOnCrosshair || hud.isAiming
                 ? 'h-1.5 w-1.5 bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.95)]'
-                : 'h-1 w-1 bg-sky-300 shadow-[0_0_3px_rgba(0,0,0,0.9)]'
+                : 'h-1 w-1 bg-sky-300 shadow-[0_0_3px_rgba(0,0,0,0.95)]'
             }`}
           />
 

@@ -541,14 +541,24 @@ export function createSplatterTextures(): THREE.CanvasTexture[] {
       ctx.fill();
     }
 
-    // Glossy wet paint highlight baked lightly into white channel
-    const gloss = ctx.createRadialGradient(cx - 10, cy - 10, 2, cx, cy, 46);
+    // Glossy wet paint highlight + specular meniscus rim baked into white channel
+    const gloss = ctx.createRadialGradient(cx - 12, cy - 12, 2, cx, cy, 52);
     gloss.addColorStop(0, 'rgba(255,255,255,1)');
-    gloss.addColorStop(0.55, 'rgba(244,244,244,0.94)');
-    gloss.addColorStop(1, 'rgba(205,205,205,0.88)');
+    gloss.addColorStop(0.45, 'rgba(248,248,248,0.96)');
+    gloss.addColorStop(0.85, 'rgba(218,218,218,0.92)');
+    gloss.addColorStop(1, 'rgba(186,186,186,0.9)');
     ctx.globalCompositeOperation = 'source-atop';
     ctx.fillStyle = gloss;
     ctx.fillRect(0, 0, size, size);
+
+    // Crisp wet specular glint crescents on the paint mound so splatters look freshly wet
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 13, cy - 12, 12, 5.5, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx + 11, cy + 6, 4.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -558,6 +568,58 @@ export function createSplatterTextures(): THREE.CanvasTexture[] {
   }
 
   return variants;
+}
+
+/**
+ * Procedural radial compressed-air & bright neon paint-mist starburst texture for first-person muzzle blast.
+ */
+export function createMuzzleFlashTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Hot white-blue air pressure core
+  const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, size * 0.48);
+  core.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  core.addColorStop(0.22, 'rgba(235, 248, 255, 0.92)');
+  core.addColorStop(0.5, 'rgba(215, 238, 255, 0.35)');
+  core.addColorStop(1.0, 'rgba(200, 230, 255, 0.0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  // Sharp compensator port gas-jet rays
+  const rayCount = 8;
+  for (let i = 0; i < rayCount; i++) {
+    const ang = (i / rayCount) * Math.PI * 2 + (i % 2 === 0 ? 0.04 : -0.04);
+    const rayLen = i % 2 === 0 ? size * 0.48 : size * 0.34;
+    const rayW = i % 2 === 0 ? 9 : 6;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    const rg = ctx.createLinearGradient(0, 0, rayLen, 0);
+    rg.addColorStop(0.0, 'rgba(255, 255, 255, 0.96)');
+    rg.addColorStop(0.45, 'rgba(240, 250, 255, 0.52)');
+    rg.addColorStop(1.0, 'rgba(220, 242, 255, 0.0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(0, -rayW * 0.55);
+    ctx.quadraticCurveTo(rayLen * 0.45, -rayW * 0.2, rayLen, 0);
+    ctx.quadraticCurveTo(rayLen * 0.45, rayW * 0.2, 0, rayW * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -4270,15 +4332,16 @@ export function createSoftContactShadowTexture(isSnow: boolean): THREE.CanvasTex
 
   const cx = size * 0.5;
   const cy = size * 0.5;
-  const g = ctx.createRadialGradient(cx, cy, size * 0.14, cx, cy, size * 0.5);
+  const g = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size * 0.5);
   if (isSnow) {
-    g.addColorStop(0.0, 'rgba(38, 66, 108, 0.56)');
-    g.addColorStop(0.52, 'rgba(58, 88, 132, 0.34)');
-    g.addColorStop(0.82, 'rgba(84, 114, 156, 0.12)');
+    // Rich alpine blue-slate crevice ambient occlusion under winter covers
+    g.addColorStop(0.0, 'rgba(24, 48, 86, 0.72)');
+    g.addColorStop(0.42, 'rgba(42, 72, 118, 0.46)');
+    g.addColorStop(0.76, 'rgba(72, 104, 150, 0.18)');
     g.addColorStop(1.0, 'rgba(98, 128, 170, 0.0)');
   } else {
-    g.addColorStop(0.0, 'rgba(11, 15, 8, 0.44)');
-    g.addColorStop(0.58, 'rgba(11, 15, 8, 0.24)');
+    g.addColorStop(0.0, 'rgba(8, 12, 6, 0.58)');
+    g.addColorStop(0.52, 'rgba(11, 15, 8, 0.3)');
     g.addColorStop(1.0, 'rgba(11, 15, 8, 0.0)');
   }
   ctx.fillStyle = g;
