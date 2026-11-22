@@ -3895,27 +3895,6 @@ export class PaintballEngine {
         continue;
       }
 
-      // First-Person Full-Body Immersion: keep human player's camo torso, assault vest, knee pads & stepping legs visible when looking down!
-      const isFpHuman = p.isHuman && this.gameState === 'PLAYING';
-      rig.root.visible = true;
-      rig.headGroup.visible = !isFpHuman;
-      rig.leftShoulder.visible = !isFpHuman;
-      rig.rightShoulder.visible = !isFpHuman;
-      rig.weaponPivot.visible = !isFpHuman;
-
-      let rootWx = toWorldX(p.x);
-      let rootWz = toWorldZ(p.y);
-      let rootWy = 0;
-      if (isFpHuman) {
-        // Tuck lower-body slightly behind eye plane so looking down cleanly reveals chest plate-carrier, thighs & stepping boots without clipping!
-        const camFwdX = -Math.sin(this.yaw);
-        const camFwdZ = -Math.cos(this.yaw);
-        rootWx -= camFwdX * 0.19;
-        rootWz -= camFwdZ * 0.19;
-        rootWy = this.playerJumpY;
-      }
-      rig.root.position.set(rootWx, rootWy, rootWz);
-
       const loco = this.getLocoState(p);
       const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
       const worldSpeed = actualSpeed * WORLD_SCALE;
@@ -3938,6 +3917,36 @@ export class PaintballEngine {
       } else if (!p.crouching && prevCrouch > 0.75 && loco.crouchBlend <= 0.75) {
         loco.springVel += 0.34; // Athletic upward pop-up impulse when rising from cover!
       }
+
+      // First-Person Full-Body Immersion without ANY camera near-plane clipping (standing, crouching, sliding & leaning!)
+      const isFpHuman = p.isHuman && this.gameState === 'PLAYING';
+      rig.root.visible = true;
+      rig.headGroup.visible = !isFpHuman;
+      rig.leftShoulder.visible = !isFpHuman;
+      rig.rightShoulder.visible = !isFpHuman;
+      rig.weaponPivot.visible = !isFpHuman;
+      // Hide upper torso/vest/antenna whenever crouched, sliding, or looking straight ahead in FP so it NEVER clips the lens;
+      // reveal camo plate-carrier & legs seamlessly when standing & looking down, and always show camo thighs/knee pads/boots below!
+      const showFpUpperBody =
+        !isFpHuman || (!p.crouching && crouch < 0.08 && p.slideTimer <= 0 && this.pitch < -0.26);
+      rig.upperBody.visible = showFpUpperBody;
+
+      let rootWx = toWorldX(p.x);
+      let rootWz = toWorldZ(p.y);
+      let rootWy = 0;
+      if (isFpHuman) {
+        const camFwdX = -Math.sin(this.yaw);
+        const camFwdZ = -Math.cos(this.yaw);
+        const camRightX = Math.cos(this.yaw);
+        const camRightZ = -Math.sin(this.yaw);
+        const leanMeters = this.getSafeLeanWorldOffset(p);
+        // Keep lower-body & torso cleanly behind eye plane (extra setback when crouched/sliding!) and synced with Q/E lean
+        const backOffset = 0.28 + crouch * 0.2 + (p.slideTimer > 0 ? 0.18 : 0);
+        rootWx = rootWx + camRightX * leanMeters - camFwdX * backOffset;
+        rootWz = rootWz + camRightZ * leanMeters - camFwdZ * backOffset;
+        rootWy = this.playerJumpY;
+      }
+      rig.root.position.set(rootWx, rootWy, rootWz);
 
       // Compute lateral strafe velocity relative to aim angle for athletic torso banking
       const aimRightX = -Math.sin(p.aimAngle);
@@ -3973,7 +3982,7 @@ export class PaintballEngine {
       const targetLegsYaw = Math.atan2(-Math.cos(targetLegsAngle), -Math.sin(targetLegsAngle));
       const yawDiff = wrapAngle(targetLegsYaw - loco.legsYaw);
       loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-15 * dt)));
-      rig.root.rotation.y = loco.legsYaw;
+      rig.root.rotation.y = isFpHuman ? this.yaw : loco.legsYaw;
 
       const phase = p.walkPhase;
       const stepIdx = Math.floor(phase / Math.PI);
@@ -4021,7 +4030,12 @@ export class PaintballEngine {
 
       // Visible rhythmic ribcage expansion & shoulder rise when breathing at rest or crouched behind cover
       const chestExpand = (breathWave * 0.5 + 0.5) * (0.014 + idleFactor * 0.018);
-      rig.upperBody.scale.set(1 + chestExpand * 0.85, 1 + chestExpand * 0.65, 1 + chestExpand * 1.35);
+      if (isFpHuman) {
+        // Keep FP chest plate-carrier slightly lower vertically so it stays cleanly below chin & camera near-plane
+        rig.upperBody.scale.set(1 + chestExpand * 0.6, 0.72, 1 + chestExpand * 0.8);
+      } else {
+        rig.upperBody.scale.set(1 + chestExpand * 0.85, 1 + chestExpand * 0.65, 1 + chestExpand * 1.35);
+      }
 
       // Upper torso / shoulders counter-rotate & counter-tilt OPPOSITE to the pelvis, plus athletic strafe bank!
       const rawAimTwist = wrapAngle(aimYaw - loco.legsYaw);
@@ -4035,30 +4049,36 @@ export class PaintballEngine {
       const shoulderCounterRoll = -hipRoll * 1.95 - loco.strafeBank * 0.085 * standFactor;
 
       rig.upperBody.position.set(0, breath * 0.45, 0);
-      rig.upperBody.rotation.x = THREE.MathUtils.damp(
-        rig.upperBody.rotation.x,
-        THREE.MathUtils.lerp(
-          -(0.08 + 0.1 * speedNorm + 0.13 * sprintB) * stride - aimBrace * 0.055,
-          -0.26,
-          crouch
-        ) +
-          loco.springY * 0.78 -
-          breathWave * 0.016 * idleFactor,
-        12,
-        dt
-      );
-      rig.upperBody.rotation.y = THREE.MathUtils.damp(
-        rig.upperBody.rotation.y,
-        upperAimTwist + shoulderCounterYaw + (isJoggingBetweenCover ? 0.03 : 0.08 + aimBrace * 0.12),
-        14,
-        dt
-      );
-      rig.upperBody.rotation.z = THREE.MathUtils.damp(
-        rig.upperBody.rotation.z,
-        shoulderCounterRoll,
-        14,
-        dt
-      );
+      rig.upperBody.rotation.x = isFpHuman
+        ? 0.08
+        : THREE.MathUtils.damp(
+            rig.upperBody.rotation.x,
+            THREE.MathUtils.lerp(
+              -(0.08 + 0.1 * speedNorm + 0.13 * sprintB) * stride - aimBrace * 0.055,
+              -0.26,
+              crouch
+            ) +
+              loco.springY * 0.78 -
+              breathWave * 0.016 * idleFactor,
+            12,
+            dt
+          );
+      rig.upperBody.rotation.y = isFpHuman
+        ? 0
+        : THREE.MathUtils.damp(
+            rig.upperBody.rotation.y,
+            upperAimTwist + shoulderCounterYaw + (isJoggingBetweenCover ? 0.03 : 0.08 + aimBrace * 0.12),
+            14,
+            dt
+          );
+      rig.upperBody.rotation.z = isFpHuman
+        ? 0
+        : THREE.MathUtils.damp(
+            rig.upperBody.rotation.z,
+            shoulderCounterRoll,
+            14,
+            dt
+          );
 
       // Head vestibular stabilization + shoulder-braced rifle cheek-weld tilt when aiming!
       const scanGlance =
@@ -4104,8 +4124,9 @@ export class PaintballEngine {
       const stepSpan = computeAnatomicalStepSpan(worldSpeed, crouch);
       const uRight = phase / (Math.PI * 2);
       const uLeft = uRight + 0.5;
-      const cosRootYaw = Math.cos(loco.legsYaw);
-      const sinRootYaw = Math.sin(loco.legsYaw);
+      const activeRootYaw = rig.root.rotation.y;
+      const cosRootYaw = Math.cos(activeRootYaw);
+      const sinRootYaw = Math.sin(activeRootYaw);
       const pinBlend = THREE.MathUtils.smoothstep(stride, 0.12, 0.28);
       const stanceWiden = Math.abs(loco.strafeBank) * 0.028;
 
