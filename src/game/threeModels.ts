@@ -513,7 +513,16 @@ export function createFirstPersonMarker(
   // =========================================================================
   // 4. FULL-LENGTH MILLED PICATINNY TOP RAIL & VENTILATED M-LOK HANDGUARD
   // =========================================================================
-  const handguardLen = weaponId === 'sniper' ? 0.3 : weaponId === 'scatter' ? 0.21 : 0.245;
+  const handguardLen =
+    weaponId === 'sniper' || weaponId === 'rail'
+      ? 0.3
+      : weaponId === 'lmg'
+        ? 0.28
+        : weaponId === 'smg'
+          ? 0.165
+          : weaponId === 'scatter'
+            ? 0.21
+            : 0.245;
   const handguardZ = -0.136 - handguardLen * 0.5;
 
   // Main upper Picatinny rail spine running continuously across receiver + handguard
@@ -829,6 +838,169 @@ export function createFirstPersonMarker(
     breacher.rotation.x = Math.PI * 0.5;
     breacher.position.set(0, 0.022, -0.478);
     root.add(breacher);
+  } else if (weaponId === 'smg') {
+    // Compact Integrally Suppressed Tactical SMG (MP-9 Style) + Angled Foregrip
+    muzzleZ = -0.45;
+    const suppressor = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.021, 0.021, 0.22, 16)),
+      gunMetalDark
+    );
+    suppressor.rotation.x = Math.PI * 0.5;
+    suppressor.position.set(0, 0.016, -0.33);
+    root.add(suppressor);
+
+    // Subtle machined cooling rings along suppressor body
+    for (const sz of [-0.26, -0.32, -0.38]) {
+      const ring = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.0215, 0.0022, 6, 16)),
+        gunMetalSilver
+      );
+      ring.position.set(0, 0.016, sz);
+      root.add(ring);
+    }
+
+    // Compact vertical-angled stub foregrip
+    const stubGrip = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.014, 0.016, 0.088, 10)),
+      polymerMat
+    );
+    stubGrip.position.set(0, -0.044, -0.22);
+    stubGrip.rotation.x = -0.22;
+    root.add(stubGrip);
+  } else if (weaponId === 'burst') {
+    // Valkyrie 3-Round Burst Tactical Carbine: Heavy Fluted Barrel + Triple-Port Compensator + Laser Module
+    muzzleZ = -0.57;
+    const barrel = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.014, 0.017, 0.4, 16)),
+      barrelSteelMat
+    );
+    barrel.rotation.x = Math.PI * 0.5;
+    barrel.position.set(0, 0.016, -0.35);
+    root.add(barrel);
+
+    // Side-mounted PEQ tactical target designator module
+    const peqBox = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.026, 0.024, 0.088)),
+      fdeAccentMat
+    );
+    peqBox.position.set(0.032, 0.024, -0.29);
+    root.add(peqBox);
+
+    // Triple-chamber rectangular tactical compensator
+    const comp = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.032, 0.028, 0.082)),
+      gunMetalDark
+    );
+    comp.position.set(0, 0.016, -0.535);
+    root.add(comp);
+
+    for (const cz of [-0.51, -0.535, -0.56]) {
+      const slot = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.036, 0.018, 0.007)),
+        gunMetalSilver
+      );
+      slot.position.set(0, 0.016, cz);
+      root.add(slot);
+    }
+  } else if (weaponId === 'lmg') {
+    // Titan M249 Heavy Support LMG: Heavy Perforated Barrel Shroud + Twin-Drum Rotary Mag + Heavy Bipod
+    muzzleZ = -0.6;
+    const heavyBarrel = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.018, 0.021, 0.44, 16)),
+      barrelSteelMat
+    );
+    heavyBarrel.rotation.x = Math.PI * 0.5;
+    heavyBarrel.position.set(0, 0.016, -0.36);
+    root.add(heavyBarrel);
+
+    // Ventilated upper steel cooling jacket
+    const jacket = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.027, 0.028, 0.25, 14, 1, true, -Math.PI * 0.55, Math.PI * 1.1)),
+      railGunmetalMat
+    );
+    jacket.rotation.x = Math.PI * 0.5;
+    jacket.position.set(0, 0.022, -0.3);
+    root.add(jacket);
+
+    // Twin high-capacity rotary drums under the magwell!
+    const drumGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.056, 0.072, 18));
+    for (const dx of [-0.058, 0.058]) {
+      const drum = new THREE.Mesh(drumGeo, polymerMat);
+      drum.rotation.x = Math.PI * 0.5;
+      drum.position.set(dx, -0.095, -0.055);
+      root.add(drum);
+      const drumCap = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.076, 14)),
+        gunMetalDark
+      );
+      drumCap.rotation.x = Math.PI * 0.5;
+      drumCap.position.set(dx, -0.095, -0.055);
+      root.add(drumCap);
+    }
+
+    // Folded heavy under-rail bipod legs
+    const legGeo = trackGeo(new THREE.CylinderGeometry(0.008, 0.009, 0.19, 8));
+    for (const sx of [-0.028, 0.028]) {
+      const leg = new THREE.Mesh(legGeo, gunMetalDark);
+      leg.rotation.x = Math.PI * 0.5;
+      leg.position.set(sx, -0.028, -0.45);
+      root.add(leg);
+    }
+
+    // Flared heavy flash hider
+    const hider = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.024, 0.019, 0.068, 12)),
+      gunMetalDark
+    );
+    hider.rotation.x = Math.PI * 0.5;
+    hider.position.set(0, 0.016, -0.575);
+    root.add(hider);
+  } else if (weaponId === 'rail') {
+    // Apex MK-II Magnetic Accelerator DMR: Twin Parallel Steel Rails + Illuminated Induction Core & Coils
+    muzzleZ = -0.65;
+    const railGlowMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+
+    // Upper and lower parallel electromagnetic guide rails
+    const railBarGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.014, 0.46));
+    const upperRail = new THREE.Mesh(railBarGeo, railGunmetalMat);
+    upperRail.position.set(0, 0.034, -0.41);
+    root.add(upperRail);
+
+    const lowerRail = new THREE.Mesh(railBarGeo, railGunmetalMat);
+    lowerRail.position.set(0, -0.002, -0.41);
+    root.add(lowerRail);
+
+    // Glowing magnetic accelerator core channel between rails
+    const coreStrip = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.011, 0.014, 0.44)),
+      railGlowMat
+    );
+    coreStrip.position.set(0, 0.016, -0.405);
+    root.add(coreStrip);
+
+    // 4 Machined titanium capacitor coil collars around the rails
+    const coilGeo = trackGeo(new THREE.BoxGeometry(0.038, 0.048, 0.016));
+    for (const cz of [-0.26, -0.36, -0.46, -0.56]) {
+      const coil = new THREE.Mesh(coilGeo, gunMetalSilver);
+      coil.position.set(0, 0.016, cz);
+      root.add(coil);
+    }
+
+    // Split magnetic muzzle prongs
+    for (const py of [0.034, -0.002]) {
+      const prong = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.028, 0.012, 0.046)),
+        gunMetalDark
+      );
+      prong.position.set(0, py, -0.635);
+      root.add(prong);
+    }
   } else {
     // Heavy Fluted MilSim Tactical Carbine Barrel + Low-Profile Gas Block + 3-Chamber Ported Compensator
     muzzleZ = -0.535;
@@ -883,7 +1055,7 @@ export function createFirstPersonMarker(
   );
   const opticDotMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xff3b30,
+      color: weaponId === 'rail' ? 0x38bdf8 : weaponId === 'burst' ? 0x34d399 : 0xff3b30,
       transparent: true,
       opacity: 0.98,
     })
@@ -893,7 +1065,7 @@ export function createFirstPersonMarker(
   // Exact eye-level ADS center height (matched by baseY = -0.082 in engine.ts!)
   opticDot.position.set(0, 0.082, -0.018);
 
-  if (weaponId === 'sniper') {
+  if (weaponId === 'sniper' || weaponId === 'rail') {
     // 3D Magnified Tactical DMR Scope with Cantilever Rings & Elevation/Windage Turrets
     const scopeGroup = new THREE.Group();
     scopeGroup.position.set(0, 0.082, -0.02);
@@ -2305,8 +2477,15 @@ export function createCharacterModel(
   weaponPivot.position.set(0, 0.51, -0.03);
   upperBody.add(weaponPivot);
 
-  // Heavy Real-Steel 3P Tactical Rifle (Forged Receiver + M-LOK Handguard + Curved 30-Rd Mag + SOPMOD Stock + Optic + Barrel)
-  const barrelLen = weaponId === 'sniper' ? 0.56 : 0.42;
+  // Heavy Real-Steel 3P Tactical Rifle (Distinct silhouettes for Standard, SMG, Burst, LMG, Rail, Sniper, Scatter, Dual)
+  const barrelLen =
+    weaponId === 'sniper' || weaponId === 'rail'
+      ? 0.56
+      : weaponId === 'lmg'
+        ? 0.5
+        : weaponId === 'smg'
+          ? 0.3
+          : 0.42;
   const gx = 0.13;
   const gy = -0.018;
   const gz = -0.37;
@@ -2319,13 +2498,28 @@ export function createCharacterModel(
     bakeTransform(new THREE.BoxGeometry(0.034, 0.115, 0.046), [gx, gy - 0.074, gz + 0.056], [0.24, 0, 0]),
     // Octagonal ventilated M-LOK handguard
     bakeTransform(
-      new THREE.CylinderGeometry(0.026, 0.028, 0.24, 8),
-      [gx, gy + 0.01, gz - 0.235],
+      new THREE.CylinderGeometry(0.026, 0.028, weaponId === 'smg' ? 0.17 : 0.24, 8),
+      [gx, gy + 0.01, gz - (weaponId === 'smg' ? 0.2 : 0.235)],
       [Math.PI * 0.5, 0, 0]
     ),
-    // Curved 30-round tactical box magazine (bottom magwell)
-    bakeTransform(new THREE.BoxGeometry(0.03, 0.085, 0.056), [gx, gy - 0.078, gz - 0.075], [0, 0, 0]),
-    bakeTransform(new THREE.BoxGeometry(0.03, 0.082, 0.056), [gx, gy - 0.145, gz - 0.088], [-0.24, 0, 0]),
+    // Magazine: twin drums for LMG, curved tactical box mag for others
+    ...(weaponId === 'lmg'
+      ? [
+          bakeTransform(
+            new THREE.CylinderGeometry(0.054, 0.054, 0.072, 12),
+            [gx - 0.052, gy - 0.095, gz - 0.065],
+            [Math.PI * 0.5, 0, 0]
+          ),
+          bakeTransform(
+            new THREE.CylinderGeometry(0.054, 0.054, 0.072, 12),
+            [gx + 0.052, gy - 0.095, gz - 0.065],
+            [Math.PI * 0.5, 0, 0]
+          ),
+        ]
+      : [
+          bakeTransform(new THREE.BoxGeometry(0.03, 0.085, 0.056), [gx, gy - 0.078, gz - 0.075], [0, 0, 0]),
+          bakeTransform(new THREE.BoxGeometry(0.03, 0.082, 0.056), [gx, gy - 0.145, gz - 0.088], [-0.24, 0, 0]),
+        ]),
     // Collapsible SOPMOD tactical buttstock & buffer tube
     bakeTransform(
       new THREE.CylinderGeometry(0.018, 0.018, 0.18, 10),
@@ -2333,8 +2527,8 @@ export function createCharacterModel(
       [Math.PI * 0.5, 0, 0]
     ),
     bakeTransform(new THREE.BoxGeometry(0.046, 0.095, 0.145), [gx, gy - 0.018, gz + 0.245]),
-    // Top holographic sight or tactical sniper scope
-    weaponId === 'sniper'
+    // Top holographic sight or tactical sniper/rail scope
+    weaponId === 'sniper' || weaponId === 'rail'
       ? bakeTransform(
           new THREE.CylinderGeometry(0.02, 0.018, 0.24, 12),
           [gx, gy + 0.064, gz - 0.03],
@@ -2353,10 +2547,23 @@ export function createCharacterModel(
         )
       );
     }
+  } else if (weaponId === 'smg') {
+    gunParts.push(
+      bakeTransform(
+        new THREE.CylinderGeometry(0.021, 0.021, barrelLen, 12),
+        [gx, gy + 0.012, gz - 0.14 - barrelLen * 0.5],
+        [Math.PI * 0.5, 0, 0]
+      )
+    );
   } else {
     gunParts.push(
       bakeTransform(
-        new THREE.CylinderGeometry(0.013, 0.016, barrelLen, 10),
+        new THREE.CylinderGeometry(
+          weaponId === 'lmg' ? 0.018 : 0.013,
+          weaponId === 'lmg' ? 0.02 : 0.016,
+          barrelLen,
+          10
+        ),
         [gx, gy + 0.012, gz - 0.14 - barrelLen * 0.5],
         [Math.PI * 0.5, 0, 0]
       ),
@@ -2977,8 +3184,8 @@ export function createArenaEnvironment(
               vec3 microN = normalize(vec3((h.x - 0.5) * 0.95, 1.0, (h.y - 0.5) * 0.95));
               vec3 halfVec = normalize(uSnowSunDir + viewVec / max(camDist, 0.001));
               float spec = pow(max(dot(microN, halfVec), 0.0), 42.0);
-              float glint = step(0.84, h.z) * spec * distMask * uSparkleStrength;
-              gl_FragColor.rgb += vec3(0.88, 0.96, 1.0) * glint;
+              float glint = step(0.86, h.z) * spec * distMask * uSparkleStrength;
+              gl_FragColor.rgb += vec3(0.84, 0.91, 0.96) * glint;
             }
           }
           #include <dithering_fragment>`
@@ -2988,18 +3195,18 @@ export function createArenaEnvironment(
 
   const snowCapMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf4f9ff,
+      color: 0xe6eef6,
       map: snowSparkleMaps ? snowSparkleMaps.map : null,
       bumpMap: snowSparkleMaps ? snowSparkleMaps.bumpMap : floorBump,
-      bumpScale: 0.032,
+      bumpScale: 0.026,
       roughnessMap: snowSparkleMaps ? snowSparkleMaps.roughnessMap : null,
-      roughness: isSnow ? 0.9 : 0.72,
-      metalness: 0.06,
-      envMapIntensity: 1.12,
+      roughness: isSnow ? 0.93 : 0.76,
+      metalness: 0.03,
+      envMapIntensity: 0.68,
     })
   );
   if (isSnow) {
-    applySnowCrystalSparkle(snowCapMat, 0.62, 18.0);
+    applySnowCrystalSparkle(snowCapMat, 0.22, 18.0);
   }
   const sharedPineTierGeos = [
     trackGeo(createOrganicPineTierGeo(0.7, 2.95, 2.6, 10)),
@@ -3144,21 +3351,23 @@ export function createArenaEnvironment(
               vec3 detail = cP - avgP;
 
               float localContrast = length(maxP - minP);
-              float edgeGate = smoothstep(0.015, 0.085, localContrast);
-              float gain = mix(0.38, 1.45, structureBand) * mix(0.32, 1.0, edgeGate);
+              float edgeGate = smoothstep(0.018, 0.09, localContrast);
+              float gain = mix(0.2, 0.74, structureBand) * mix(0.28, 1.0, edgeGate);
 
-              float haloMargin = mix(0.02, 0.075, structureBand);
+              float haloMargin = mix(0.015, 0.045, structureBand);
               vec3 enhanced = clamp(cP + detail * gain, max(vec3(0.0), minP - haloMargin), min(vec3(1.0), maxP + haloMargin));
 
+              // Gentle eye-comfortable alpine contrast & slight glare attenuation so background stays crisp without straining eyes
               float luma = dot(enhanced, vec3(0.299, 0.587, 0.114));
-              enhanced = clamp(mix(vec3(luma), enhanced, 1.0 + 0.07 * structureBand), 0.0, 1.0);
+              enhanced = mix(vec3(luma), enhanced, 0.95);
+              enhanced = mix(vec3(0.54, 0.58, 0.63), enhanced, 0.89);
 
-              diffuseColor *= vec4(enhanced, centerSample.a);
+              diffuseColor *= vec4(clamp(enhanced, 0.0, 1.0), centerSample.a);
             #endif
             `
           );
       };
-      photoCylMat.customProgramCacheKey = () => 'uludag-fast-cas-clarity-v3';
+      photoCylMat.customProgramCacheKey = () => 'uludag-fast-cas-clarity-v4';
 
       const photoCylMesh = new THREE.Mesh(photoCylGeo, photoCylMat);
       // Position vertically so y=0 meets the foreground snow just below the hotels, lifting the full hotel skyline clearly into view!
@@ -3343,13 +3552,13 @@ export function createArenaEnvironment(
       map: floorTex,
       bumpMap: floorBump,
       bumpScale: isIndoor ? 0 : isSnow ? 0.024 : 0.075,
-      roughness: arena.theme.surfaceType === 'snow' ? 0.74 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
-      metalness: isSnow ? 0.06 : 0.02,
-      envMapIntensity: isSnow ? 1.12 : 1.0,
+      roughness: arena.theme.surfaceType === 'snow' ? 0.86 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
+      metalness: isSnow ? 0.03 : 0.02,
+      envMapIntensity: isSnow ? 0.68 : 0.92,
     })
   );
   if (isSnow) {
-    applySnowCrystalSparkle(floorMat, 0.74, 24.0);
+    applySnowCrystalSparkle(floorMat, 0.25, 24.0);
   }
   const floorMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(fieldW, fieldD)), floorMat);
   floorMesh.rotation.x = -Math.PI * 0.5;

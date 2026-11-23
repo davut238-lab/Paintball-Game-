@@ -445,40 +445,89 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               )}
 
               {shopTab === 'weapons' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[54vh] overflow-y-auto pr-1">
                   {WEAPON_LIST.map((weapon) => {
                     const unlocked = profile.unlockedWeapons.includes(weapon.id);
                     const equipped = profile.equippedWeapon === weapon.id;
                     const canAfford = profile.gold >= weapon.cost;
+                    const fireRatePct = Math.min(100, Math.round((0.088 / weapon.fireInterval) * 100));
+                    const powerPct = Math.min(
+                      100,
+                      Math.round(((weapon.damage * weapon.pellets) / 3.2) * 100)
+                    );
+                    const rangePct = Math.min(100, Math.round((weapon.range / 1150) * 100));
 
                     return (
                       <div
                         key={weapon.id}
-                        className={`flex flex-col justify-between gap-3 rounded-xl border p-4 ${
+                        className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 ${
                           equipped
                             ? 'border-sky-400/60 bg-sky-950/25'
                             : 'border-white/10 bg-white/[0.03]'
                         }`}
                       >
                         <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm sm:text-base font-bold text-white">
-                              {weapon.name}
-                            </span>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="block text-sm font-bold text-white leading-tight">
+                                {weapon.name}
+                              </span>
+                              {weapon.tierLabel && (
+                                <span className="mt-0.5 inline-block text-[10px] font-semibold uppercase tracking-wider text-sky-300/90">
+                                  {weapon.tierLabel}
+                                </span>
+                              )}
+                            </div>
                             {!unlocked && (
-                              <span className="font-mono-num text-xs font-bold text-amber-400">
+                              <span className="font-mono-num text-xs font-bold text-amber-400 shrink-0">
                                 {weapon.cost} Altın
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 text-xs text-slate-400">{weapon.shortDesc}</p>
+                          <p className="mt-1 text-xs text-slate-400 leading-snug">{weapon.shortDesc}</p>
+
+                          <div className="mt-2.5 grid grid-cols-3 gap-2 text-[10px] text-slate-400">
+                            <div>
+                              <div className="flex justify-between">
+                                <span>Serilik</span>
+                              </div>
+                              <div className="mt-1 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-sky-400"
+                                  style={{ width: `${fireRatePct}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between">
+                                <span>Güç</span>
+                              </div>
+                              <div className="mt-1 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-amber-400"
+                                  style={{ width: `${powerPct}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between">
+                                <span>Menzil</span>
+                              </div>
+                              <div className="mt-1 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-emerald-400"
+                                  style={{ width: `${rangePct}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
                         </div>
 
                         <button
                           type="button"
                           disabled={!unlocked && !canAfford}
                           onClick={() => onSelectOrBuyWeapon(weapon.id)}
-                          className={`min-h-[44px] w-full rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                          className={`min-h-[40px] w-full rounded-lg px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
                             equipped
                               ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40 cursor-default'
                               : unlocked

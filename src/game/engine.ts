@@ -82,7 +82,7 @@ const CAS_SHARPEN_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.34 },
+    uSharpness: { value: 0.22 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -410,85 +410,85 @@ function getArenaAtmosphere(arena: ArenaDef): {
   hemiIntensity: number;
 } {
   if (arena.id === 'bursa_uludag') {
-    // Crisp Uludağ Winter Sun Angle, Cool Alpine Blue Atmospheric FogExp2 & Cobalt Snow Bounce
+    // Soft, Eye-Comfortable Uludağ Winter Daylight — balanced shadow fill & low glare
     return {
-      skyColor: 0x7cb0e4,
-      fogColor: 0xd6e8fb,
-      fogDensity: 0.0038,
-      sunColor: 0xfffcf2,
-      sunIntensity: 2.8,
-      sunPos: [-38, 22, 16],
-      hemiSky: 0x9ec8f8,
-      hemiGround: 0x7ca4d4,
-      hemiIntensity: 1.15,
+      skyColor: 0x94bce2,
+      fogColor: 0xdce8f4,
+      fogDensity: 0.0022,
+      sunColor: 0xfff5e8,
+      sunIntensity: 1.72,
+      sunPos: [-38, 24, 16],
+      hemiSky: 0xd4e5f7,
+      hemiGround: 0xb0c4da,
+      hemiIntensity: 1.26,
     };
   }
   if (arena.id === 'cqb_hangar') {
     return {
-      skyColor: 0x1a222d,
-      fogColor: 0x1a222d,
-      fogDensity: 0.0155,
-      sunColor: 0xfff0d4,
-      sunIntensity: 1.65,
+      skyColor: 0x222c38,
+      fogColor: 0x222c38,
+      fogDensity: 0.013,
+      sunColor: 0xfff2dc,
+      sunIntensity: 1.48,
       sunPos: [18, 28, 14],
       hemiSky: 0xdbeafe,
-      hemiGround: 0x334155,
-      hemiIntensity: 1.05,
+      hemiGround: 0x475569,
+      hemiIntensity: 1.18,
     };
   }
   if (arena.id === 'woodland_fort') {
-    // Authentic filtered pine-forest overcast daylight (matched to Photos 1 & 2)
+    // Soft filtered pine-forest overcast daylight
     return {
       skyColor: 0xc8d5d8,
-      fogColor: 0xc4d0d2,
-      fogDensity: 0.0068,
-      sunColor: 0xffeacc,
-      sunIntensity: 2.45,
+      fogColor: 0xc8d4d6,
+      fogDensity: 0.0052,
+      sunColor: 0xfff0d8,
+      sunIntensity: 1.88,
       sunPos: [24, 34, 18],
       hemiSky: 0xdce9ee,
-      hemiGround: 0x4b3b2a,
-      hemiIntensity: 1.08,
+      hemiGround: 0x615140,
+      hemiIntensity: 1.22,
     };
   }
   if (arena.id === 'champions_dome') {
-    // Golden-hour warm sunset pine summit
+    // Soft golden-hour warm sunset pine summit
     return {
-      skyColor: 0xdf986a,
-      fogColor: 0xd89368,
-      fogDensity: 0.0066,
-      sunColor: 0xffc67d,
-      sunIntensity: 2.7,
-      sunPos: [38, 17, 22],
-      hemiSky: 0xffd7b0,
-      hemiGround: 0x453928,
-      hemiIntensity: 0.98,
+      skyColor: 0xdda27c,
+      fogColor: 0xd9a07b,
+      fogDensity: 0.0052,
+      sunColor: 0xffd29a,
+      sunIntensity: 1.98,
+      sunPos: [38, 18, 22],
+      hemiSky: 0xffe0bf,
+      hemiGround: 0x5c4f3d,
+      hemiIntensity: 1.16,
     };
   }
   if (arena.id === 'pro_speedball') {
-    // Crisp sunlit Turkish pine-grove afternoon (matched to Photo 3)
+    // Balanced sunlit Turkish pine-grove afternoon
     return {
       skyColor: 0xd2e1ea,
-      fogColor: 0xcddbe2,
-      fogDensity: 0.0056,
-      sunColor: 0xfff1d4,
-      sunIntensity: 2.75,
+      fogColor: 0xcfdde4,
+      fogDensity: 0.0044,
+      sunColor: 0xfff3de,
+      sunIntensity: 2.0,
       sunPos: [-26, 33, -20],
       hemiSky: 0xeaf2f8,
-      hemiGround: 0x4d4a32,
-      hemiIntensity: 1.08,
+      hemiGround: 0x646049,
+      hemiIntensity: 1.22,
     };
   }
-  // Natural filtered woodland daylight for Pine-Forest Paintball Park (matched to Photos 1 & 2)
+  // Natural soft woodland daylight for Pine-Forest Paintball Park
   return {
     skyColor: 0xd4dfe2,
-    fogColor: 0xcfdad9,
-    fogDensity: 0.0058,
-    sunColor: 0xffeed0,
-    sunIntensity: 2.68,
+    fogColor: 0xd1dcdb,
+    fogDensity: 0.0046,
+    sunColor: 0xfff1da,
+    sunIntensity: 1.95,
     sunPos: [-26, 31, -20],
     hemiSky: 0xedf4f7,
-    hemiGround: 0x523f2d,
-    hemiIntensity: 1.08,
+    hemiGround: 0x675542,
+    hemiIntensity: 1.22,
   };
 }
 
@@ -670,6 +670,8 @@ export class PaintballEngine {
   private weaponLagX = 0;
   private weaponLagY = 0;
   private weaponLagRoll = 0;
+  private enemyOnCrosshair = false;
+  private enemyTargetLock = 0;
   private hitMarkerTimer = 0;
   private hitMarkerElim = false;
   private damageFlash = 0;
@@ -726,11 +728,12 @@ export class PaintballEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.09;
+    // Khronos PBR Neutral tone mapping keeps highlights soft and natural without harsh high-contrast eye strain
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 0.98;
     const initialDpr = Math.min(
       window.devicePixelRatio || 1,
-      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.35 : 1.75
+      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.5 : 1.85
     );
     this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -775,7 +778,7 @@ export class PaintballEngine {
     this.sunLight.shadow.normalBias = 0.022;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xb8d8ff, 0.72);
+    this.fillLight = new THREE.DirectionalLight(0xd6e6f6, 0.78);
     this.fillLight.position.set(24, 18, 16);
     this.scene.add(this.fillLight);
 
@@ -1173,7 +1176,7 @@ export class PaintballEngine {
     const atmo = getArenaAtmosphere(this.arena);
     this.scene.background = new THREE.Color(atmo.skyColor);
     this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
-    this.renderer.toneMappingExposure = isSnow ? 1.12 : 1.08;
+    this.renderer.toneMappingExposure = isSnow ? 0.95 : 1.0;
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(atmo.sunPos[0], atmo.sunPos[1], atmo.sunPos[2]);
@@ -1202,11 +1205,11 @@ export class PaintballEngine {
       }
     }
 
-    // Tune UnrealBloomPass: keep snow threshold above 1.0 so sunlit snow & Uludağ hotel facades stay razor-sharp with zero bloom haze
+    // Keep UnrealBloomPass gentle & glare-free so sunlit snow & hotel facades stay razor-clear and comfortable on the eyes
     if (this.bloomPass) {
-      this.bloomPass.threshold = isSnow ? 1.12 : isIndoor ? 0.78 : 0.85;
-      this.bloomPass.strength = isSnow ? 0.18 : isIndoor ? 0.36 : 0.25;
-      this.bloomPass.radius = isSnow ? 0.28 : isIndoor ? 0.48 : 0.38;
+      this.bloomPass.threshold = isSnow ? 1.32 : isIndoor ? 0.9 : 1.02;
+      this.bloomPass.strength = isSnow ? 0.04 : isIndoor ? 0.2 : 0.11;
+      this.bloomPass.radius = isSnow ? 0.2 : isIndoor ? 0.42 : 0.3;
     }
 
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -1449,13 +1452,13 @@ export class PaintballEngine {
   public addLookDelta(dxPx: number, dyPx: number): void {
     if (this.gameState !== 'PLAYING') return;
     const isAiming = this.isPlayerAiming();
-    const sens = (isAiming ? 0.0022 : 0.004) * this.lookSensitivity;
+    const sens = (isAiming ? 0.0026 : 0.0048) * this.lookSensitivity;
     this.yaw -= dxPx * sens;
     this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dyPx * sens));
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
-    this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - dxPx * 0.00028));
-    this.swayY = Math.max(-0.024, Math.min(0.024, this.swayY + dyPx * 0.00022));
+    this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - dxPx * 0.00016));
+    this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + dyPx * 0.00013));
   }
 
   public setTouchFiring(firing: boolean): void {
@@ -1622,7 +1625,12 @@ export class PaintballEngine {
         ? this.profile.equippedWeapon
         : i === 2
           ? 'sniper'
-          : 'standard';
+          : i === 1
+            ? 'smg'
+            : 'burst';
+      const wSpec = WEAPONS[weaponId] ?? WEAPONS.standard;
+      const baseCap = isHuman ? humanHopper : BASE_HOPPER_SIZE;
+      const maxAmmo = Math.round(baseCap * (wSpec.ammoMult ?? 1));
       const p = this.createPlayerEntity({
         id: `blue_${i}`,
         name: BLUE_NAMES[i] ?? `Mavi ${i + 1}`,
@@ -1634,7 +1642,7 @@ export class PaintballEngine {
         paintLight: isHuman ? skin.paintLight : TEAM_PALETTE.blue.paintLight,
         spawnX: blueSpawns[i].x,
         spawnY: blueSpawns[i].y,
-        maxAmmo: isHuman ? humanHopper : BASE_HOPPER_SIZE,
+        maxAmmo,
       });
       this.players.push(p);
 
@@ -1649,12 +1657,13 @@ export class PaintballEngine {
     // Red Team (4 realistic AI opponent bots in red uniforms)
     const redWeapons: WeaponId[] =
       this.arena.levelNumber >= 4
-        ? ['dual', 'sniper', 'scatter', 'standard']
+        ? ['lmg', 'rail', 'dual', 'smg']
         : this.arena.levelNumber >= 2
-          ? ['standard', 'sniper', 'scatter', 'standard']
-          : ['standard', 'standard', 'standard', 'standard'];
+          ? ['burst', 'sniper', 'scatter', 'smg']
+          : ['standard', 'smg', 'burst', 'standard'];
 
     for (let i = 0; i < 4; i++) {
+      const rwSpec = WEAPONS[redWeapons[i]] ?? WEAPONS.standard;
       const p = this.createPlayerEntity({
         id: `red_${i}`,
         name: RED_NAMES[i] ?? `Kırmızı ${i + 1}`,
@@ -1666,7 +1675,7 @@ export class PaintballEngine {
         paintLight: TEAM_PALETTE.red.paintLight,
         spawnX: redSpawns[i].x,
         spawnY: redSpawns[i].y,
-        maxAmmo: BASE_HOPPER_SIZE,
+        maxAmmo: Math.round(BASE_HOPPER_SIZE * (rwSpec.ammoMult ?? 1)),
       });
       this.players.push(p);
 
@@ -1735,6 +1744,8 @@ export class PaintballEngine {
     this.recoilKick = 0;
     this.recoilRoll = 0;
     this.fireShake = 0;
+    this.enemyOnCrosshair = false;
+    this.enemyTargetLock = 0;
 
     if (this.fpWeaponRig) {
       this.fpWeaponRig.root.visible = isLiveMatch;
@@ -1933,9 +1944,9 @@ export class PaintballEngine {
 
   private getTargetMaxDpr(): number {
     if (this.isSoftwareGl) return 1.0;
-    if (this.qualityTier === 2) return 1.75;
-    if (this.qualityTier === 1) return this.isCompactDevice ? 1.35 : 1.45;
-    return 1.1;
+    if (this.qualityTier === 2) return 1.9;
+    if (this.qualityTier === 1) return this.isCompactDevice ? 1.5 : 1.6;
+    return 1.2;
   }
 
   // ---- Event Listeners ----
@@ -2051,13 +2062,13 @@ export class PaintballEngine {
       this.hoverEdgeTurn = 0;
       // Ignore only absurd OS pointer-lock teleport spikes (> 450px); never drop genuine fast flicks!
       if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) return;
-      const sens = (this.isPlayerAiming() ? 0.00125 : 0.00225) * this.lookSensitivity;
+      const sens = (this.isPlayerAiming() ? 0.00155 : 0.00275) * this.lookSensitivity;
       this.yaw -= e.movementX * sens;
       this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - e.movementY * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
-      this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - e.movementX * 0.0002));
-      this.swayY = Math.max(-0.024, Math.min(0.024, this.swayY + e.movementY * 0.00016));
+      this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - e.movementX * 0.00012));
+      this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + e.movementY * 0.0001));
       return;
     }
 
@@ -2070,13 +2081,13 @@ export class PaintballEngine {
       this.lastHoverX = e.clientX;
       this.lastHoverY = e.clientY;
       this.lastHoverValid = true;
-      const sens = (this.isPlayerAiming() ? 0.0017 : 0.0031) * this.lookSensitivity;
+      const sens = (this.isPlayerAiming() ? 0.00205 : 0.00375) * this.lookSensitivity;
       this.yaw -= dx * sens;
       this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
-      this.swayX = Math.max(-0.032, Math.min(0.032, this.swayX - dx * 0.00022));
-      this.swayY = Math.max(-0.024, Math.min(0.024, this.swayY + dy * 0.00018));
+      this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - dx * 0.00013));
+      this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + dy * 0.00011));
       return;
     }
 
@@ -2093,13 +2104,13 @@ export class PaintballEngine {
     if (this.lastHoverValid) {
       const dx = THREE.MathUtils.clamp(e.clientX - this.lastHoverX, -260, 260);
       const dy = THREE.MathUtils.clamp(e.clientY - this.lastHoverY, -260, 260);
-      const sens = (this.isPlayerAiming() ? 0.00145 : 0.00265) * this.lookSensitivity;
+      const sens = (this.isPlayerAiming() ? 0.0018 : 0.00325) * this.lookSensitivity;
       this.yaw -= dx * sens;
       this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
-      this.swayX = Math.max(-0.028, Math.min(0.028, this.swayX - dx * 0.00018));
-      this.swayY = Math.max(-0.02, Math.min(0.02, this.swayY + dy * 0.00015));
+      this.swayX = Math.max(-0.018, Math.min(0.018, this.swayX - dx * 0.00011));
+      this.swayY = Math.max(-0.014, Math.min(0.014, this.swayY + dy * 0.00009));
     }
     this.lastHoverX = e.clientX;
     this.lastHoverY = e.clientY;
@@ -2662,15 +2673,82 @@ export class PaintballEngine {
     return out;
   }
 
+  /**
+   * Agile enemy target-acquisition & magnetic tracking:
+   * When the player turns the weapon onto a visible opponent, smoothly snaps/locks yaw & pitch
+   * onto center-mass, suppresses sluggish sway, and lights up the crimson target-lock cue.
+   */
+  private applyAgileEnemyTargetAssist(p: PlayerEntity, dt: number): void {
+    const camX = toWorldX(p.x);
+    const camY = this.currentEyeHeight + this.playerJumpY;
+    const camZ = toWorldZ(p.y);
+
+    const aimingOrFiring =
+      this.isPlayerAiming() || this.mouseDownLeft || this.touchFiring || this.keys.has('KeyF');
+    const coneRad = aimingOrFiring ? 0.275 : 0.22; // ~15.8° when aiming/firing, ~12.6° hip-fire
+
+    let bestAngle = coneRad;
+    let bestYawDiff = 0;
+    let bestPitchDiff = 0;
+    let bestFound = false;
+
+    for (const other of this.players) {
+      if (!other.alive || other.team === p.team) continue;
+      const ex = toWorldX(other.x);
+      const ey = other.crouching ? 0.88 : 1.34;
+      const ez = toWorldZ(other.y);
+      const dx = ex - camX;
+      const dy = ey - camY;
+      const dz = ez - camZ;
+      const horizDist = Math.hypot(dx, dz);
+      if (horizDist < 0.6 || horizDist > 38) continue;
+
+      const fullLos = hasLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
+      const standLos =
+        !p.crouching && hasStandingLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
+      if (!fullLos && !standLos) continue;
+
+      const desiredYaw = Math.atan2(-dx, -dz);
+      const desiredPitch = Math.atan2(dy, horizDist);
+
+      let yawDiff = desiredYaw - this.yaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      const pitchDiff = desiredPitch - this.pitch;
+
+      const totalAng = Math.hypot(yawDiff, pitchDiff * 1.15);
+      if (totalAng < bestAngle) {
+        bestAngle = totalAng;
+        bestYawDiff = yawDiff;
+        bestPitchDiff = pitchDiff;
+        bestFound = true;
+      }
+    }
+
+    if (bestFound) {
+      const proximity = Math.max(0, 1 - bestAngle / coneRad);
+      const trackRate = (aimingOrFiring ? 12.2 : 8.4) * (0.45 + 0.55 * proximity);
+      const step = 1 - Math.exp(-trackRate * dt);
+      this.yaw += bestYawDiff * step;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + bestPitchDiff * step * 0.9, -1.25, 0.92);
+      this.enemyTargetLock = THREE.MathUtils.damp(this.enemyTargetLock, 1, 18, dt);
+      this.enemyOnCrosshair = bestAngle < 0.08;
+    } else {
+      this.enemyTargetLock = THREE.MathUtils.damp(this.enemyTargetLock, 0, 14, dt);
+      this.enemyOnCrosshair = false;
+    }
+  }
+
   private updateHumanControls(p: PlayerEntity, dt: number): void {
-    // Arrow keys keyboard turn fallback + smooth outer-edge 360° turn when pointer lock is unavailable
-    const turnSpeed = (this.isPlayerAiming() ? 1.4 : 2.15) * this.lookSensitivity;
+    // Agile keyboard turn fallback + smooth outer-edge 360° turn when pointer lock is unavailable
+    const turnSpeed = (this.isPlayerAiming() ? 1.8 : 2.75) * this.lookSensitivity;
     if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
     if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
     if (!this.pointerLocked && Math.abs(this.hoverEdgeTurn) > 0.02) {
       this.yaw +=
-        this.hoverEdgeTurn * (this.isPlayerAiming() ? 0.9 : 1.75) * this.lookSensitivity * dt;
+        this.hoverEdgeTurn * (this.isPlayerAiming() ? 1.15 : 2.2) * this.lookSensitivity * dt;
     }
+    this.applyAgileEnemyTargetAssist(p, dt);
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
 
@@ -2784,8 +2862,8 @@ export class PaintballEngine {
     } else {
       const targetVx = (fwdX * forwardIn + rightX * strafeIn) * speed;
       const targetVy = (fwdY * forwardIn + rightY * strafeIn) * speed;
-      // Crisp, grounded athletic acceleration without jarring snaps
-      const blend = 1 - Math.exp(-12.5 * dt);
+      // Snappy athletic acceleration & crisp directional strafing
+      const blend = 1 - Math.exp(-16.5 * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
     }
@@ -3235,22 +3313,51 @@ export class PaintballEngine {
 
     if (p.isHuman) {
       this.shotsFired += 1;
-      this.playerHpaPsi = Math.max(180, this.playerHpaPsi - 10);
-      this.recoilKick = Math.min(
-        1,
-        this.recoilKick + (spec.id === 'sniper' ? 0.8 : spec.id === 'scatter' ? 0.56 : 0.42)
-      );
-      this.recoilRoll = (Math.random() < 0.5 ? -1 : 1) * (0.028 + Math.random() * 0.022);
+      this.playerHpaPsi = Math.max(180, this.playerHpaPsi - (spec.id === 'smg' ? 7 : 10));
+      const kickAmt =
+        spec.id === 'sniper'
+          ? 0.78
+          : spec.id === 'rail'
+            ? 0.64
+            : spec.id === 'scatter'
+              ? 0.56
+              : spec.id === 'lmg'
+                ? 0.36
+                : spec.id === 'smg'
+                  ? 0.24
+                  : 0.4;
+      this.recoilKick = Math.min(1, this.recoilKick + kickAmt);
+      this.recoilRoll = (Math.random() < 0.5 ? -1 : 1) * (0.022 + Math.random() * 0.018);
       this.muzzleFlashSpin = Math.random() * Math.PI * 2;
       // Crisp micro camera screen shake scaled by weapon class (fast exponential decay so aim stays rock-solid!)
-      const shotShake = spec.id === 'sniper' ? 0.02 : spec.id === 'scatter' ? 0.014 : 0.0095;
-      this.fireShake = Math.max(this.fireShake, shotShake * (this.isPlayerAiming() ? 0.65 : 1.0));
-      this.firingSpreadBloom = Math.min(
-        1,
-        this.firingSpreadBloom + (spec.id === 'sniper' ? 0.44 : spec.id === 'scatter' ? 0.38 : 0.22)
-      );
-      this.adrenaline = Math.min(1, this.adrenaline + 0.06);
-      this.pitch = Math.min(0.88, this.pitch + (this.isPlayerAiming() ? 0.003 : 0.0048));
+      const shotShake =
+        spec.id === 'sniper'
+          ? 0.019
+          : spec.id === 'rail'
+            ? 0.015
+            : spec.id === 'scatter'
+              ? 0.014
+              : spec.id === 'smg'
+                ? 0.0065
+                : spec.id === 'lmg'
+                  ? 0.0105
+                  : 0.009;
+      this.fireShake = Math.max(this.fireShake, shotShake * (this.isPlayerAiming() ? 0.62 : 1.0));
+      const bloomAmt =
+        spec.id === 'sniper'
+          ? 0.42
+          : spec.id === 'rail'
+            ? 0.26
+            : spec.id === 'scatter'
+              ? 0.38
+              : spec.id === 'smg'
+                ? 0.14
+                : 0.22;
+      this.firingSpreadBloom = Math.min(1, this.firingSpreadBloom + bloomAmt);
+      this.adrenaline = Math.min(1, this.adrenaline + 0.055);
+      const pitchKick =
+        spec.id === 'smg' ? 0.0022 : spec.id === 'rail' ? 0.0038 : this.isPlayerAiming() ? 0.0028 : 0.0044;
+      this.pitch = Math.min(0.88, this.pitch + pitchKick);
       this.targetPitch = this.pitch;
       paintballAudio.playShot(p.weaponId, true);
     } else if (this.gameState === 'PLAYING') {
@@ -3267,10 +3374,10 @@ export class PaintballEngine {
 
     const pelletCount = spec.pellets;
     const baseSpread = p.isHuman
-      ? spec.spreadRad * (this.isPlayerAiming() ? 0.28 : 0.85)
+      ? spec.spreadRad * (this.isPlayerAiming() ? 0.26 : 0.8) * (this.enemyOnCrosshair ? 0.72 : 1.0)
       : spec.spreadRad + this.arena.aiAimJitter;
 
-    const speedMeters = spec.projectileSpeed * WORLD_SCALE; // ~27 - 42 m/s realistic marker FPS!
+    const speedMeters = spec.projectileSpeed * WORLD_SCALE; // ~27 - 48 m/s realistic marker FPS!
 
     for (let i = 0; i < pelletCount; i++) {
       let yawSpread = (Math.random() - 0.5) * baseSpread;
@@ -3278,6 +3385,10 @@ export class PaintballEngine {
 
       if (spec.id === 'scatter' && pelletCount === 3) {
         yawSpread = (i - 1) * 0.065 + (Math.random() - 0.5) * 0.02;
+      } else if (spec.id === 'burst' && pelletCount === 3) {
+        // Tight high-precision 3-round tactical hyper-burst cluster
+        yawSpread = (i - 1) * 0.011 + (Math.random() - 0.5) * baseSpread * 0.45;
+        pitchSpread = (i - 1) * 0.007 + (Math.random() - 0.5) * baseSpread * 0.35;
       }
 
       let startX: number;
@@ -4788,10 +4899,10 @@ export class PaintballEngine {
     }
 
     const aiming = this.isPlayerAiming() && human.reloadTimer <= 0;
-    this.adsBlend = THREE.MathUtils.damp(this.adsBlend, aiming ? 1 : 0, 14, dt);
+    this.adsBlend = THREE.MathUtils.damp(this.adsBlend, aiming ? 1 : 0, 22, dt);
 
-    // Steady base FOV (no dizzying sprint zoom); crisp ADS zoom + subtle near-miss adrenaline micro-punch
-    const adsFov = human.weaponId === 'sniper' ? 40 : 52;
+    // Steady base FOV + per-weapon ADS magnification (Sniper 40°, Rail 42°, Burst 48°, SMG 56°)
+    const adsFov = WEAPONS[human.weaponId]?.adsFov ?? 52;
     const targetFov = THREE.MathUtils.lerp(70 + this.suppression * 1.8, adsFov, this.adsBlend);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = targetFov;
@@ -4829,7 +4940,7 @@ export class PaintballEngine {
     this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 11, dt);
     this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 11, dt);
 
-    // Measure angular camera rotation velocity for weighted 3D marker inertia lag
+    // Measure angular camera rotation velocity for snappy, agile weapon handling
     const dYaw = this.yaw - this.prevCameraYaw;
     const dPitch = this.pitch - this.prevCameraPitch;
     this.prevCameraYaw = this.yaw;
@@ -4838,39 +4949,40 @@ export class PaintballEngine {
     const yawRate = THREE.MathUtils.clamp(dYaw * invDt, -9, 9);
     const pitchRate = THREE.MathUtils.clamp(dPitch * invDt, -7, 7);
 
-    // Heavy real-steel rifle inertia & rotational weight (trails with tangible mass on sharp turns)
-    const inertiaScale = 1 - this.adsBlend * 0.74;
+    // Agile, ultra-responsive rifle handling — minimal lag, rapid snap recovery & extra stability when locked on enemy
+    const inertiaScale = (1 - this.adsBlend * 0.8) * (1 - this.enemyTargetLock * 0.52);
     this.weaponLagX = THREE.MathUtils.damp(
       this.weaponLagX,
-      THREE.MathUtils.clamp(-yawRate * 0.0135, -0.062, 0.062) * inertiaScale,
-      7.2,
+      THREE.MathUtils.clamp(-yawRate * 0.0072, -0.034, 0.034) * inertiaScale,
+      15.5,
       dt
     );
     this.weaponLagY = THREE.MathUtils.damp(
       this.weaponLagY,
-      THREE.MathUtils.clamp(-pitchRate * 0.011, -0.046, 0.046) * inertiaScale,
-      7.4,
+      THREE.MathUtils.clamp(-pitchRate * 0.006, -0.026, 0.026) * inertiaScale,
+      15.5,
       dt
     );
     this.weaponLagRoll = THREE.MathUtils.damp(
       this.weaponLagRoll,
-      THREE.MathUtils.clamp(yawRate * 0.034, -0.16, 0.16) * inertiaScale,
-      6.8,
+      THREE.MathUtils.clamp(yawRate * 0.019, -0.09, 0.09) * inertiaScale,
+      14.5,
       dt
     );
 
-    // Compute dynamic crosshair spread (0..1) reacting to movement, sprint, jump, crouch, ADS, and firing recoil
+    // Compute dynamic crosshair spread (0..1) reacting to movement, sprint, jump, crouch, ADS, target lock & firing recoil
     const moveSpread = Math.min(0.45, moveRatio * 0.28);
     const sprintSpread = this.isSprinting ? 0.28 : 0;
     const airSpread = !grounded ? 0.34 : 0;
     const crouchReduction = human.crouching ? -0.1 : 0;
+    const lockTighten = this.enemyTargetLock * -0.12;
     const rawSpread = THREE.MathUtils.clamp(
-      0.16 + moveSpread + sprintSpread + airSpread + this.firingSpreadBloom * 0.45 + crouchReduction,
-      0.06,
+      0.16 + moveSpread + sprintSpread + airSpread + this.firingSpreadBloom * 0.45 + crouchReduction + lockTighten,
+      0.04,
       1.0
     );
-    const targetSpread = THREE.MathUtils.lerp(rawSpread, 0.04, this.adsBlend);
-    this.crosshairSpread = THREE.MathUtils.damp(this.crosshairSpread, targetSpread, 14, dt);
+    const targetSpread = THREE.MathUtils.lerp(rawSpread, 0.035, this.adsBlend);
+    this.crosshairSpread = THREE.MathUtils.damp(this.crosshairSpread, targetSpread, 18, dt);
 
     this.fireShake = THREE.MathUtils.damp(this.fireShake, 0, 28, dt);
     const totalShake = this.shakeIntensity + this.fireShake;
@@ -5182,6 +5294,7 @@ export class PaintballEngine {
       isAiming: this.isPlayerAiming(),
       isCrouching: human ? human.crouching : false,
       pointerLocked: this.pointerLocked,
+      enemyOnCrosshair: this.enemyOnCrosshair,
       hitMarkerActive: this.hitMarkerTimer > 0,
       hitMarkerElim: this.hitMarkerElim,
       damageFlash: this.damageFlash,

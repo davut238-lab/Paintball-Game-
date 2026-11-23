@@ -10,7 +10,15 @@ export type ArenaId =
   | 'cqb_hangar'
   | 'champions_dome';
 
-export type WeaponId = 'standard' | 'sniper' | 'scatter' | 'dual';
+export type WeaponId =
+  | 'standard'
+  | 'smg'
+  | 'burst'
+  | 'scatter'
+  | 'sniper'
+  | 'dual'
+  | 'lmg'
+  | 'rail';
 
 export type PaintSkinId = 'cobalt' | 'aqua' | 'emerald' | 'gold' | 'violet';
 
@@ -26,12 +34,15 @@ export interface Vec2 {
 export interface WeaponSpec {
   id: WeaponId;
   name: string;
+  tierLabel?: string;
   shortDesc: string;
   cost: number;
   fireInterval: number;
   projectileSpeed: number;
   pellets: number;
   dualBarrels?: boolean;
+  ammoMult?: number;
+  adsFov?: number;
   spreadRad: number;
   reloadTime: number;
   moveSpeedMult: number;

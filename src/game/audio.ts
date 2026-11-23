@@ -334,61 +334,112 @@ class PaintballAudio {
       this.isIndoorSpace ? 0.65 : 0.28
     );
 
-    // 1. Heavy low-end tactical chamber punch (authoritative steel-rifle weight!)
+    // 1. Heavy low-end tactical chamber punch tailored per weapon class
     const body = ctx.createOscillator();
     const bodyGain = ctx.createGain();
-    body.type = weapon === 'sniper' ? 'sawtooth' : 'triangle';
+    body.type =
+      weapon === 'sniper' || weapon === 'rail'
+        ? 'sawtooth'
+        : weapon === 'lmg'
+          ? 'square'
+          : 'triangle';
     const startFreq =
-      weapon === 'sniper'
-        ? 240
-        : weapon === 'scatter'
-          ? 145
-          : weapon === 'dual'
-            ? 205
-            : 185;
+      weapon === 'rail'
+        ? 310
+        : weapon === 'sniper'
+          ? 240
+          : weapon === 'scatter'
+            ? 145
+            : weapon === 'lmg'
+              ? 162
+              : weapon === 'smg'
+                ? 235
+                : weapon === 'burst'
+                  ? 215
+                  : weapon === 'dual'
+                    ? 205
+                    : 185;
+    const bodyDur =
+      weapon === 'smg' ? 0.068 : weapon === 'lmg' ? 0.125 : weapon === 'rail' ? 0.12 : 0.095;
     body.frequency.setValueAtTime(startFreq * pitchJitter, now);
-    body.frequency.exponentialRampToValueAtTime(36, now + 0.095);
+    body.frequency.exponentialRampToValueAtTime(weapon === 'rail' ? 54 : 36, now + bodyDur);
 
     const bodyLp = ctx.createBiquadFilter();
     bodyLp.type = 'lowpass';
-    bodyLp.frequency.setValueAtTime(weapon === 'sniper' ? 920 : 680, now);
+    bodyLp.frequency.setValueAtTime(
+      weapon === 'rail'
+        ? 1450
+        : weapon === 'sniper'
+          ? 920
+          : weapon === 'smg'
+            ? 560
+            : weapon === 'lmg'
+              ? 760
+              : 680,
+      now
+    );
 
-    bodyGain.gain.setValueAtTime(vol * 1.28, now);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    const bodyVolMult = weapon === 'smg' ? 0.92 : weapon === 'lmg' ? 1.36 : 1.28;
+    bodyGain.gain.setValueAtTime(vol * bodyVolMult, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + bodyDur + 0.018);
     body.connect(bodyLp);
     bodyLp.connect(bodyGain);
     bodyGain.connect(mixBus);
     body.start(now);
-    body.stop(now + 0.115);
+    body.stop(now + bodyDur + 0.022);
 
-    // 2. Heavy reciprocating steel bolt-carrier clack (two-stage mechanical blowback snap)
+    // 2. Mechanical bolt-carrier snap (or magnetic induction ping for Apex MK-II Rail DMR)
     const bolt = ctx.createOscillator();
     const boltGain = ctx.createGain();
-    bolt.type = 'square';
-    bolt.frequency.setValueAtTime(1620 * pitchJitter, now);
-    bolt.frequency.exponentialRampToValueAtTime(420, now + 0.022);
-    boltGain.gain.setValueAtTime(vol * 0.28, now);
-    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+    bolt.type = weapon === 'rail' ? 'sine' : 'square';
+    bolt.frequency.setValueAtTime(
+      (weapon === 'rail' ? 2350 : weapon === 'smg' ? 1900 : 1620) * pitchJitter,
+      now
+    );
+    bolt.frequency.exponentialRampToValueAtTime(
+      weapon === 'rail' ? 680 : 420,
+      now + (weapon === 'rail' ? 0.065 : 0.022)
+    );
+    boltGain.gain.setValueAtTime(vol * (weapon === 'rail' ? 0.34 : 0.28), now);
+    boltGain.gain.exponentialRampToValueAtTime(0.001, now + (weapon === 'rail' ? 0.072 : 0.025));
     bolt.connect(boltGain);
     boltGain.connect(mixBus);
     bolt.start(now);
-    bolt.stop(now + 0.028);
+    bolt.stop(now + (weapon === 'rail' ? 0.076 : 0.028));
 
-    // 3. Authoritative high-pressure muzzle crack + ported compensator tail
+    // 3. High-pressure muzzle crack / suppressed air puff tailored per weapon
     const air = ctx.createBufferSource();
     air.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(
-      (weapon === 'scatter' ? 980 : weapon === 'sniper' ? 1850 : 1480) * pitchJitter,
-      now
-    );
-    filter.frequency.exponentialRampToValueAtTime(460, now + 0.092);
-    filter.Q.setValueAtTime(1.15, now);
+    const airFreq =
+      weapon === 'scatter'
+        ? 980
+        : weapon === 'sniper'
+          ? 1850
+          : weapon === 'rail'
+            ? 2200
+            : weapon === 'smg'
+              ? 1220
+              : weapon === 'lmg'
+                ? 1120
+                : 1480;
+    filter.frequency.setValueAtTime(airFreq * pitchJitter, now);
+    filter.frequency.exponentialRampToValueAtTime(weapon === 'smg' ? 380 : 460, now + 0.092);
+    filter.Q.setValueAtTime(weapon === 'smg' ? 1.5 : 1.15, now);
 
     const airGain = ctx.createGain();
-    airGain.gain.setValueAtTime(vol * 1.12, now);
-    airGain.gain.exponentialRampToValueAtTime(0.001, now + (weapon === 'scatter' ? 0.125 : 0.092));
+    const airVolMult = weapon === 'smg' ? 0.78 : weapon === 'lmg' ? 1.24 : 1.12;
+    const airDur =
+      weapon === 'scatter'
+        ? 0.125
+        : weapon === 'smg'
+          ? 0.058
+          : weapon === 'lmg'
+            ? 0.105
+            : 0.092;
+    airGain.gain.setValueAtTime(vol * airVolMult, now);
+    airGain.gain.exponentialRampToValueAtTime(0.001, now + airDur);
 
     air.connect(filter);
     filter.connect(airGain);

@@ -3,7 +3,7 @@ import { ArenaId, PaintSkinId, PlayerProfile, WeaponId } from './types';
 const STORAGE_KEY = 'paintball_arena_profile_v1';
 
 export const DEFAULT_PROFILE: PlayerProfile = {
-  gold: 100,
+  gold: 260,
   upgrades: {
     fireRate: 0,
     moveSpeed: 0,
@@ -11,7 +11,7 @@ export const DEFAULT_PROFILE: PlayerProfile = {
   },
   unlockedSkins: ['cobalt'],
   equippedSkin: 'cobalt',
-  unlockedWeapons: ['standard'],
+  unlockedWeapons: ['standard', 'smg', 'burst'],
   equippedWeapon: 'standard',
   completedArenas: [],
   totalEliminations: 0,
@@ -23,6 +23,26 @@ export function loadProfile(): PlayerProfile {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PROFILE, upgrades: { ...DEFAULT_PROFILE.upgrades } };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const validWeapons: WeaponId[] = [
+      'standard',
+      'smg',
+      'burst',
+      'scatter',
+      'sniper',
+      'dual',
+      'lmg',
+      'rail',
+    ];
+    const parsedUnlocked = Array.isArray(parsed.unlockedWeapons)
+      ? parsed.unlockedWeapons.filter((w): w is WeaponId => validWeapons.includes(w as WeaponId))
+      : [];
+    const unlockedWeapons = Array.from(
+      new Set<WeaponId>(['standard', 'smg', 'burst', ...parsedUnlocked])
+    );
+    const equippedWeapon: WeaponId =
+      parsed.equippedWeapon && validWeapons.includes(parsed.equippedWeapon)
+        ? parsed.equippedWeapon
+        : 'standard';
     return {
       gold: typeof parsed.gold === 'number' && Number.isFinite(parsed.gold) ? Math.max(0, Math.floor(parsed.gold)) : DEFAULT_PROFILE.gold,
       upgrades: {
@@ -34,10 +54,8 @@ export function loadProfile(): PlayerProfile {
         ? (Array.from(new Set(['cobalt', ...parsed.unlockedSkins])) as PaintSkinId[])
         : ['cobalt'],
       equippedSkin: parsed.equippedSkin ?? 'cobalt',
-      unlockedWeapons: Array.isArray(parsed.unlockedWeapons) && parsed.unlockedWeapons.length > 0
-        ? (Array.from(new Set(['standard', ...parsed.unlockedWeapons])) as WeaponId[])
-        : ['standard'],
-      equippedWeapon: parsed.equippedWeapon ?? 'standard',
+      unlockedWeapons,
+      equippedWeapon,
       completedArenas: Array.isArray(parsed.completedArenas)
         ? (Array.from(new Set(parsed.completedArenas)) as ArenaId[])
         : [],
