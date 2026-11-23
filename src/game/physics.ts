@@ -459,12 +459,24 @@ export function findCoverPosition(
       if (pointHitsAnyBunker(clamped.x, clamped.y, 17, bunkers)) continue;
 
       const distFromBot = Math.hypot(clamped.x - botX, clamped.y - botY);
-      const forwardProgress =
-        team === 'blue' ? clamped.x / WORLD_WIDTH : 1 - clamped.x / WORLD_WIDTH;
+      const xFrac = clamped.x / WORLD_WIDTH;
+      // Hold opposing frontline halves so Blue (left) and Red (right) fight face-to-face instead of side-by-side
+      const idealFrontX =
+        team === 'blue' ? 0.34 + aggression * 0.09 : 0.66 - aggression * 0.09;
+      const territoryScore =
+        (1 - Math.abs(xFrac - idealFrontX) * 2.2) * (urgent ? 85 : 220);
+
+      let crossedMidfieldPenalty = 0;
+      if (team === 'blue' && xFrac > 0.47) {
+        crossedMidfieldPenalty = 420 + (xFrac - 0.47) * 1400;
+      } else if (team === 'red' && xFrac < 0.53) {
+        crossedMidfieldPenalty = 420 + (0.53 - xFrac) * 1400;
+      }
 
       const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
-      const idealDist = urgent ? 360 : aggression > 0.65 ? 265 : 405;
+      const idealDist = urgent ? 390 : aggression > 0.65 ? 320 : 430;
       const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.24);
+      const tooClosePenalty = distToThreat < 260 ? (260 - distToThreat) * 1.45 : 0;
 
       // Strongly verify that this cover actually breaks direct crouched line of sight from the shooter
       const blocksLos = !hasLineOfSight(clamped.x, clamped.y, threatX, threatY, bunkers);
@@ -504,10 +516,11 @@ export function findCoverPosition(
       }
 
       const proximityWeight = urgent ? 1.18 : 0.56;
-      const progressWeight = urgent ? 55 : 180 + aggression * 175;
 
       const score =
-        forwardProgress * progressWeight -
+        territoryScore -
+        crossedMidfieldPenalty -
+        tooClosePenalty -
         distFromBot * proximityWeight -
         distPenalty +
         losBonus +

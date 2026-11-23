@@ -7,6 +7,7 @@ interface GameHudProps {
   muted: boolean;
   onToggleMute: () => void;
   onTogglePause: () => void;
+  onSwitchPlayer?: () => void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -41,7 +42,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   muted,
   onToggleMute,
   onTogglePause,
+  onSwitchPlayer,
 }) => {
+  const isPhotoStage = hud.arenaId === 'akdamar_van';
   const ammoPct = Math.min(100, Math.round((hud.playerAmmo / Math.max(1, hud.playerMaxAmmo)) * 100));
   const hpaPct = Math.min(100, Math.round((hud.playerHpaPsi / Math.max(1, hud.playerMaxHpaPsi)) * 100));
   const integrityText = !hud.playerAlive
@@ -59,41 +62,45 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
-      {/* Ultra-Clean Perimeter Helmet Rim Only (>94% crystal-clear center for razor-sharp visibility) */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background: hud.isAiming
-            ? 'radial-gradient(ellipse 84% 82% at center, rgba(0,0,0,0) 76%, rgba(6,10,14,0.24) 93%, rgba(3,5,8,0.52) 100%)'
-            : 'radial-gradient(ellipse 88% 86% at center, rgba(0,0,0,0) 80%, rgba(6,10,14,0.14) 94%, rgba(3,5,8,0.42) 100%)',
-        }}
-      />
-      <svg
-        className="absolute inset-0 h-full w-full pointer-events-none"
-        preserveAspectRatio="none"
-        viewBox="0 0 1440 900"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="helmetShellGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(14, 18, 22, 0.56)" />
-            <stop offset="50%" stopColor="rgba(10, 14, 18, 0.34)" />
-            <stop offset="100%" stopColor="rgba(8, 11, 15, 0.58)" />
-          </linearGradient>
-        </defs>
-        {/* Slim outer paintball helmet frame keeping virtually the entire viewport crisp and unobstructed */}
-        <path
-          d="M0 0 H1440 V900 H0 Z M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
-          fill="url(#helmetShellGrad)"
-          fillRule="evenodd"
-        />
-        <path
-          d="M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
-          fill="none"
-          stroke="rgba(162, 186, 208, 0.16)"
-          strokeWidth="2"
-        />
-      </svg>
+      {/* Ultra-Clean Perimeter Helmet Rim Only (hidden on Akdamar Live Photo-Stage so photo stays 100% crisp) */}
+      {!isPhotoStage && (
+        <>
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: hud.isAiming
+                ? 'radial-gradient(ellipse 84% 82% at center, rgba(0,0,0,0) 76%, rgba(6,10,14,0.24) 93%, rgba(3,5,8,0.52) 100%)'
+                : 'radial-gradient(ellipse 88% 86% at center, rgba(0,0,0,0) 80%, rgba(6,10,14,0.14) 94%, rgba(3,5,8,0.42) 100%)',
+            }}
+          />
+          <svg
+            className="absolute inset-0 h-full w-full pointer-events-none"
+            preserveAspectRatio="none"
+            viewBox="0 0 1440 900"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="helmetShellGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="rgba(14, 18, 22, 0.56)" />
+                <stop offset="50%" stopColor="rgba(10, 14, 18, 0.34)" />
+                <stop offset="100%" stopColor="rgba(8, 11, 15, 0.58)" />
+              </linearGradient>
+            </defs>
+            {/* Slim outer paintball helmet frame keeping virtually the entire viewport crisp and unobstructed */}
+            <path
+              d="M0 0 H1440 V900 H0 Z M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
+              fill="url(#helmetShellGrad)"
+              fillRule="evenodd"
+            />
+            <path
+              d="M44 28 Q360 8 720 18 Q1080 8 1396 28 Q1430 440 1392 864 Q1125 886 854 872 Q720 854 586 872 Q315 886 48 864 Q10 440 44 28 Z"
+              fill="none"
+              stroke="rgba(162, 186, 208, 0.16)"
+              strokeWidth="2"
+            />
+          </svg>
+        </>
+      )}
 
       {/* Subtle Near-Miss Edge Pulse (keeps center sharp & clear) */}
       {(hud.suppression > 0.04 || hud.adrenaline > 0.35) && (
@@ -312,8 +319,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           </svg>
         )}
 
-      {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker */}
-      {hud.gameState === 'PLAYING' && hud.playerAlive && (
+      {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker (FPS arenas only) */}
+      {!isPhotoStage && hud.gameState === 'PLAYING' && hud.playerAlive && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
           {/* Outer dynamic tactical ticks reacting to movement, sprint, jump, firing bloom & enemy lock-on */}
           {!hud.isAiming && (
@@ -630,10 +637,28 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Desktop FPS Controls Hint (Centered at bottom on desktop, hidden on phones) */}
-      {hud.gameState === 'PLAYING' && !hud.pointerLocked && (
+      {/* Akdamar Live Photo-Stage Quick Switch Teammate Button */}
+      {isPhotoStage && hud.gameState === 'PLAYING' && onSwitchPlayer && (
+        <div className="pointer-events-auto absolute bottom-4 left-4">
+          <button
+            type="button"
+            onClick={onSwitchPlayer}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-sky-400/40 bg-[#0A130E]/88 px-3.5 py-1.5 text-xs font-bold text-sky-200 transition-colors hover:border-sky-300 hover:text-white active:scale-95 cursor-pointer"
+          >
+            <span>Oyuncu Değiştir</span>
+            <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono-num text-[10px] text-white/80">
+              TAB
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Desktop Controls Hint (Centered at bottom on desktop, hidden on phones) */}
+      {hud.gameState === 'PLAYING' && (!hud.pointerLocked || isPhotoStage) && (
         <div className="hidden md:block absolute bottom-3 left-1/2 -translate-x-1/2 rounded-lg border border-white/10 bg-[#0A130E]/82 px-3.5 py-1.5 text-center text-[11px] text-slate-300 whitespace-nowrap">
-          WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · R: Doldur · Sağ Tık: Nişan
+          {isPhotoStage
+            ? 'A/D: Hareket · S/C: Siper Al · Space: Hamle · Fare: Nişan & Ateş · R: Doldur · Tab / 1-2: Oyuncu Değiştir'
+            : 'WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · R: Doldur · Sağ Tık: Nişan'}
         </div>
       )}
     </div>

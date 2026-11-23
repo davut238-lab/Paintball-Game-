@@ -34,6 +34,13 @@ class PaintballAudio {
   private musicTimerId: number | null = null;
   private musicNextNoteTime: number = 0;
   private musicStep: number = 0;
+  private boatActive: boolean = false;
+  private boatOsc: OscillatorNode | null = null;
+  private boatOsc2: OscillatorNode | null = null;
+  private boatGain: GainNode | null = null;
+  private boatWaterSrc: AudioBufferSourceNode | null = null;
+  private boatWaterFilter: BiquadFilterNode | null = null;
+  private boatWaterGain: GainNode | null = null;
 
   constructor() {
     try {
@@ -60,6 +67,7 @@ class PaintballAudio {
     if (this.muted) {
       this.teardownAmbienceNodes();
       this.teardownActionMusicNodes(true);
+      this.teardownBoatNodes();
     } else {
       this.unlock();
       if (this.natureActive) {
@@ -67,6 +75,9 @@ class PaintballAudio {
       }
       if (this.musicActive) {
         this.startActionMusicNodes();
+      }
+      if (this.boatActive) {
+        this.startBoatNodes();
       }
     }
     return this.muted;
@@ -100,6 +111,9 @@ class PaintballAudio {
     }
     if (this.musicActive && this.musicTimerId === null) {
       this.startActionMusicNodes();
+    }
+    if (this.boatActive && !this.boatOsc) {
+      this.startBoatNodes();
     }
   }
 
@@ -1480,6 +1494,121 @@ class PaintballAudio {
       pGain.connect(bus);
       pluck.start(time);
       pluck.stop(time + 0.195);
+    }
+  }
+
+  // ---- Lake Van Boat Voyage Ambience (Outboard Diesel Hum + Water Wake Spray) ----
+  public startBoatAmbience(): void {
+    this.boatActive = true;
+    if (this.muted) return;
+    this.unlock();
+    if (this.ctx && this.ctx.state === 'running' && !this.boatOsc) {
+      this.startBoatNodes();
+    }
+  }
+
+  public updateBoatThrottle(throttle: number): void {
+    if (!this.ctx || !this.boatOsc || !this.boatOsc2 || !this.boatGain || !this.boatWaterGain || !this.boatWaterFilter) {
+      return;
+    }
+    const t = Math.max(0, Math.min(1, throttle));
+    const now = this.ctx.currentTime;
+    this.boatOsc.frequency.setTargetAtTime(42 + t * 34, now, 0.12);
+    this.boatOsc2.frequency.setTargetAtTime(84 + t * 68, now, 0.12);
+    this.boatGain.gain.setTargetAtTime(0.025 + t * 0.055, now, 0.14);
+    this.boatWaterFilter.frequency.setTargetAtTime(340 + t * 880, now, 0.15);
+    this.boatWaterGain.gain.setTargetAtTime(0.032 + t * 0.068, now, 0.14);
+  }
+
+  public stopBoatAmbience(): void {
+    this.boatActive = false;
+    this.teardownBoatNodes();
+  }
+
+  private startBoatNodes(): void {
+    if (!this.ctx || !this.masterGain || this.boatOsc) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const engFilter = ctx.createBiquadFilter();
+    engFilter.type = 'lowpass';
+    engFilter.frequency.setValueAtTime(210, now);
+
+    const engGain = ctx.createGain();
+    engGain.gain.setValueAtTime(0.0001, now);
+    engGain.gain.linearRampToValueAtTime(0.03, now + 0.4);
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc1.frequency.setValueAtTime(44, now);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(88, now);
+
+    osc1.connect(engFilter);
+    osc2.connect(engFilter);
+    engFilter.connect(engGain);
+    engGain.connect(this.masterGain);
+    osc1.start(now);
+    osc2.start(now);
+
+    this.boatOsc = osc1;
+    this.boatOsc2 = osc2;
+    this.boatGain = engGain;
+
+    if (this.noiseBuffer) {
+      const wSrc = ctx.createBufferSource();
+      wSrc.buffer = this.noiseBuffer;
+      wSrc.loop = true;
+
+      const wFilter = ctx.createBiquadFilter();
+      wFilter.type = 'bandpass';
+      wFilter.frequency.setValueAtTime(420, now);
+      wFilter.Q.setValueAtTime(0.7, now);
+
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.0001, now);
+      wGain.gain.linearRampToValueAtTime(0.036, now + 0.5);
+
+      wSrc.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(this.masterGain);
+      wSrc.start(now);
+
+      this.boatWaterSrc = wSrc;
+      this.boatWaterFilter = wFilter;
+      this.boatWaterGain = wGain;
+    }
+  }
+
+  private teardownBoatNodes(): void {
+    if (this.boatOsc) {
+      try { this.boatOsc.stop(); } catch { /* ignore */ }
+      this.boatOsc.disconnect();
+      this.boatOsc = null;
+    }
+    if (this.boatOsc2) {
+      try { this.boatOsc2.stop(); } catch { /* ignore */ }
+      this.boatOsc2.disconnect();
+      this.boatOsc2 = null;
+    }
+    if (this.boatGain) {
+      this.boatGain.disconnect();
+      this.boatGain = null;
+    }
+    if (this.boatWaterSrc) {
+      try { this.boatWaterSrc.stop(); } catch { /* ignore */ }
+      this.boatWaterSrc.disconnect();
+      this.boatWaterSrc = null;
+    }
+    if (this.boatWaterFilter) {
+      this.boatWaterFilter.disconnect();
+      this.boatWaterFilter = null;
+    }
+    if (this.boatWaterGain) {
+      this.boatWaterGain.disconnect();
+      this.boatWaterGain = null;
     }
   }
 }

@@ -695,8 +695,8 @@ const AKDAMAR_VAN: ArenaDef = {
   levelNumber: 2,
   name: '2. Akdamar Adası (Bahar)',
   difficultyLabel: 'Orta',
-  subtitle: 'Van Gölü · 360° ada platosu, 3D Akdamar Kilisesi, kesme taş duvarlar, ahşap sandıklar ve çiçekli badem ağaçları',
-  previewImage: '/assets/aistudio/yeni_sahne.jpg',
+  subtitle: 'Gevaş İskelesi & Van Gölü tekne yolculuğu · 360° Akdamar panoraması · 3D kum torbaları, boya varilleri, taş duvarlar ve badem ağaçları',
+  previewImage: '/assets/aistudio/Gemini_Generated_Image_u5kehku5kehku5ke_4793cca5.jpeg',
   targetScore: 25,
   matchDurationSec: 300,
   winGoldBonus: 185,
@@ -722,32 +722,33 @@ const AKDAMAR_VAN: ArenaDef = {
     surfaceType: 'turf',
   },
   bunkers: [
-    // Centerpiece: Monumental 3D Cut-Stone Akdamar Church (non-enterable, flush on stone courtyard!)
-    { id: 'ak_church', kind: 'church', x: 700, y: 420, w: 162, h: 138, heightFactor: 42, tall: true },
-
-    // North & South Stone Terrace Balustrades flanking the church courtyard lanes
+    // Center Battlefield: 3D Stacked Sandbag Fortifications (log -> sandbag bunker on Akdamar!), Paint Barrels & Stone Balustrades
+    // Keeps upper sightline wide open so the 360° Akdamar Church & snow-capped Artos Dağı photo panorama shines!
+    { id: 'ak_csand', kind: 'log', x: 700, y: 420, w: 38, h: 112, rotation: 0, heightFactor: 22, tall: false },
     { id: 'ak_c1', kind: 'shield', x: 700, y: 205, w: 108, h: 28, rotation: 0, heightFactor: 22, tall: false },
     { id: 'ak_c2', kind: 'shield', x: 700, y: 635, w: 108, h: 28, rotation: 0, heightFactor: 22, tall: false },
+    { id: 'ak_cb1', kind: 'barrel', x: 645, y: 315, w: 48, h: 48, heightFactor: 21, tall: false },
+    { id: 'ak_cb2', kind: 'barrel', x: 755, y: 525, w: 48, h: 48, heightFactor: 21, tall: false },
 
-    // Left (Blue) Courtyard Wing: stone ruin walls, wooden supply crates, carved stones & blooming almond trees
-    { id: 'ak_l1', kind: 'concrete', x: 310, y: 420, w: 32, h: 102, rotation: 0.04, heightFactor: 24, tall: false },
-    { id: 'ak_l2', kind: 'crate', x: 435, y: 295, w: 58, h: 52, rotation: -0.18, heightFactor: 22, tall: false },
-    { id: 'ak_l3', kind: 'concrete', x: 445, y: 550, w: 30, h: 88, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_l4', kind: 'tree', x: 350, y: 175, w: 46, h: 46, heightFactor: 40, tall: true },
+    // Left (Blue) Courtyard Wing: 3D sandbags, paint barrels, cut-stone walls, wooden crates & blooming almond trees
+    { id: 'ak_l1', kind: 'log', x: 310, y: 420, w: 36, h: 104, rotation: 0.06, heightFactor: 22, tall: false },
+    { id: 'ak_l2', kind: 'barrel', x: 430, y: 295, w: 50, h: 50, heightFactor: 21, tall: false },
+    { id: 'ak_l3', kind: 'concrete', x: 455, y: 550, w: 32, h: 92, rotation: 0.2, heightFactor: 24, tall: false },
+    { id: 'ak_l4', kind: 'tree', x: 340, y: 175, w: 46, h: 46, heightFactor: 40, tall: true },
     { id: 'ak_l5', kind: 'shield', x: 365, y: 670, w: 88, h: 28, rotation: 0.16, heightFactor: 22, tall: false },
-    { id: 'ak_l6', kind: 'concrete', x: 545, y: 185, w: 84, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_l7', kind: 'tree', x: 545, y: 650, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_l8', kind: 'rock', x: 510, y: 420, w: 54, h: 54, heightFactor: 21, tall: false },
+    { id: 'ak_l6', kind: 'concrete', x: 545, y: 185, w: 86, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
+    { id: 'ak_l7', kind: 'tree', x: 545, y: 655, w: 46, h: 46, heightFactor: 40, tall: true },
+    { id: 'ak_l8', kind: 'crate', x: 515, y: 420, w: 56, h: 52, rotation: -0.14, heightFactor: 22, tall: false },
 
-    // Right (Red) Courtyard Wing: exact tactical mirror
-    { id: 'ak_r1', kind: 'concrete', x: 1090, y: 420, w: 32, h: 102, rotation: -0.04, heightFactor: 24, tall: false },
-    { id: 'ak_r2', kind: 'crate', x: 965, y: 545, w: 58, h: 52, rotation: -0.18, heightFactor: 22, tall: false },
-    { id: 'ak_r3', kind: 'concrete', x: 955, y: 290, w: 30, h: 88, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_r4', kind: 'tree', x: 1050, y: 665, w: 46, h: 46, heightFactor: 40, tall: true },
+    // Right (Red) Courtyard Wing: exact opposing tactical mirror
+    { id: 'ak_r1', kind: 'log', x: 1090, y: 420, w: 36, h: 104, rotation: -0.06, heightFactor: 22, tall: false },
+    { id: 'ak_r2', kind: 'barrel', x: 970, y: 545, w: 50, h: 50, heightFactor: 21, tall: false },
+    { id: 'ak_r3', kind: 'concrete', x: 945, y: 290, w: 32, h: 92, rotation: 0.2, heightFactor: 24, tall: false },
+    { id: 'ak_r4', kind: 'tree', x: 1060, y: 665, w: 46, h: 46, heightFactor: 40, tall: true },
     { id: 'ak_r5', kind: 'shield', x: 1035, y: 170, w: 88, h: 28, rotation: 0.16, heightFactor: 22, tall: false },
-    { id: 'ak_r6', kind: 'concrete', x: 855, y: 655, w: 84, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_r7', kind: 'tree', x: 855, y: 190, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_r8', kind: 'rock', x: 890, y: 420, w: 54, h: 54, heightFactor: 21, tall: false },
+    { id: 'ak_r6', kind: 'concrete', x: 855, y: 655, w: 86, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
+    { id: 'ak_r7', kind: 'tree', x: 855, y: 185, w: 46, h: 46, heightFactor: 40, tall: true },
+    { id: 'ak_r8', kind: 'crate', x: 885, y: 420, w: 56, h: 52, rotation: 0.14, heightFactor: 22, tall: false },
   ],
   powerUpSpawns: [
     { x: 700, y: 135 },

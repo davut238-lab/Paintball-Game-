@@ -20,6 +20,8 @@ import {
   getUpgradedHopper,
   getUpgradedMoveSpeedMult,
 } from './arenas';
+import { AkdamarBoatIntro } from './akdamarBoatIntro';
+import { AKDAMAR_PHOTO_URL } from './akdamarPhotoStage';
 import { paintballAudio } from './audio';
 import {
   clampToField,
@@ -428,11 +430,11 @@ function getArenaAtmosphere(arena: ArenaDef): {
     };
   }
   if (arena.id === 'akdamar_van') {
-    // Bright Anatolian Spring Sun + soft lakeside atmospheric haze seamlessly merging Lake Van into the 360° horizon
+    // Bright Anatolian Spring Sun + light lakeside atmospheric haze so Akdamar Island stays crisp even from Gevaş Pier
     return {
       skyColor: 0x5aa0e0,
       fogColor: 0xc2ddf2,
-      fogDensity: 0.0029,
+      fogDensity: 0.0022,
       sunColor: 0xfff6e6,
       sunIntensity: 2.32,
       sunPos: [24, 38, 22],
@@ -532,6 +534,7 @@ export class PaintballEngine {
   private avgFrameMs = 16.6;
   private slowFrameCount = 0;
   private destroyed = false;
+  private suspended = false;
   private rafId = 0;
   private timerId = 0;
   private lastFrameMs = 0;
@@ -587,6 +590,10 @@ export class PaintballEngine {
 
   private arenaRig: ArenaEnvironmentRig | null = null;
   private akdamarBgTex: THREE.Texture | null = null;
+  private boatIntro: AkdamarBoatIntro | null = null;
+  private boatIntroProgress = 0;
+  private boatIntroTitle: string | null = null;
+  private boatIntroSubtitle: string | null = null;
   private powerUps: PowerUpItem[] = [];
   private powerUpRigs = new Map<string, PowerUpRig>();
 
@@ -739,11 +746,12 @@ export class PaintballEngine {
     this.isCompactDevice =
       typeof window !== 'undefined' &&
       (window.innerWidth <= 900 || 'ontouchstart' in window);
-    this.maxDecals = this.isSoftwareGl ? 65 : this.isCompactDevice ? 115 : 185;
+    // Strict 30-decal cap across all devices so old splatters fade smoothly & FPS stays locked at 60
+    this.maxDecals = 30;
 
     // Balanced HiDPI WebGL renderer tuned for silky 60 FPS on both mobile/tablet & desktop
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isCompactDevice,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -752,10 +760,10 @@ export class PaintballEngine {
     this.renderer.toneMappingExposure = 0.98;
     const initialDpr = Math.min(
       window.devicePixelRatio || 1,
-      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.5 : 1.85
+      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.15 : 1.65
     );
     this.renderer.setPixelRatio(initialDpr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isCompactDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -770,10 +778,10 @@ export class PaintballEngine {
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.pmremGenerator.compileEquirectangularShader();
 
-    // Camera (First-Person perspective with extended far plane for 290m sky dome & layered alpine ranges)
+    // Camera (First-Person perspective with extended far plane for Lake Van, Gevaş Pier & 360° sky panorama)
     const w = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h = Math.max(240, this.container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 360);
+    this.camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 760);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -1208,8 +1216,8 @@ export class PaintballEngine {
 
     const atmo = getArenaAtmosphere(this.arena);
     if (isAkdamar) {
-      // Seamless 2:1 360° Equirectangular Akdamar & Lake Van panoramic environment (horizon strictly at y = 0!)
-      const panoTex = createAkdamarEquirectangularPanorama('/assets/aistudio/yeni_sahne.jpg', (loadedTex) => {
+      // Preserve the real Akdamar Adası & snow-capped Artos Dağı photo as a seamless 360° equirectangular panorama!
+      const panoTex = createAkdamarEquirectangularPanorama(AKDAMAR_PHOTO_URL, (loadedTex) => {
         if (this.akdamarBgTex !== loadedTex || this.arena.id !== 'akdamar_van') return;
         if (this.envRenderTarget) {
           this.envRenderTarget.dispose();
@@ -1386,14 +1394,59 @@ export class PaintballEngine {
     this.emitHud(true);
   }
 
+  private clearBoatIntro(): void {
+    if (this.boatIntro) {
+      this.scene.remove(this.boatIntro.group);
+      this.boatIntro.dispose();
+      this.boatIntro = null;
+    }
+    this.boatIntroProgress = 0;
+    this.boatIntroTitle = null;
+    this.boatIntroSubtitle = null;
+    paintballAudio.stopBoatAmbience();
+  }
+
+  public skipBoatIntro(): void {
+    if (this.gameState !== 'BOAT_INTRO') return;
+    this.beginLiveMatchFromBoatIntro();
+  }
+
+  private beginLiveMatchFromBoatIntro(): void {
+    this.clearBoatIntro();
+    this.gameState = 'PLAYING';
+    this.yaw = -Math.PI * 0.5;
+    this.pitch = 0;
+    this.targetYaw = -Math.PI * 0.5;
+    this.targetPitch = 0;
+    this.prevCameraYaw = this.yaw;
+    this.prevCameraPitch = this.pitch;
+    this.camera.fov = 70;
+    this.camera.updateProjectionMatrix();
+    if (this.fpWeaponRig) this.fpWeaponRig.root.visible = true;
+
+    this.bannerText = this.arena.name;
+    this.bannerSubtext = `İlk ${this.arena.targetScore} puana ulaşan takım kazanır!`;
+    this.bannerTimer = 2.6;
+
+    paintballAudio.startNatureAmbience();
+    paintballAudio.startActionMusic();
+
+    const hasFinePointer =
+      typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
+    if (hasFinePointer) {
+      this.requestPointerLockSafe();
+    }
+    this.emitHud(true);
+  }
+
   public startMatch(arenaId?: ArenaId): void {
     paintballAudio.unlock();
+    this.clearBoatIntro();
     if (arenaId && arenaId !== this.arena.id) {
       this.arena = ARENAS[arenaId];
       this.buildArenaScene();
     }
     this.rebuildFirstPersonWeapon();
-    this.gameState = 'PLAYING';
     this.matchSummary = null;
     this.sessionGoldEarned = 0;
     this.playerEliminations = 0;
@@ -1419,6 +1472,29 @@ export class PaintballEngine {
     this.visorWipeProgress = 0;
     this.setupMatchEntities(true);
 
+    // Akdamar Adası opens with the First-Person Gevaş İskelesi boarding & Lake Van boat voyage!
+    if (this.arena.id === 'akdamar_van') {
+      this.gameState = 'BOAT_INTRO';
+      this.bannerText = null;
+      this.bannerSubtext = null;
+      this.bannerTimer = 0;
+      const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      this.boatIntro = new AkdamarBoatIntro(anisotropy);
+      this.boatIntro.reset();
+      this.scene.add(this.boatIntro.group);
+      this.boatIntroProgress = 0;
+      this.boatIntroTitle = 'GEVAŞ İSKELESİ';
+      this.boatIntroSubtitle = 'Tekneye biniliyor · Akdamar Adası seferi başlıyor';
+      if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
+      paintballAudio.stopActionMusic();
+      paintballAudio.startNatureAmbience();
+      paintballAudio.startBoatAmbience();
+      this.boatIntro.update(0.001, this.camera, this.elapsedTime);
+      this.emitHud(true);
+      return;
+    }
+
+    this.gameState = 'PLAYING';
     this.bannerText = this.arena.name;
     this.bannerSubtext = `İlk ${this.arena.targetScore} puana ulaşan takım kazanır!`;
     this.bannerTimer = 2.6;
@@ -1442,6 +1518,7 @@ export class PaintballEngine {
 
   public returnToTitle(): void {
     this.exitPointerLockSafe();
+    this.clearBoatIntro();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
     this.gameState = 'TITLE_MENU';
@@ -1511,6 +1588,10 @@ export class PaintballEngine {
   }
 
   public addLookDelta(dxPx: number, dyPx: number): void {
+    if (this.gameState === 'BOAT_INTRO' && this.boatIntro) {
+      this.boatIntro.addLookOffset(dxPx, dyPx);
+      return;
+    }
     if (this.gameState !== 'PLAYING') return;
     const isAiming = this.isPlayerAiming();
     const sens = (isAiming ? 0.0026 : 0.0048) * this.lookSensitivity;
@@ -1525,6 +1606,26 @@ export class PaintballEngine {
   public setTouchFiring(firing: boolean): void {
     if (firing) paintballAudio.unlock();
     this.touchFiring = firing;
+  }
+
+  public tapAimAndShoot(clientX: number, clientY: number): void {
+    if (this.gameState !== 'PLAYING' || this.suspended) return;
+    const human = this.players.find((p) => p.isHuman);
+    if (!human || !human.alive) return;
+    paintballAudio.unlock();
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ny = ((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const aspect = Math.max(0.5, rect.width / Math.max(1, rect.height));
+    const yawOffset = Math.atan(nx * Math.tan(fovRad * 0.5) * aspect);
+    const pitchOffset = -Math.atan(ny * Math.tan(fovRad * 0.5));
+
+    const nextAngle = human.aimAngle + yawOffset * 0.72;
+    human.aimAngle = Math.atan2(Math.sin(nextAngle), Math.cos(nextAngle));
+    human.aimPitch = THREE.MathUtils.clamp(human.aimPitch + pitchOffset * 0.65, -0.58, 0.58);
+    this.tryFireWeapon(human);
   }
 
   public toggleAds(): void {
@@ -1583,12 +1684,26 @@ export class PaintballEngine {
     }
   }
 
+  public setSuspended(suspended: boolean): void {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
+    if (suspended) {
+      this.exitPointerLockSafe();
+      cancelAnimationFrame(this.rafId);
+      window.clearTimeout(this.timerId);
+    } else if (!this.destroyed) {
+      this.lastFrameMs = performance.now();
+      this.scheduleNextFrame();
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
     this.unbindEvents();
     this.exitPointerLockSafe();
+    this.clearBoatIntro();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
 
@@ -1995,7 +2110,7 @@ export class PaintballEngine {
       wetFootColor: cfg.paintColor,
       paintStains: [],
       aiState: 'advance',
-      aiTargetX: WORLD_WIDTH * 0.5,
+      aiTargetX: cfg.team === 'blue' ? WORLD_WIDTH * 0.34 : WORLD_WIDTH * 0.66,
       aiTargetY: cfg.spawnY,
       aiStateTimer: 0.3 + Math.random() * 0.5,
       aiBurstRemaining: 0,
@@ -2123,6 +2238,16 @@ export class PaintballEngine {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
+    if (this.gameState === 'BOAT_INTRO' && this.boatIntro) {
+      if (this.mouseDraggingFallback) {
+        const dx = THREE.MathUtils.clamp(e.clientX - this.lastDragX, -180, 180);
+        const dy = THREE.MathUtils.clamp(e.clientY - this.lastDragY, -180, 180);
+        this.lastDragX = e.clientX;
+        this.lastDragY = e.clientY;
+        this.boatIntro.addLookOffset(dx, dy);
+      }
+      return;
+    }
     if (this.gameState !== 'PLAYING') return;
     // Ignore emulated compatibility mousemove events fired after touchscreen input
     if (performance.now() - this.lastTouchInputMs < 750) return;
@@ -2204,6 +2329,24 @@ export class PaintballEngine {
   };
 
   private handleCanvasPointerDown = (e: PointerEvent): void => {
+    if (this.gameState === 'BOAT_INTRO') {
+      paintballAudio.unlock();
+      if (e.pointerType !== 'mouse') {
+        this.canvasLookPointerId = e.pointerId;
+        this.lastCanvasLookX = e.clientX;
+        this.lastCanvasLookY = e.clientY;
+        try {
+          this.renderer.domElement.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      } else {
+        this.mouseDraggingFallback = true;
+        this.lastDragX = e.clientX;
+        this.lastDragY = e.clientY;
+      }
+      return;
+    }
     if (this.gameState !== 'PLAYING') return;
     paintballAudio.unlock();
 
@@ -2247,6 +2390,16 @@ export class PaintballEngine {
   };
 
   private handleCanvasPointerMove = (e: PointerEvent): void => {
+    if (this.gameState === 'BOAT_INTRO') {
+      if (e.pointerType !== 'mouse' && this.canvasLookPointerId === e.pointerId) {
+        const dx = e.clientX - this.lastCanvasLookX;
+        const dy = e.clientY - this.lastCanvasLookY;
+        this.lastCanvasLookX = e.clientX;
+        this.lastCanvasLookY = e.clientY;
+        this.addLookDelta(dx, dy);
+      }
+      return;
+    }
     if (this.gameState !== 'PLAYING') return;
     if (e.pointerType !== 'mouse' && this.canvasLookPointerId === e.pointerId) {
       const dx = e.clientX - this.lastCanvasLookX;
@@ -2355,7 +2508,7 @@ export class PaintballEngine {
   }
 
   private tick(): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.suspended) return;
     const now = performance.now();
     const rawFrameMs = Math.min(120, Math.max(4, now - this.lastFrameMs));
     // Strict 33ms dt cap prevents sudden camera/movement jumps on transient frame hitches
@@ -2410,6 +2563,45 @@ export class PaintballEngine {
   // ---- Simulation Update ----
   private update(dt: number): void {
     this.elapsedTime += dt;
+
+    // Dedicated Gevaş İskelesi & Van Gölü Boat Voyage Intro Sequence before combat begins
+    if (this.gameState === 'BOAT_INTRO' && this.boatIntro) {
+      if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
+      this.updateForestPollen();
+      this.update3DCharacterModels(dt);
+
+      const state = this.boatIntro.update(dt, this.camera, this.elapsedTime);
+      paintballAudio.updateBoatThrottle(state.throttle);
+
+      this.camera.getWorldDirection(_vecA);
+      paintballAudio.updateListener(
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+        _vecA.x,
+        _vecA.y,
+        _vecA.z,
+        0,
+        1,
+        0
+      );
+
+      this.boatIntroProgress = state.progress;
+      this.boatIntroTitle = state.title;
+      this.boatIntroSubtitle = state.subtitle;
+
+      if (state.done) {
+        this.beginLiveMatchFromBoatIntro();
+        return;
+      }
+
+      this.hudEmitAccum += dt;
+      if (this.hudEmitAccum >= 0.065) {
+        this.hudEmitAccum = 0;
+        this.emitHud(false);
+      }
+      return;
+    }
 
     if (this.bannerTimer > 0) {
       this.bannerTimer = Math.max(0, this.bannerTimer - dt);
@@ -2938,8 +3130,28 @@ export class PaintballEngine {
       p.vy += (targetVy - p.vy) * blend;
     }
 
-    // Firing
+    // Firing (with smart nearest-enemy assist when holding touch ATEŞ button!)
     const wantsFire = this.mouseDownLeft || this.touchFiring || this.keys.has('KeyF');
+    if (this.touchFiring && performance.now() - this.lastTouchInputMs > 450) {
+      let nearestEnemy: PlayerEntity | null = null;
+      let nearestDist = Infinity;
+      for (const other of this.players) {
+        if (!other.alive || other.team === p.team) continue;
+        const d = Math.hypot(other.x - p.x, other.y - p.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestEnemy = other;
+        }
+      }
+      if (nearestEnemy) {
+        const desiredAngle = Math.atan2(nearestEnemy.y - p.y, nearestEnemy.x - p.x);
+        const rawDiff = desiredAngle - p.aimAngle;
+        const diff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+        const nextAngle = p.aimAngle + diff * Math.min(1, dt * 8.5);
+        p.aimAngle = Math.atan2(Math.sin(nextAngle), Math.cos(nextAngle));
+        p.aimPitch = THREE.MathUtils.damp(p.aimPitch, 0, 8, dt);
+      }
+    }
     if (wantsFire) {
       this.tryFireWeapon(p);
     }
@@ -3049,8 +3261,12 @@ export class PaintballEngine {
         const perpX = -Math.sin(toEnemyAngle);
         const perpY = Math.cos(toEnemyAngle);
         const peekDist = 48;
+        const halfClampX = (rawX: number) =>
+          p.team === 'blue'
+            ? Math.min(rawX, WORLD_WIDTH * 0.47)
+            : Math.max(rawX, WORLD_WIDTH * 0.53);
         let peekPos = clampToField(
-          p.x + perpX * p.aiPeekSign * peekDist,
+          halfClampX(p.x + perpX * p.aiPeekSign * peekDist),
           p.y + perpY * p.aiPeekSign * peekDist,
           p.radius + 3
         );
@@ -3058,7 +3274,7 @@ export class PaintballEngine {
           p.aiPeekSign = -p.aiPeekSign;
           loco.strafeDir = p.aiPeekSign;
           peekPos = clampToField(
-            p.x + perpX * p.aiPeekSign * peekDist,
+            halfClampX(p.x + perpX * p.aiPeekSign * peekDist),
             p.y + perpY * p.aiPeekSign * peekDist,
             p.radius + 3
           );
@@ -3191,14 +3407,27 @@ export class PaintballEngine {
         strafeProbeX > WORLD_WIDTH - WALL_THICKNESS - 24 ||
         strafeProbeY < WALL_THICKNESS + 24 ||
         strafeProbeY > WORLD_HEIGHT - WALL_THICKNESS - 24;
-      if (outOfBounds || pointHitsAnyBunker(strafeProbeX, strafeProbeY, p.radius + 4, this.arena.bunkers)) {
+      const crossedMid =
+        (p.team === 'blue' && strafeProbeX > WORLD_WIDTH * 0.47) ||
+        (p.team === 'red' && strafeProbeX < WORLD_WIDTH * 0.53);
+      if (
+        outOfBounds ||
+        crossedMid ||
+        pointHitsAnyBunker(strafeProbeX, strafeProbeY, p.radius + 4, this.arena.bunkers)
+      ) {
         loco.strafeDir = -loco.strafeDir;
         loco.strafeSwitchTimer = 0.7 + Math.random() * 0.5;
       }
 
-      // Blend perpendicular strafe with gentle combat distance maintenance
-      const idealRange = p.role === 'rusher' ? 230 : p.role === 'flanker' ? 310 : 380;
-      const rangeBias = THREE.MathUtils.clamp((enemyDist - idealRange) / 260, -0.35, 0.35);
+      // Blend perpendicular strafe with gentle combat distance maintenance (pulling back if near midfield)
+      const idealRange = p.role === 'rusher' ? 300 : p.role === 'flanker' ? 355 : 415;
+      let rangeBias = THREE.MathUtils.clamp((enemyDist - idealRange) / 260, -0.35, 0.35);
+      if (
+        (p.team === 'blue' && p.x > WORLD_WIDTH * 0.45) ||
+        (p.team === 'red' && p.x < WORLD_WIDTH * 0.55)
+      ) {
+        rangeBias = Math.min(rangeBias, -0.28);
+      }
       let moveX = perpEnemyX * loco.strafeDir * 0.94 + fwdEnemyX * rangeBias;
       let moveY = perpEnemyY * loco.strafeDir * 0.94 + fwdEnemyY * rangeBias;
       const mLen = Math.hypot(moveX, moveY) || 1;
@@ -5418,6 +5647,9 @@ export class PaintballEngine {
       bannerSubtext: this.bannerSubtext,
       killFeed: [...this.killFeed],
       matchSummary: this.matchSummary,
+      boatIntroProgress: this.boatIntroProgress,
+      boatIntroTitle: this.boatIntroTitle,
+      boatIntroSubtitle: this.boatIntroSubtitle,
     });
   }
 }

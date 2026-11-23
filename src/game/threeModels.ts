@@ -8233,57 +8233,81 @@ export function createArenaEnvironment(
     } else if (b.kind === 'log') {
       if (isAkdamar) {
         // =========================================================================
-        // AKDAMAR MODEL 5: AHŞAP PATİKA ÇİTİ & ALÇAK TAŞ KAİDELİ BARİYER (Wooden Trail Fence)
-        // Weathered Anatolian oak trail posts set on a low stone curb with horizontal split-timber rails & planks
+        // AKDAMAR MODEL 5: GERÇEKÇİ 3D KUM TORBASI SİPERİ (Stacked Woven-Burlap Sandbags)
+        // Multi-tier staggered sandbag fortification anchored with timber stakes & vibrant paintball splatters!
         // =========================================================================
         const alongX = bw >= bd;
         const span = alongX ? bw : bd;
-        const depth = alongX ? bd : bw;
-        const fenceGrp = new THREE.Group();
-        if (!alongX) fenceGrp.rotation.y = Math.PI * 0.5;
+        const depth = Math.max(0.68, alongX ? bd : bw);
+        const sandbagGrp = new THREE.Group();
+        if (!alongX) sandbagGrp.rotation.y = Math.PI * 0.5;
 
-        const stoneFootParts: THREE.BufferGeometry[] = [
-          bakeTransform(new THREE.BoxGeometry(span * 1.0, 0.28, depth * 0.82), [0, 0.14, 0]),
-        ];
-        const woodFenceParts: THREE.BufferGeometry[] = [];
-        const postCount = Math.max(3, Math.round(span / 1.1) + 1);
-        for (let pi = 0; pi < postCount; pi++) {
-          const px = -span * 0.46 + (pi / (postCount - 1)) * (span * 0.92);
-          woodFenceParts.push(
-            bakeTransform(new THREE.CylinderGeometry(0.072, 0.088, bh * 1.02, 8), [px, bh * 0.51, 0])
-          );
+        const layers = 5;
+        const colsBase = Math.max(3, Math.round(span / 0.52));
+        const bagPositions: Array<[number, number, number, number, number, number]> = [];
+        const bagStepY = Math.min(0.22, (bh * 0.94) / layers);
+
+        for (let row = 0; row < layers; row++) {
+          const isStagger = row % 2 === 1;
+          const cols = Math.max(2, colsBase - (row >= layers - 1 ? 1 : 0));
+          const rowSpan = Math.max(0.6, span - 0.36 - (isStagger ? 0.22 : 0));
+          const rowY = 0.11 + row * bagStepY;
+          const depthRows = row < 2 ? [-depth * 0.22, depth * 0.22] : [0];
+
+          for (const rz of depthRows) {
+            for (let c = 0; c < cols; c++) {
+              const frac = cols === 1 ? 0.5 : c / (cols - 1);
+              const bx = -rowSpan * 0.5 + frac * rowSpan;
+              const curveZ = (Math.abs(frac - 0.5) * 2) * 0.14 * (row < 3 ? 1 : 0.6);
+              const yawJit = ((row * 7 + c * 13 + bunkerIdx) % 5 - 2) * 0.045;
+              const sx = 1.12 + ((row + c) % 3) * 0.05;
+              const sy = 1.05 + (row === 0 ? 0.08 : 0);
+              bagPositions.push([bx, rowY, rz + curveZ, yawJit, sx, sy]);
+            }
+          }
         }
-        // Horizontal rustic timber rails + solid mid-lower weathered plank panel for reliable paintball cover
-        for (const ry of [bh * 0.44, bh * 0.72, bh * 0.94]) {
-          woodFenceParts.push(
-            bakeTransform(new THREE.BoxGeometry(span * 0.98, 0.12, 0.085), [0, ry, 0])
-          );
+
+        const bagInst = new THREE.InstancedMesh(unitSandbagGeo, sandbagMat, bagPositions.length);
+        bagInst.castShadow = true;
+        bagInst.receiveShadow = true;
+        const sbDummy = new THREE.Object3D();
+        for (let i = 0; i < bagPositions.length; i++) {
+          const [bx, by, bz, ry, sx, sy] = bagPositions[i];
+          sbDummy.position.set(bx, by, bz);
+          sbDummy.rotation.set(0, ry, 0);
+          sbDummy.scale.set(sx, sy, 1.16);
+          sbDummy.updateMatrix();
+          bagInst.setMatrixAt(i, sbDummy.matrix);
         }
-        woodFenceParts.push(
-          bakeTransform(new THREE.BoxGeometry(span * 0.94, bh * 0.42, 0.065), [0, 0.28 + bh * 0.22, 0])
-        );
-        // Diagonal rustic timber brace struts between outer posts
-        for (const sx of [-1, 1]) {
-          woodFenceParts.push(
+        bagInst.instanceMatrix.needsUpdate = true;
+        bagInst.computeBoundingSphere();
+        sandbagGrp.add(bagInst);
+
+        // Weathered wooden reinforcement stakes & top plank bracing the sandbag wall
+        const stakeParts: THREE.BufferGeometry[] = [];
+        for (const sx of [-span * 0.44, 0, span * 0.44]) {
+          stakeParts.push(
             bakeTransform(
-              new THREE.BoxGeometry(0.075, bh * 0.72, 0.075),
-              [sx * span * 0.24, bh * 0.56, 0.04],
-              [0, 0, sx * 0.62]
+              new THREE.CylinderGeometry(0.055, 0.068, bh * 0.96, 7),
+              [sx, bh * 0.48, -depth * 0.36],
+              [0.08, 0, 0]
+            ),
+            bakeTransform(
+              new THREE.CylinderGeometry(0.055, 0.068, bh * 0.96, 7),
+              [sx, bh * 0.48, depth * 0.36],
+              [-0.08, 0, 0]
             )
           );
         }
+        const stakeMesh = new THREE.Mesh(trackGeo(mergePartGeos(stakeParts)), barkMat);
+        stakeMesh.castShadow = true;
+        stakeMesh.receiveShadow = true;
+        sandbagGrp.add(stakeMesh);
 
-        const stoneFoot = new THREE.Mesh(trackGeo(mergePartGeos(stoneFootParts)), akdamarFriezeMat);
-        stoneFoot.castShadow = true;
-        stoneFoot.receiveShadow = true;
-        fenceGrp.add(stoneFoot);
+        // Vibrant paintball splatters on both sides of the sandbag fortification
+        addAkdamarCoverPaintSplatters(sandbagGrp, span * 0.92, bh * 0.92, depth * 0.88, bunkerIdx + 31);
 
-        const woodMesh = new THREE.Mesh(trackGeo(mergePartGeos(woodFenceParts)), barkMat);
-        woodMesh.castShadow = true;
-        woodMesh.receiveShadow = true;
-        fenceGrp.add(woodMesh);
-
-        bGroup.add(fenceGrp);
+        bGroup.add(sandbagGrp);
       } else {
       // =========================================================================
       // ULUDAĞ MODEL 3 (when isSnow): KÜTÜK BARİKATLAR VE ÇAM KÜTÜKLERİ

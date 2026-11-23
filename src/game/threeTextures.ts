@@ -4487,36 +4487,38 @@ export function createAkdamarEquirectangularPanorama(
 
     paintSkyAndLakeBase();
 
-    // Extract the photo's scenic panoramic band (top 45%: crisp sky, puffy clouds, snow-capped mountains,
-    // and turquoise Lake Van shoreline; shoreline sits around 30% of image height -> exact equator horizonY!)
+    // Extract the authentic photo's complete scenic upper panorama (0..51.5%):
+    // crisp spring sky, monumental snow-capped Artos Dağı, Akdamar Church, blooming almond ridge & Lake Van shoreline!
     const srcTop = 0;
-    const srcH = Math.round(ih * 0.45);
+    const srcH = Math.round(ih * 0.515);
     const tileW = w * 0.5; // 1024px per mirrored half -> seamless 360° wrap
-    const bandH = 380;
-    // In srcH (0..45% of photo), Lake Van far shore is at ~30% of photo -> 30/45 = 66.7% down bandH.
-    // Place bandTop so that 66.7% down bandH aligns EXACTLY with horizonY (512px -> world y = 0)!
-    const bandTop = Math.round(horizonY - bandH * 0.667);
+    const bandH = 448;
+    // Lake Van far shoreline sits around 36.5% of image height -> 36.5 / 51.5 = 70.9% down bandH.
+    // Aligning that exact line to horizonY (512px -> world y = 0) locks mountains above horizon and lake below!
+    const bandTop = Math.round(horizonY - bandH * 0.709);
 
     // Prepare feathered tile on offscreen canvas so top melts into zenith sky & bottom melts into Lake Van water
     const tileCanvas = document.createElement('canvas');
     tileCanvas.width = tileW;
     tileCanvas.height = bandH;
     const tCtx = tileCanvas.getContext('2d')!;
+    tCtx.imageSmoothingEnabled = true;
+    tCtx.imageSmoothingQuality = 'high';
     tCtx.drawImage(img, 0, srcTop, iw, srcH, 0, 0, tileW, bandH);
 
-    // Smooth vertical alpha mask: feather top 24% into sky zenith & bottom 22% into Lake Van water
+    // Gentle vertical alpha feather only at extreme top 15% & bottom 14% so Church & Artos Dağı stay 100% crisp!
     tCtx.globalCompositeOperation = 'destination-in';
     const vMask = tCtx.createLinearGradient(0, 0, 0, bandH);
     vMask.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
-    vMask.addColorStop(0.22, 'rgba(0, 0, 0, 0.92)');
+    vMask.addColorStop(0.15, 'rgba(0, 0, 0, 0.96)');
     vMask.addColorStop(0.55, 'rgba(0, 0, 0, 1)');
-    vMask.addColorStop(0.78, 'rgba(0, 0, 0, 0.92)');
+    vMask.addColorStop(0.86, 'rgba(0, 0, 0, 0.95)');
     vMask.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
     tCtx.fillStyle = vMask;
     tCtx.fillRect(0, 0, tileW, bandH);
     tCtx.globalCompositeOperation = 'source-over';
 
-    // Draw tile 1 (0..1024 normal) and tile 2 (1024..2048 horizontally mirrored) for 100% seamless 360° wrap
+    // Draw tile 1 (0..1024 normal -> faces -Z & +X seamlessly) and tile 2 (1024..2048 mirrored -> seamless 360° wrap)
     ctx.drawImage(tileCanvas, 0, bandTop);
     ctx.save();
     ctx.translate(w, bandTop);
@@ -4524,14 +4526,14 @@ export function createAkdamarEquirectangularPanorama(
     ctx.drawImage(tileCanvas, 0, 0);
     ctx.restore();
 
-    // Soft atmospheric horizon mist veil right along y = 512 (world y = 0) to blend 3D Lake Van seamlessly
-    const mistGrad = ctx.createLinearGradient(0, horizonY - 38, 0, horizonY + 46);
+    // Very subtle atmospheric horizon haze right along y = 512 (world y = 0) to blend 3D Lake Van seamlessly
+    const mistGrad = ctx.createLinearGradient(0, horizonY - 26, 0, horizonY + 38);
     mistGrad.addColorStop(0.0, 'rgba(202, 228, 246, 0)');
-    mistGrad.addColorStop(0.48, 'rgba(202, 228, 246, 0.24)');
-    mistGrad.addColorStop(0.65, 'rgba(130, 198, 222, 0.16)');
+    mistGrad.addColorStop(0.5, 'rgba(202, 228, 246, 0.15)');
+    mistGrad.addColorStop(0.7, 'rgba(130, 198, 222, 0.12)');
     mistGrad.addColorStop(1.0, 'rgba(42, 134, 174, 0)');
     ctx.fillStyle = mistGrad;
-    ctx.fillRect(0, horizonY - 38, w, 84);
+    ctx.fillRect(0, horizonY - 26, w, 64);
 
     tex.needsUpdate = true;
     onLoaded?.(tex);

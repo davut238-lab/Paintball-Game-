@@ -161,8 +161,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   {
                     id: 'akdamar_van' as ArenaId,
                     title: 'Akdamar Adası (Bahar)',
-                    meta: 'Van Gölü · Orijinal Akdamar Manzarası',
-                    image: '/assets/aistudio/yeni_sahne.jpg',
+                    meta: 'Orijinal Fotoğraf Sahası · Canlı Oyuncular',
+                    image: '/assets/aistudio/Gemini_Generated_Image_u5kehku5kehku5ke_4793cca5.jpeg',
                     fallbackBg: 'from-cyan-900 via-stone-800 to-rose-950',
                   },
                 ] as const

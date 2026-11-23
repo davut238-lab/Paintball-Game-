@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, Crosshair, RotateCw, Target, Wind } from 'lucide-react';
 
 interface TouchControlsProps {
+  isPhotoStage?: boolean;
   ammo: number;
   maxAmmo: number;
   reloadProgress: number;
@@ -12,6 +13,7 @@ interface TouchControlsProps {
   onMoveJoystick: (dx: number, dy: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onTouchFire: (firing: boolean) => void;
+  onStageTapAim?: (clientX: number, clientY: number, active: boolean) => void;
   onToggleAds: () => void;
   onToggleCrouch: () => void;
   onReload: () => void;
@@ -31,6 +33,7 @@ const MAX_KNOB_PX = 38;
 const STICK_RADIUS_PX = 46;
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
+  isPhotoStage = false,
   ammo,
   maxAmmo,
   reloadProgress,
@@ -41,6 +44,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   onMoveJoystick,
   onLookDelta,
   onTouchFire,
+  onStageTapAim,
   onToggleAds,
   onToggleCrouch,
   onReload,
@@ -51,25 +55,29 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   // Store latest callbacks in refs so native window touch listeners never go stale
   const cbRef = useRef({
+    isPhotoStage,
     onMoveJoystick,
     onLookDelta,
     onTouchFire,
+    onStageTapAim,
     onToggleAds,
     onToggleCrouch,
     onReload,
     onSlide,
   });
   cbRef.current = {
+    isPhotoStage,
     onMoveJoystick,
     onLookDelta,
     onTouchFire,
+    onStageTapAim,
     onToggleAds,
     onToggleCrouch,
     onReload,
     onSlide,
   };
 
-  // Independent multi-touch tracking IDs (allows simultaneous Move + 360° Aim + Fire!)
+  // Independent multi-touch tracking IDs (allows simultaneous Move + Aim + Fire!)
   const moveTouchId = useRef<number | null>(null);
   const moveOrigin = useRef<{ x: number; y: number; floating: boolean }>({
     x: 0,
@@ -78,7 +86,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   });
 
   const lookTouchId = useRef<number | null>(null);
+  const lookStartPos = useRef<{ x: number; y: number; moved: boolean }>({ x: 0, y: 0, moved: false });
   const lastLookPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const stageTapTouchId = useRef<number | null>(null);
 
   const fireTouchId = useRef<number | null>(null);
   const lastFirePos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -159,8 +170,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           }
         }
 
-        // 4. Left 46% of screen (or visible joystick ring) -> Smooth Floating / Anchored Movement Joystick!
-        if (touchedFixedStick || t.clientX < window.innerWidth * 0.46) {
+        // 4. Movement joystick:
+        //    - On Akdamar photo-stage: ONLY the fixed bottom-left ring moves; touching ANY other empty spot aims & fires!
+        //    - On 3D FPS arenas: left 46% acts as floating thumbstick, right 54% aims & quick-taps shoot!
+        if (touchedFixedStick || (!cbRef.current.isPhotoStage && t.clientX < window.innerWidth * 0.46)) {
           if (moveTouchId.current === null) {
             e.preventDefault();
             moveTouchId.current = t.identifier;
@@ -170,7 +183,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               setStick({ x: dx, y: dy, active: true, floating: false, originX: fixedCx, originY: fixedCy });
               cbRef.current.onMoveJoystick(dx, dy);
             } else {
-              // Floating thumbstick anchors right where thumb lands anywhere on left half!
               moveOrigin.current = { x: t.clientX, y: t.clientY, floating: true };
               setStick({ x: 0, y: 0, active: true, floating: true, originX: t.clientX, originY: t.clientY });
               cbRef.current.onMoveJoystick(0, 0);
@@ -179,10 +191,21 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           continue;
         }
 
-        // 5. Right 54% of screen -> Smooth 360° Touch Camera Aim / Look!
+        // 5. Empty screen touch on Akdamar photo-stage -> Direct Aim & Continuous Fire at touched point!
+        if (cbRef.current.isPhotoStage) {
+          if (stageTapTouchId.current === null) {
+            e.preventDefault();
+            stageTapTouchId.current = t.identifier;
+            cbRef.current.onStageTapAim?.(t.clientX, t.clientY, true);
+          }
+          continue;
+        }
+
+        // 6. Right 54% of screen on 3D FPS arenas -> Smooth 360° Look + Tap-to-Aim-and-Shoot!
         if (lookTouchId.current === null) {
           e.preventDefault();
           lookTouchId.current = t.identifier;
+          lookStartPos.current = { x: t.clientX, y: t.clientY, moved: false };
           lastLookPos.current = { x: t.clientX, y: t.clientY };
         }
       }
@@ -201,11 +224,17 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           const { dx, dy } = computeFromOrigin(ox, oy, t.clientX, t.clientY);
           setStick({ x: dx, y: dy, active: true, floating, originX: ox, originY: oy });
           cbRef.current.onMoveJoystick(dx, dy);
+        } else if (stageTapTouchId.current === t.identifier) {
+          handled = true;
+          cbRef.current.onStageTapAim?.(t.clientX, t.clientY, true);
         } else if (lookTouchId.current === t.identifier) {
           handled = true;
           const dx = t.clientX - lastLookPos.current.x;
           const dy = t.clientY - lastLookPos.current.y;
           lastLookPos.current = { x: t.clientX, y: t.clientY };
+          if (Math.hypot(t.clientX - lookStartPos.current.x, t.clientY - lookStartPos.current.y) > 10) {
+            lookStartPos.current.moved = true;
+          }
           if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
             cbRef.current.onLookDelta(dx, dy);
           }
@@ -235,7 +264,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           moveTouchId.current = null;
           setStick({ x: 0, y: 0, active: false, floating: false, originX: 0, originY: 0 });
           cbRef.current.onMoveJoystick(0, 0);
+        } else if (stageTapTouchId.current === t.identifier) {
+          stageTapTouchId.current = null;
+          cbRef.current.onStageTapAim?.(t.clientX, t.clientY, false);
         } else if (lookTouchId.current === t.identifier) {
+          // Quick tap on empty screen in 3D FPS mode aims toward tapped point & fires a shot!
+          if (!lookStartPos.current.moved) {
+            cbRef.current.onStageTapAim?.(t.clientX, t.clientY, true);
+          }
           lookTouchId.current = null;
         } else if (fireTouchId.current === t.identifier) {
           fireTouchId.current = null;
@@ -454,12 +490,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         {/* Right Thumb Zone: Reload + ADS (Nişan Al) + Large Hold-to-Fire & Aim Button */}
         <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3">
           <div className="flex flex-col gap-2">
-            {/* Aim Down Sights (Nişan Al) Toggle */}
+            {/* Aim Down Sights (Nişan Al) or Switch Player on Akdamar */}
             <button
               type="button"
               data-hud-control="true"
               {...makeTapHandler(onToggleAds)}
-              aria-label="Nişan al"
+              aria-label={isPhotoStage ? 'Oyuncu değiştir' : 'Nişan al'}
               className={`flex h-13 w-13 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
                 isAiming
                   ? 'border-red-400 bg-red-950/85 text-red-200'
@@ -467,7 +503,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               }`}
             >
               <Crosshair className="h-5 w-5" />
-              <span className="text-[9px] font-bold leading-none mt-0.5">NİŞAN</span>
+              <span className="text-[9px] font-bold leading-none mt-0.5">
+                {isPhotoStage ? 'DEĞİŞ' : 'NİŞAN'}
+              </span>
             </button>
 
             {/* Reload Button */}

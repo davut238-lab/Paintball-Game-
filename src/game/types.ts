@@ -1,6 +1,6 @@
 export type TeamId = 'blue' | 'red';
 
-export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+export type GameState = 'TITLE_MENU' | 'BOAT_INTRO' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type ArenaId =
   | 'bursa_uludag'
@@ -352,6 +352,9 @@ export interface HudSnapshot {
   playerEliminations: number;
   bannerText: string | null;
   bannerSubtext: string | null;
+  boatIntroProgress?: number; // 0..1 while gameState === 'BOAT_INTRO'
+  boatIntroTitle?: string | null;
+  boatIntroSubtitle?: string | null;
   killFeed: KillFeedItem[];
   matchSummary: MatchSummary | null;
 }
