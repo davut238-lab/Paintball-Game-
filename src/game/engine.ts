@@ -46,7 +46,11 @@ import {
   toWorldX,
   toWorldZ,
 } from './threeModels';
-import { createSoftPuffTexture, createSplatterTextures } from './threeTextures';
+import {
+  createAkdamarEquirectangularPanorama,
+  createSoftPuffTexture,
+  createSplatterTextures,
+} from './threeTextures';
 import {
   ArenaDef,
   ArenaId,
@@ -424,17 +428,17 @@ function getArenaAtmosphere(arena: ArenaDef): {
     };
   }
   if (arena.id === 'akdamar_van') {
-    // Bright Anatolian Spring Sun angled upper-right-front matching the real shadows in the Akdamar photograph
+    // Bright Anatolian Spring Sun + soft lakeside atmospheric haze seamlessly merging Lake Van into the 360° horizon
     return {
       skyColor: 0x5aa0e0,
-      fogColor: 0xcbe2f6,
-      fogDensity: 0.0022,
+      fogColor: 0xc2ddf2,
+      fogDensity: 0.0029,
       sunColor: 0xfff6e6,
-      sunIntensity: 2.28,
-      sunPos: [22, 36, 24],
+      sunIntensity: 2.32,
+      sunPos: [24, 38, 22],
       hemiSky: 0xc8e4ff,
       hemiGround: 0xa48d6f,
-      hemiIntensity: 1.32,
+      hemiIntensity: 1.34,
     };
   }
   if (arena.id === 'cqb_hangar') {
@@ -1204,20 +1208,20 @@ export class PaintballEngine {
 
     const atmo = getArenaAtmosphere(this.arena);
     if (isAkdamar) {
-      // 100% unaltered original Akdamar photo set directly as Three.js scene.background (NO cylinder/sphere warping!)
-      const bgTex = new THREE.TextureLoader().load('/assets/aistudio/yeni_sahne.jpg', () => {
-        this.updateAkdamarBackgroundFit();
+      // Seamless 2:1 360° Equirectangular Akdamar & Lake Van panoramic environment (horizon strictly at y = 0!)
+      const panoTex = createAkdamarEquirectangularPanorama('/assets/aistudio/yeni_sahne.jpg', (loadedTex) => {
+        if (this.akdamarBgTex !== loadedTex || this.arena.id !== 'akdamar_van') return;
+        if (this.envRenderTarget) {
+          this.envRenderTarget.dispose();
+          this.envRenderTarget = null;
+        }
+        this.envRenderTarget = this.pmremGenerator.fromEquirectangular(loadedTex);
+        this.scene.environment = this.envRenderTarget.texture;
+        this.scene.environmentIntensity = 0.96;
       });
-      bgTex.colorSpace = THREE.SRGBColorSpace;
-      bgTex.wrapS = THREE.ClampToEdgeWrapping;
-      bgTex.wrapT = THREE.ClampToEdgeWrapping;
-      bgTex.generateMipmaps = false;
-      bgTex.minFilter = THREE.LinearFilter;
-      bgTex.magFilter = THREE.LinearFilter;
-      this.akdamarBgTex = bgTex;
-      this.scene.background = bgTex;
-      this.scene.fog = null;
-      this.updateAkdamarBackgroundFit();
+      this.akdamarBgTex = panoTex;
+      this.scene.background = panoTex;
+      this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
     } else {
       this.scene.background = new THREE.Color(atmo.skyColor);
       this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
@@ -1226,7 +1230,6 @@ export class PaintballEngine {
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(atmo.sunPos[0], atmo.sunPos[1], atmo.sunPos[2]);
-    // Expand shadow frustum on Akdamar so every soldier & cover casts crisp real shadows onto the ShadowMaterial plane
     this.sunLight.shadow.camera.left = isAkdamar ? -34 : -28;
     this.sunLight.shadow.camera.right = isAkdamar ? 34 : 28;
     this.sunLight.shadow.camera.top = isAkdamar ? 24 : 18;
@@ -1252,9 +1255,9 @@ export class PaintballEngine {
         this.pollenMat.opacity = 0.52;
         this.pollenMat.size = 0.13;
       } else if (isAkdamar) {
-        // Delicate pale pink-white spring almond petals drifting over the open foreground courtyard
+        // Delicate pale pink-white spring almond petals drifting over the Akdamar Island courtyard
         this.pollenMat.color.setHex(0xffdce8);
-        this.pollenMat.opacity = 0.34;
+        this.pollenMat.opacity = 0.36;
         this.pollenMat.size = 0.12;
       } else if (!isSnow) {
         this.pollenMat.color.setHex(this.arena.id === 'champions_dome' ? 0xffe4b0 : 0xfff8dc);
@@ -1263,19 +1266,23 @@ export class PaintballEngine {
       }
     }
 
-    // Keep UnrealBloomPass crisp & glare-free (disabled on Akdamar so scene.background stays 100% sharp)
+    // Keep UnrealBloomPass crisp & glare-free
     if (this.bloomPass) {
-      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.5 : isIndoor ? 0.9 : 1.02;
-      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.0 : isIndoor ? 0.2 : 0.11;
-      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.15 : isIndoor ? 0.42 : 0.3;
+      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.15 : isIndoor ? 0.9 : 1.02;
+      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.07 : isIndoor ? 0.2 : 0.11;
+      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.24 : isIndoor ? 0.42 : 0.3;
     }
 
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.arenaRig = createArenaEnvironment(this.arena, anisotropy, atmo.sunPos);
     this.scene.add(this.arenaRig.group);
 
-    // Generate authentic outdoor sky-matched PMREM IBL (or studio RoomEnvironment for indoor CQB hangar)
-    if (this.arenaRig.skyTexture) {
+    // Generate authentic outdoor sky-matched PMREM IBL (360° Akdamar panorama for Akdamar, sky dome for others)
+    if (isAkdamar && this.akdamarBgTex) {
+      this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.akdamarBgTex);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.96;
+    } else if (this.arenaRig.skyTexture) {
       this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.arenaRig.skyTexture);
       this.scene.environment = this.envRenderTarget.texture;
       this.scene.environmentIntensity = 0.92;
@@ -1507,29 +1514,12 @@ export class PaintballEngine {
     if (this.gameState !== 'PLAYING') return;
     const isAiming = this.isPlayerAiming();
     const sens = (isAiming ? 0.0026 : 0.0048) * this.lookSensitivity;
-    const pitchScale = this.arena.id === 'akdamar_van' ? 0.42 : 1.0;
     this.yaw -= dxPx * sens;
-    this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dyPx * sens * pitchScale));
-    this.clampAkdamarLook();
+    this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dyPx * sens));
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
     this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - dxPx * 0.00016));
     this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + dyPx * 0.00013));
-  }
-
-  /**
-   * Locks camera yaw & vertical pitch on Akdamar into a very narrow perspective-matched envelope so
-   * the stone courtyard horizon stays BELOW the screen midpoint (never rising over Akdamar Church's base
-   * and never lifting into the air when moving mouse/touch up or down).
-   */
-  private clampAkdamarLook(): void {
-    if (this.arena.id !== 'akdamar_van') return;
-    const centerYaw = -Math.PI * 0.5;
-    const maxYawOffset = 0.38; // ±21.8° left/right framed cleanly by the left & right stone terrace walls
-    this.yaw = THREE.MathUtils.clamp(this.yaw, centerYaw - maxYawOffset, centerYaw + maxYawOffset);
-    this.pitch = THREE.MathUtils.clamp(this.pitch, -0.032, 0.055);
-    this.targetYaw = this.yaw;
-    this.targetPitch = this.pitch;
   }
 
   public setTouchFiring(firing: boolean): void {
@@ -1781,16 +1771,14 @@ export class PaintballEngine {
       return item;
     });
 
-    // Orient player camera straight down the terrace toward Red Team (horizon lowered below screen midpoint on Akdamar)
-    const initPitch = this.arena.id === 'akdamar_van' ? 0.032 : 0;
+    // Orient player camera straight down the field toward Red Team
     this.yaw = -Math.PI * 0.5;
-    this.pitch = initPitch;
+    this.pitch = 0;
     this.targetYaw = -Math.PI * 0.5;
-    this.targetPitch = initPitch;
+    this.targetPitch = 0;
     this.prevCameraYaw = -Math.PI * 0.5;
-    this.prevCameraPitch = initPitch;
-    this.currentEyeHeight =
-      this.arena.id === 'akdamar_van' ? EYE_HEIGHT_STAND + 0.34 : EYE_HEIGHT_STAND;
+    this.prevCameraPitch = 0;
+    this.currentEyeHeight = EYE_HEIGHT_STAND;
     this.playerJumpY = 0;
     this.playerVelY = 0;
     this.landDip = 0;
@@ -2059,37 +2047,7 @@ export class PaintballEngine {
     if (this.snowMat) {
       this.snowMat.uniforms.uPixelRatio.value = dpr;
     }
-    this.updateAkdamarBackgroundFit();
   };
-
-  /**
-   * Preserves exact 1:1 original aspect ratio of /assets/aistudio/yeni_sahne.jpg on scene.background
-   * with zero stretching, mirroring, or tiling across any desktop/tablet/mobile viewport aspect ratio.
-   */
-  private updateAkdamarBackgroundFit(): void {
-    const tex = this.akdamarBgTex;
-    if (!tex) return;
-    const img = tex.image as HTMLImageElement | undefined;
-    const imgW = img && img.naturalWidth > 0 ? img.naturalWidth : 1110;
-    const imgH = img && img.naturalHeight > 0 ? img.naturalHeight : 740;
-    const imgAspect = imgW / imgH;
-    const w = Math.max(320, this.container.clientWidth || window.innerWidth);
-    const h = Math.max(240, this.container.clientHeight || window.innerHeight);
-    const viewAspect = w / h;
-
-    if (viewAspect > imgAspect) {
-      // Wider viewport than 3:2 photo: preserve full upper sky/mountains/church/almond trees with zero stretch
-      const repeatY = imgAspect / viewAspect;
-      tex.repeat.set(1, repeatY);
-      tex.offset.set(0, (1 - repeatY) * 0.9);
-    } else {
-      // Narrower viewport than 3:2 photo: keep full height centered with zero stretch
-      const repeatX = viewAspect / imgAspect;
-      tex.repeat.set(repeatX, 1);
-      tex.offset.set((1 - repeatX) * 0.5, 0);
-    }
-    tex.needsUpdate = true;
-  }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     const code = e.code;
@@ -2132,8 +2090,7 @@ export class PaintballEngine {
       this.adsToggled = !this.adsToggled;
       this.emitHud(true);
     } else if (code === 'Space') {
-      // Keep feet planted on the Akdamar stone courtyard so jumping doesn't detach perspective from the photo
-      if (this.arena.id !== 'akdamar_van' && human.alive && this.playerJumpY <= 0.01) {
+      if (human.alive && this.playerJumpY <= 0.01) {
         human.crouching = false;
         this.playerVelY = 7.4;
         paintballAudio.playJump();
@@ -2176,10 +2133,8 @@ export class PaintballEngine {
       // Ignore only absurd OS pointer-lock teleport spikes (> 450px); never drop genuine fast flicks!
       if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) return;
       const sens = (this.isPlayerAiming() ? 0.00155 : 0.00275) * this.lookSensitivity;
-      const pitchScale = this.arena.id === 'akdamar_van' ? 0.42 : 1.0;
       this.yaw -= e.movementX * sens;
-      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - e.movementY * sens * pitchScale));
-      this.clampAkdamarLook();
+      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - e.movementY * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - e.movementX * 0.00012));
@@ -2197,10 +2152,8 @@ export class PaintballEngine {
       this.lastHoverY = e.clientY;
       this.lastHoverValid = true;
       const sens = (this.isPlayerAiming() ? 0.00205 : 0.00375) * this.lookSensitivity;
-      const pitchScale = this.arena.id === 'akdamar_van' ? 0.42 : 1.0;
       this.yaw -= dx * sens;
-      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dy * sens * pitchScale));
-      this.clampAkdamarLook();
+      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - dx * 0.00013));
@@ -2222,10 +2175,8 @@ export class PaintballEngine {
       const dx = THREE.MathUtils.clamp(e.clientX - this.lastHoverX, -260, 260);
       const dy = THREE.MathUtils.clamp(e.clientY - this.lastHoverY, -260, 260);
       const sens = (this.isPlayerAiming() ? 0.0018 : 0.00325) * this.lookSensitivity;
-      const pitchScale = this.arena.id === 'akdamar_van' ? 0.42 : 1.0;
       this.yaw -= dx * sens;
-      this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens * pitchScale));
-      this.clampAkdamarLook();
+      this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
       this.swayX = Math.max(-0.018, Math.min(0.018, this.swayX - dx * 0.00011));
@@ -2235,11 +2186,7 @@ export class PaintballEngine {
     this.lastHoverY = e.clientY;
     this.lastHoverValid = true;
 
-    // Smooth outer-6% edge turn (disabled on Akdamar so camera stays cleanly within courtyard view limits)
-    if (this.arena.id === 'akdamar_van') {
-      this.hoverEdgeTurn = 0;
-      return;
-    }
+    // Smooth outer-6% edge turn when pointer lock is unavailable
     const vw = Math.max(320, window.innerWidth);
     const edgePx = vw * 0.06;
     if (e.clientX < edgePx) {
@@ -2687,15 +2634,8 @@ export class PaintballEngine {
     }
 
     const clamped = clampToField(p.x, p.y, p.radius);
-    if (this.arena.id === 'akdamar_van') {
-      // Keep player & bots cleanly inside the enclosed Akdamar stone overlook terrace
-      const maxX = p.isHuman ? 660 : 1240;
-      p.x = THREE.MathUtils.clamp(clamped.x, 125, maxX);
-      p.y = THREE.MathUtils.clamp(clamped.y, p.isHuman ? 180 : 135, p.isHuman ? 660 : 705);
-    } else {
-      p.x = clamped.x;
-      p.y = clamped.y;
-    }
+    p.x = clamped.x;
+    p.y = clamped.y;
 
     // Measure ACTUAL post-collision ground velocity so blocked characters never run/slide in place!
     const invDt = dt > 1e-4 ? 1 / dt : 60;
@@ -2874,12 +2814,11 @@ export class PaintballEngine {
     const turnSpeed = (this.isPlayerAiming() ? 1.8 : 2.75) * this.lookSensitivity;
     if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
     if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
-    if (!this.pointerLocked && this.arena.id !== 'akdamar_van' && Math.abs(this.hoverEdgeTurn) > 0.02) {
+    if (!this.pointerLocked && Math.abs(this.hoverEdgeTurn) > 0.02) {
       this.yaw +=
         this.hoverEdgeTurn * (this.isPlayerAiming() ? 1.15 : 2.2) * this.lookSensitivity * dt;
     }
     this.applyAgileEnemyTargetAssist(p, dt);
-    this.clampAkdamarLook();
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
 
@@ -3709,9 +3648,9 @@ export class PaintballEngine {
           break;
         }
 
-        // 2. Perimeter walls / terrace parapet impact (shots above the Akdamar stone parapet vanish cleanly into open sky!)
+        // 2. Perimeter walls / terrace parapet impact (shots above the 4-sided Akdamar stone terrace parapet vanish cleanly into Lake Van sky!)
         if (p.wx <= minX || p.wx >= maxX || p.wz <= minZ || p.wz >= maxZ) {
-          if (this.arena.id === 'akdamar_van' && (p.wy > 1.02 || p.wx <= minX)) {
+          if (this.arena.id === 'akdamar_van' && p.wy > 1.06) {
             hit = true;
             break;
           }
@@ -4113,15 +4052,13 @@ export class PaintballEngine {
     }
 
     if (p.isHuman) {
-      const respawnPitch = this.arena.id === 'akdamar_van' ? 0.032 : 0;
       this.yaw = -Math.PI * 0.5;
-      this.pitch = respawnPitch;
+      this.pitch = 0;
       this.targetYaw = -Math.PI * 0.5;
-      this.targetPitch = respawnPitch;
+      this.targetPitch = 0;
       this.prevCameraYaw = -Math.PI * 0.5;
-      this.prevCameraPitch = respawnPitch;
-      this.currentEyeHeight =
-        this.arena.id === 'akdamar_van' ? EYE_HEIGHT_STAND + 0.34 : EYE_HEIGHT_STAND;
+      this.prevCameraPitch = 0;
+      this.currentEyeHeight = EYE_HEIGHT_STAND;
       this.playerJumpY = 0;
       this.playerVelY = 0;
       this.landSpringY = 0;
@@ -5004,13 +4941,17 @@ export class PaintballEngine {
     if (this.gameState === 'TITLE_MENU') {
       this.titleOrbitAngle += dt * 0.14;
       if (this.arena.id === 'akdamar_van') {
-        const swayZ = Math.sin(this.titleOrbitAngle * 0.48) * 1.8;
-        const swayY = Math.cos(this.titleOrbitAngle * 0.38) * 0.08;
-        this.camera.fov = 58;
+        // Cinematic 360° orbit showcasing the centerpiece 3D Akdamar Church, blooming almond trees, stone terrace & Lake Van!
+        const radX = 24.5;
+        const radZ = 17.5;
+        this.camera.fov = 56;
         this.camera.updateProjectionMatrix();
-        // Grounded high overlook terrace view: stone terrace & parapets fill lower 44%, full Akdamar Church & Lake Van sit cleanly above!
-        this.camera.position.set(-22, 2.22 + swayY, swayZ);
-        this.camera.lookAt(12, 3.05, swayZ * 0.12);
+        this.camera.position.set(
+          Math.cos(this.titleOrbitAngle) * radX,
+          6.8 + Math.sin(this.titleOrbitAngle * 1.4) * 1.1,
+          Math.sin(this.titleOrbitAngle) * radZ
+        );
+        this.camera.lookAt(0, 3.6, 0);
         if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
         return;
       }
@@ -5045,15 +4986,6 @@ export class PaintballEngine {
     if (!human.alive || this.gameState === 'GAME_OVER') {
       if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
       this.titleOrbitAngle += dt * 0.55;
-      if (this.arena.id === 'akdamar_van') {
-        // Keep respawn/end-of-match view locked to the Akdamar stone overlook terrace perspective
-        const swayZ = Math.sin(this.titleOrbitAngle * 0.45) * 1.9;
-        _vecA.set(-22, 2.35, swayZ);
-        this.camera.position.lerp(_vecA, 1 - Math.exp(-5 * dt));
-        _vecB.set(12, 3.1, swayZ * 0.12);
-        this.camera.lookAt(_vecB);
-        return;
-      }
       const hx = toWorldX(human.x);
       const hz = toWorldZ(human.y);
       _vecA.set(hx + Math.cos(this.titleOrbitAngle) * 5.5, 4.4, hz + Math.sin(this.titleOrbitAngle) * 5.5);
@@ -5065,11 +4997,8 @@ export class PaintballEngine {
 
     // 3. Active First-Person Perspective!
     if (this.fpWeaponRig) this.fpWeaponRig.root.visible = true;
-    this.clampAkdamarLook();
 
-    const isAkdamarArena = this.arena.id === 'akdamar_van';
-    const standEye = isAkdamarArena ? EYE_HEIGHT_STAND + 0.34 : EYE_HEIGHT_STAND;
-    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : standEye;
+    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : EYE_HEIGHT_STAND;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 14, dt);
 
     const speed = Math.hypot(human.vx, human.vy);
@@ -5083,10 +5012,9 @@ export class PaintballEngine {
     const aiming = this.isPlayerAiming() && human.reloadTimer <= 0;
     this.adsBlend = THREE.MathUtils.damp(this.adsBlend, aiming ? 1 : 0, 22, dt);
 
-    // Steady base FOV (58° lens on Akdamar keeps stone terrace horizon below midpoint & fills lower viewport edge!)
-    const baseFov = isAkdamarArena ? 58 : 70;
-    const rawAdsFov = WEAPONS[human.weaponId]?.adsFov ?? 52;
-    const adsFov = isAkdamarArena ? Math.min(rawAdsFov, 46) : rawAdsFov;
+    // Steady base FOV (no disorienting sprint zoom-pumping; sharp responsive ADS focus zoom!)
+    const baseFov = 70;
+    const adsFov = WEAPONS[human.weaponId]?.adsFov ?? 52;
     const targetFov = THREE.MathUtils.lerp(baseFov + this.suppression * 1.4, adsFov, this.adsBlend);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = targetFov;
@@ -5190,11 +5118,12 @@ export class PaintballEngine {
       this.currentEyeHeight + this.playerJumpY + this.landSpringY + this.headBobY + shakeY,
       toWorldZ(human.y) + rightZ * (leanMeters + this.headBobX)
     );
-    const rawCamPitch = this.pitch - this.landPitchKick + slidePitch + this.fireShake * 0.35;
-    const finalCamPitch = isAkdamarArena
-      ? THREE.MathUtils.clamp(rawCamPitch, -0.036, 0.058)
-      : rawCamPitch;
-    this.camera.rotation.set(finalCamPitch, this.yaw, rollTilt, 'YXZ');
+    this.camera.rotation.set(
+      this.pitch - this.landPitchKick + slidePitch + this.fireShake * 0.35,
+      this.yaw,
+      rollTilt,
+      'YXZ'
+    );
 
     // Sync Web Audio 3D Spatial AudioListener with exact camera world position & forward/up vectors!
     this.camera.getWorldDirection(_vecA);

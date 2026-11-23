@@ -4237,15 +4237,172 @@ export function createArenaEnvironment(
     group.add(outerGround);
   }
 
-  // 2. Playable Floor: Grounded Akdamar Castle / Island Overlook Stone Terrace
-  // Extends far behind the camera to fill the entire lower screen edge cleanly and is enclosed on the left,
-  // right, far (Lake Van overlook), and rear edges by Akdamar reddish-brown cut-stone parapet terrace walls!
+  // Helper for Akdamar Island 150m-radius plateau & sloping rocky coastline height (shared by terrain, coastal rocks & outer almond trees)
+  const getAkdamarIslandHeight = (wx: number, wz: number): number => {
+    // Flat central courtyard terrace plateau inside the 4-sided stone walls (|x| <= 28.2, |z| <= 17.0)
+    const halfFlatX = innerW * 0.5 + 1.4;
+    const halfFlatZ = innerD * 0.5 + 1.4;
+    const dx = Math.max(0, Math.abs(wx) - halfFlatX);
+    const dz = Math.max(0, Math.abs(wz) - halfFlatZ);
+    const edgeDist = Math.hypot(dx, dz);
+    if (edgeDist <= 0.001) return 0;
+
+    // Natural organic Anatolian island topography sloping smoothly down into Lake Van (water level y = -2.35)
+    const ang = Math.atan2(wz, wx);
+    const coastJitter =
+      Math.sin(ang * 3 + 0.7) * 5.2 +
+      Math.cos(ang * 5 - 0.4) * 3.1 +
+      Math.sin(ang * 8 + 1.5) * 1.8;
+    const effectiveDist = Math.max(0, edgeDist + coastJitter * Math.min(1, edgeDist / 16));
+    const slopeFrac = Math.min(1, effectiveDist / 52);
+    const smoothSlope = slopeFrac * slopeFrac * (3 - 2 * slopeFrac);
+    const hillUndulation =
+      (Math.sin(wx * 0.075 + wz * 0.05) * 0.55 + Math.cos(wx * 0.11 - wz * 0.085) * 0.35) *
+      Math.min(1, edgeDist / 10) *
+      (1 - smoothSlope * 0.55);
+    const deepLakebed = Math.max(0, effectiveDist - 52) * 0.045;
+    return -smoothSlope * 4.35 + hillUndulation - deepLakebed;
+  };
+
+  // 2. Playable Floor & Grounded 150m-Radius Akdamar Island Plateau + 360° Lake Van Water
   if (isAkdamar) {
+    // A. Massive 150m-Radius (300m x 300m) Akdamar Island Plateau descending smoothly into rocky shoreline & Lake Van!
+    const islandGeo = trackGeo(new THREE.PlaneGeometry(300, 300, 96, 96));
+    islandGeo.rotateX(-Math.PI * 0.5);
+    const iPos = islandGeo.attributes.position as THREE.BufferAttribute;
+    const iCols = new Float32Array(iPos.count * 3);
+    const cEarth = new THREE.Color('#b09375');
+    const cMeadow = new THREE.Color('#6f874a');
+    const cDryGrass = new THREE.Color('#95945b');
+    const cCoastRock = new THREE.Color('#776455');
+    const cWetRock = new THREE.Color('#534b45');
+    const cLakebed = new THREE.Color('#1d4f64');
+    const vCol = new THREE.Color();
+
+    for (let i = 0; i < iPos.count; i++) {
+      const vx = iPos.getX(i);
+      const vz = iPos.getZ(i);
+      const vy = getAkdamarIslandHeight(vx, vz);
+      iPos.setY(i, vy);
+
+      const n = Math.sin(vx * 0.14 + vz * 0.11) * 0.5 + 0.5;
+      if (vy > -0.15) {
+        vCol.copy(cEarth).lerp(cDryGrass, n * 0.32);
+      } else if (vy > -1.35) {
+        const t = (-vy - 0.15) / 1.2;
+        vCol.copy(cEarth).lerp(cMeadow, Math.min(1, t * 0.9 + n * 0.25));
+        if (n > 0.62) vCol.lerp(cDryGrass, 0.35);
+      } else if (vy > -2.45) {
+        const t = (-vy - 1.35) / 1.1;
+        vCol.copy(cMeadow).lerp(cCoastRock, t * 0.88);
+      } else if (vy > -3.4) {
+        const t = (-vy - 2.45) / 0.95;
+        vCol.copy(cCoastRock).lerp(cWetRock, t);
+      } else {
+        const t = Math.min(1, (-vy - 3.4) / 2.2);
+        vCol.copy(cWetRock).lerp(cLakebed, t);
+      }
+      iCols[i * 3] = vCol.r;
+      iCols[i * 3 + 1] = vCol.g;
+      iCols[i * 3 + 2] = vCol.b;
+    }
+    islandGeo.setAttribute('color', new THREE.BufferAttribute(iCols, 3));
+    islandGeo.computeVertexNormals();
+
+    const islandTerrainMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        bumpMap: floorBump,
+        bumpScale: 0.08,
+        roughness: 0.94,
+        metalness: 0.02,
+      })
+    );
+    const islandMesh = new THREE.Mesh(islandGeo, islandTerrainMat);
+    islandMesh.position.y = -0.025;
+    islandMesh.receiveShadow = true;
+    group.add(islandMesh);
+
+    // B. Vast 360° Turquoise Lake Van Water Surface seamlessly meeting the sloping rocky coast & atmospheric horizon fog
+    const lakeWaterMaps = createLakeVanWaterTexture(anisotropy);
+    trackTex(lakeWaterMaps.map);
+    trackTex(lakeWaterMaps.bumpMap);
+    lakeWaterMaps.map.repeat.set(42, 42);
+    lakeWaterMaps.bumpMap.repeat.set(42, 42);
+
+    const lakeWaterMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: lakeWaterMaps.map,
+        bumpMap: lakeWaterMaps.bumpMap,
+        bumpScale: 0.06,
+        color: 0x3b9ec2,
+        roughness: 0.24,
+        metalness: 0.14,
+        envMapIntensity: 1.15,
+      })
+    );
+    const lakeWaterMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(680, 72)), lakeWaterMat);
+    lakeWaterMesh.rotation.x = -Math.PI * 0.5;
+    lakeWaterMesh.position.y = -2.35;
+    lakeWaterMesh.receiveShadow = true;
+    group.add(lakeWaterMesh);
+
+    arenaUpdate = (elapsedTime: number) => {
+      lakeWaterMaps.map.offset.x = (elapsedTime * 0.014) % 1;
+      lakeWaterMaps.map.offset.y = (elapsedTime * 0.008) % 1;
+      lakeWaterMaps.bumpMap.offset.x = (-elapsedTime * 0.011) % 1;
+      lakeWaterMaps.bumpMap.offset.y = (elapsedTime * 0.016) % 1;
+    };
+
+    // C. Natural Volcanic Anatolian Shoreline Boulders ringing the rocky coast where the island meets Lake Van
+    const coastRockGeo = trackGeo(createOrganicGraniteGeo(1.0, 1, 13.7));
+    const coastRockMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x7c6757,
+        bumpMap: floorBump,
+        bumpScale: 0.09,
+        roughness: 0.93,
+        metalness: 0.03,
+      })
+    );
+    const coastRockSpecs: Array<[number, number, number, number, number, number, number]> = [];
+    for (let i = 0; i < 48; i++) {
+      const ang = (i / 48) * Math.PI * 2 + ((i % 3) - 1) * 0.04;
+      const rx = 56 + (i % 5) * 4.2;
+      const rz = 44 + ((i * 3) % 5) * 3.8;
+      const bx = Math.cos(ang) * rx;
+      const bz = Math.sin(ang) * rz;
+      const by = getAkdamarIslandHeight(bx, bz);
+      if (by > -3.1 && by < -0.5) {
+        const sx = 1.6 + (i % 4) * 0.65;
+        const sy = 0.85 + ((i * 2) % 3) * 0.42;
+        const sz = 1.4 + ((i * 5) % 4) * 0.55;
+        coastRockSpecs.push([bx, by - 0.15, bz, sx, sy, sz, ang + i * 0.7]);
+      }
+    }
+    if (coastRockSpecs.length > 0) {
+      const coastRocks = new THREE.InstancedMesh(coastRockGeo, coastRockMat, coastRockSpecs.length);
+      const rDummy = new THREE.Object3D();
+      for (let i = 0; i < coastRockSpecs.length; i++) {
+        const [bx, by, bz, sx, sy, sz, rotY] = coastRockSpecs[i];
+        rDummy.position.set(bx, by, bz);
+        rDummy.rotation.set(0.08 * ((i % 3) - 1), rotY, 0.06 * ((i % 2) * 2 - 1));
+        rDummy.scale.set(sx, sy, sz);
+        rDummy.updateMatrix();
+        coastRocks.setMatrixAt(i, rDummy.matrix);
+      }
+      coastRocks.instanceMatrix.needsUpdate = true;
+      coastRocks.receiveShadow = true;
+      coastRocks.castShadow = true;
+      group.add(coastRocks);
+    }
+
+    // D. Playable Stone-Paved Akdamar Courtyard Floor (exact reddish-brown & warm light earth church flagstones)
     const courtyardMaps = createAkdamarCourtyardTexture(anisotropy);
     trackTex(courtyardMaps.map);
     trackTex(courtyardMaps.bumpMap);
-    courtyardMaps.map.repeat.set(12.5, 5.6);
-    courtyardMaps.bumpMap.repeat.set(12.5, 5.6);
+    courtyardMaps.map.repeat.set(9.5, 5.6);
+    courtyardMaps.bumpMap.repeat.set(9.5, 5.6);
 
     const akdamarFloorMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -4254,43 +4411,39 @@ export function createArenaEnvironment(
         bumpScale: 0.048,
         roughness: 0.91,
         metalness: 0.02,
-        envMapIntensity: 0.5,
+        envMapIntensity: 0.52,
       })
     );
 
-    // Inner playable boundaries match arena collision bounds (innerW = 53.76 -> ±26.88, innerD = 31.36 -> ±15.68)
     const wallThick = 0.88;
-    const farInnerX = innerW * 0.5; // +26.88m
-    const sideInnerZ = innerD * 0.5; // ±15.68m
-    const rearEdgeX = -46.0; // Extends 23m behind spawn so the lower viewport edge is 100% solid stone!
-    const frontEdgeX = farInnerX + wallThick; // +27.76m
-    const sideOuterZ = sideInnerZ + wallThick; // ±16.56m
-
-    const courtyardW = frontEdgeX - rearEdgeX; // 73.76m
-    const courtyardD = sideOuterZ * 2; // 33.12m
-    const courtyardCenterX = (rearEdgeX + frontEdgeX) * 0.5;
+    const halfInnerX = innerW * 0.5; // 26.88m
+    const halfInnerZ = innerD * 0.5; // 15.68m
+    const outerX = halfInnerX + wallThick;
+    const outerZ = halfInnerZ + wallThick;
+    const courtyardW = outerX * 2;
+    const courtyardD = outerZ * 2;
 
     const akdamarStoneFloor = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(courtyardW, courtyardD)),
       akdamarFloorMat
     );
     akdamarStoneFloor.rotation.x = -Math.PI * 0.5;
-    akdamarStoneFloor.position.set(courtyardCenterX, 0, 0);
+    akdamarStoneFloor.position.set(0, 0, 0);
     akdamarStoneFloor.receiveShadow = true;
     group.add(akdamarStoneFloor);
 
-    // Akdamar Church matching reddish-brown cut volcanic tuff masonry for terrace parapet walls
+    // E. 4-Sided Enclosing Akdamar Reddish-Brown Cut-Stone Terrace Walls, Coping Stones & Rhythmic Piers
     const parapetWallMaps = createAkdamarTuffStoneTexture(anisotropy, false);
     trackTex(parapetWallMaps.map);
     trackTex(parapetWallMaps.bumpMap);
-    parapetWallMaps.map.repeat.set(10, 1.35);
-    parapetWallMaps.bumpMap.repeat.set(10, 1.35);
+    parapetWallMaps.map.repeat.set(10, 1.3);
+    parapetWallMaps.bumpMap.repeat.set(10, 1.3);
 
     const parapetWallMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: parapetWallMaps.map,
         bumpMap: parapetWallMaps.bumpMap,
-        bumpScale: 0.042,
+        bumpScale: 0.044,
         roughness: 0.9,
         metalness: 0.02,
       })
@@ -4313,114 +4466,89 @@ export function createArenaEnvironment(
       })
     );
 
-    const farWallCenterX = farInnerX + wallThick * 0.5;
-    const leftWallCenterZ = -(sideInnerZ + wallThick * 0.5);
-    const rightWallCenterZ = sideInnerZ + wallThick * 0.5;
-    const rearWallCenterX = -34.0;
-
-    const farWallH = 0.96; // Waist-high overlook parapet so Akdamar Church & Lake Van stay 100% open above
-    const sideWallH = 1.06;
-    const skirtDepth = 6.0; // Deep fortress stone foundation wall below y=0 (eliminates thin floating-slab look!)
+    const wallCenterX = halfInnerX + wallThick * 0.5;
+    const wallCenterZ = halfInnerZ + wallThick * 0.5;
+    const wallH = 1.04;
+    const foundationDepth = 1.6; // Embedded deeply into the sloping island terrain (zero gap anywhere!)
 
     const parapetBodyParts: THREE.BufferGeometry[] = [
-      // 1. Far Overlook Parapet Wall (facing Akdamar Church & Lake Van)
+      // East (+X) & West (-X) Historic Stone Terrace Walls + Foundation
       bakeTransform(
-        new THREE.BoxGeometry(wallThick, farWallH, courtyardD),
-        [farWallCenterX, farWallH * 0.5, 0]
-      ),
-      // 2. Left Terrace Parapet Wall
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW, sideWallH, wallThick),
-        [courtyardCenterX, sideWallH * 0.5, leftWallCenterZ]
-      ),
-      // 3. Right Terrace Parapet Wall
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW, sideWallH, wallThick),
-        [courtyardCenterX, sideWallH * 0.5, rightWallCenterZ]
-      ),
-      // 4. Rear Fortress Parapet Wall (behind spawn)
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick, 1.16, courtyardD),
-        [rearWallCenterX, 0.58, 0]
-      ),
-      // 5. Deep Stone Fortress Retaining Skirt descending below y=0 on far, left, and right outer edges
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick * 1.15, skirtDepth, courtyardD + 0.4),
-        [farWallCenterX + 0.05, -skirtDepth * 0.5, 0]
+        new THREE.BoxGeometry(wallThick, wallH + foundationDepth, courtyardD),
+        [wallCenterX, (wallH - foundationDepth) * 0.5, 0]
       ),
       bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.4, skirtDepth, wallThick * 1.15),
-        [courtyardCenterX, -skirtDepth * 0.5, leftWallCenterZ - 0.05]
+        new THREE.BoxGeometry(wallThick, wallH + foundationDepth, courtyardD),
+        [-wallCenterX, (wallH - foundationDepth) * 0.5, 0]
+      ),
+      // North (-Z) & South (+Z) Historic Stone Terrace Walls + Foundation
+      bakeTransform(
+        new THREE.BoxGeometry(courtyardW, wallH + foundationDepth, wallThick),
+        [0, (wallH - foundationDepth) * 0.5, -wallCenterZ]
       ),
       bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.4, skirtDepth, wallThick * 1.15),
-        [courtyardCenterX, -skirtDepth * 0.5, rightWallCenterZ + 0.05]
+        new THREE.BoxGeometry(courtyardW, wallH + foundationDepth, wallThick),
+        [0, (wallH - foundationDepth) * 0.5, wallCenterZ]
       ),
     ];
 
     const parapetCopingParts: THREE.BufferGeometry[] = [
-      // Bevelled overhanging cut-stone coping capstones atop all four terrace parapet walls
+      // Bevelled overhanging cut-stone coping stones atop all 4 terrace walls
       bakeTransform(
         new THREE.BoxGeometry(wallThick + 0.2, 0.12, courtyardD + 0.16),
-        [farWallCenterX, farWallH + 0.06, 0]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
-        [courtyardCenterX, sideWallH + 0.06, leftWallCenterZ]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
-        [courtyardCenterX, sideWallH + 0.06, rightWallCenterZ]
+        [wallCenterX, wallH + 0.06, 0]
       ),
       bakeTransform(
         new THREE.BoxGeometry(wallThick + 0.2, 0.12, courtyardD + 0.16),
-        [rearWallCenterX, 1.16 + 0.06, 0]
-      ),
-      // Inner stone plinth base curb along the courtyard floor edge
-      bakeTransform(
-        new THREE.BoxGeometry(0.28, 0.16, courtyardD - wallThick * 2),
-        [farInnerX - 0.14, 0.08, 0]
+        [-wallCenterX, wallH + 0.06, 0]
       ),
       bakeTransform(
-        new THREE.BoxGeometry(courtyardW - wallThick, 0.16, 0.28),
-        [courtyardCenterX, 0.08, -(sideInnerZ - 0.14)]
+        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
+        [0, wallH + 0.06, -wallCenterZ]
       ),
       bakeTransform(
-        new THREE.BoxGeometry(courtyardW - wallThick, 0.16, 0.28),
-        [courtyardCenterX, 0.08, sideInnerZ - 0.14]
+        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
+        [0, wallH + 0.06, wallCenterZ]
       ),
+      // Inner base stone plinth curb bordering the courtyard floor
+      bakeTransform(new THREE.BoxGeometry(0.26, 0.15, innerD), [halfInnerX - 0.13, 0.075, 0]),
+      bakeTransform(new THREE.BoxGeometry(0.26, 0.15, innerD), [-(halfInnerX - 0.13), 0.075, 0]),
+      bakeTransform(new THREE.BoxGeometry(innerW, 0.15, 0.26), [0, 0.075, -(halfInnerZ - 0.13)]),
+      bakeTransform(new THREE.BoxGeometry(innerW, 0.15, 0.26), [0, 0.075, halfInnerZ - 0.13]),
     ];
 
-    // Rhythmic historic stone parapet piers & carved capstones along far, left & right terrace walls
-    const farPierCount = 7;
-    for (let i = 0; i < farPierCount; i++) {
-      const pz = -sideInnerZ + (i / (farPierCount - 1)) * (sideInnerZ * 2);
-      const pierH = 1.18;
-      parapetBodyParts.push(
-        bakeTransform(new THREE.BoxGeometry(1.12, pierH, 1.12), [farWallCenterX, pierH * 0.5, pz])
-      );
-      parapetCopingParts.push(
-        bakeTransform(new THREE.BoxGeometry(1.24, 0.1, 1.24), [farWallCenterX, pierH + 0.05, pz]),
-        bakeTransform(
-          new THREE.ConeGeometry(0.46, 0.16, 4),
-          [farWallCenterX, pierH + 0.18, pz],
-          [0, Math.PI * 0.25, 0]
-        )
-      );
-    }
-
-    const sidePierStep = 6.8;
-    for (let px = -30; px <= farInnerX - 4.5; px += sidePierStep) {
-      for (const sz of [leftWallCenterZ, rightWallCenterZ]) {
-        const pierH = 1.26;
+    // Rhythmic stone terrace piers & carved pyramidal capstones along all 4 walls
+    const ewPiers = 9;
+    for (let i = 0; i < ewPiers; i++) {
+      const px = -wallCenterX + (i / (ewPiers - 1)) * (wallCenterX * 2);
+      for (const sz of [-wallCenterZ, wallCenterZ]) {
+        const pierH = 1.24;
         parapetBodyParts.push(
-          bakeTransform(new THREE.BoxGeometry(1.12, pierH, 1.12), [px, pierH * 0.5, sz])
+          bakeTransform(new THREE.BoxGeometry(1.12, pierH + 0.6, 1.12), [px, (pierH - 0.6) * 0.5, sz])
         );
         parapetCopingParts.push(
           bakeTransform(new THREE.BoxGeometry(1.24, 0.1, 1.24), [px, pierH + 0.05, sz]),
           bakeTransform(
             new THREE.ConeGeometry(0.46, 0.16, 4),
             [px, pierH + 0.18, sz],
+            [0, Math.PI * 0.25, 0]
+          )
+        );
+      }
+    }
+    const nsPiers = 5;
+    for (let i = 1; i < nsPiers - 1; i++) {
+      const pz = -wallCenterZ + (i / (nsPiers - 1)) * (wallCenterZ * 2);
+      for (const sx of [-wallCenterX, wallCenterX]) {
+        const pierH = 1.24;
+        parapetBodyParts.push(
+          bakeTransform(new THREE.BoxGeometry(1.12, pierH + 0.6, 1.12), [sx, (pierH - 0.6) * 0.5, pz])
+        );
+        parapetCopingParts.push(
+          bakeTransform(new THREE.BoxGeometry(1.24, 0.1, 1.24), [sx, pierH + 0.05, pz]),
+          bakeTransform(
+            new THREE.ConeGeometry(0.46, 0.16, 4),
+            [sx, pierH + 0.18, pz],
             [0, Math.PI * 0.25, 0]
           )
         );
@@ -4440,7 +4568,7 @@ export function createArenaEnvironment(
     parapetCopingMesh.receiveShadow = true;
     group.add(parapetCopingMesh);
 
-    // Ground-to-wall contact ambient occlusion shadow strips anchoring terrace walls into the stone courtyard
+    // Soft dark contact ambient occlusion shadow strips anchoring all 4 terrace walls onto the stone floor
     const wallAoMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0x160f0a,
@@ -4452,21 +4580,10 @@ export function createArenaEnvironment(
       })
     );
     const wallAoParts: THREE.BufferGeometry[] = [
-      bakeTransform(
-        new THREE.PlaneGeometry(0.75, innerD),
-        [farInnerX - 0.37, 0.015, 0],
-        [-Math.PI * 0.5, 0, 0]
-      ),
-      bakeTransform(
-        new THREE.PlaneGeometry(courtyardW - wallThick, 0.75),
-        [courtyardCenterX, 0.015, -(sideInnerZ - 0.37)],
-        [-Math.PI * 0.5, 0, 0]
-      ),
-      bakeTransform(
-        new THREE.PlaneGeometry(courtyardW - wallThick, 0.75),
-        [courtyardCenterX, 0.015, sideInnerZ - 0.37],
-        [-Math.PI * 0.5, 0, 0]
-      ),
+      bakeTransform(new THREE.PlaneGeometry(0.75, innerD), [halfInnerX - 0.37, 0.015, 0], [-Math.PI * 0.5, 0, 0]),
+      bakeTransform(new THREE.PlaneGeometry(0.75, innerD), [-(halfInnerX - 0.37), 0.015, 0], [-Math.PI * 0.5, 0, 0]),
+      bakeTransform(new THREE.PlaneGeometry(innerW, 0.75), [0, 0.015, -(halfInnerZ - 0.37)], [-Math.PI * 0.5, 0, 0]),
+      bakeTransform(new THREE.PlaneGeometry(innerW, 0.75), [0, 0.015, halfInnerZ - 0.37], [-Math.PI * 0.5, 0, 0]),
     ];
     const wallAoMesh = new THREE.Mesh(trackGeo(mergePartGeos(wallAoParts)), wallAoMat);
     group.add(wallAoMesh);
@@ -6416,6 +6533,24 @@ export function createArenaEnvironment(
       targetGroup.add(splat);
     }
   };
+  const akdamarCleanTuffMaps = isAkdamar ? createAkdamarTuffStoneTexture(anisotropy, false) : null;
+  if (akdamarCleanTuffMaps) {
+    trackTex(akdamarCleanTuffMaps.map);
+    trackTex(akdamarCleanTuffMaps.bumpMap);
+  }
+  const akdamarChurchStoneMat = isAkdamar
+    ? trackMat(
+        new THREE.MeshStandardMaterial({
+          map: akdamarCleanTuffMaps!.map,
+          bumpMap: akdamarCleanTuffMaps!.bumpMap,
+          bumpScale: 0.07,
+          color: 0xf4e4d6,
+          roughness: 0.85,
+          metalness: 0.03,
+          envMapIntensity: 0.78,
+        })
+      )
+    : concreteMat;
   const akdamarStoneMat = isAkdamar
     ? trackMat(
         new THREE.MeshStandardMaterial({
@@ -6432,9 +6567,9 @@ export function createArenaEnvironment(
   const akdamarFriezeMat = isAkdamar
     ? trackMat(
         new THREE.MeshStandardMaterial({
-          map: akdamarTuffMaps!.map,
-          bumpMap: akdamarTuffMaps!.bumpMap,
-          bumpScale: 0.045,
+          map: akdamarCleanTuffMaps!.map,
+          bumpMap: akdamarCleanTuffMaps!.bumpMap,
+          bumpScale: 0.048,
           color: 0xe6c8a4,
           roughness: 0.82,
           metalness: 0.04,
@@ -6444,9 +6579,9 @@ export function createArenaEnvironment(
   const akdamarDomeMat = isAkdamar
     ? trackMat(
         new THREE.MeshStandardMaterial({
-          map: akdamarTuffMaps!.map,
-          bumpMap: akdamarTuffMaps!.bumpMap,
-          bumpScale: 0.055,
+          map: akdamarCleanTuffMaps!.map,
+          bumpMap: akdamarCleanTuffMaps!.bumpMap,
+          bumpScale: 0.058,
           color: 0xc47d58,
           roughness: 0.84,
           metalness: 0.05,
@@ -6489,6 +6624,86 @@ export function createArenaEnvironment(
         )
       )
     : [];
+
+  // 360° Ring of Lush Blooming Pink-White Spring Almond Trees encircling Akdamar Island's outer hillside slopes
+  if (isAkdamar) {
+    const outerWoodParts: THREE.BufferGeometry[] = [];
+    const outerFoliageBuckets: THREE.BufferGeometry[][] = [[], [], []];
+    const treeCount = 30;
+    for (let ti = 0; ti < treeCount; ti++) {
+      const ang = (ti / treeCount) * Math.PI * 2 + ((ti % 3) - 1) * 0.05;
+      const ringTier = ti % 3;
+      const radX = 33.5 + ringTier * 9.2 + (ti % 4) * 1.4;
+      const radZ = 22.8 + ringTier * 7.8 + ((ti * 3) % 4) * 1.2;
+      const tx = Math.cos(ang) * radX;
+      const tz = Math.sin(ang) * radZ;
+      const ty = getAkdamarIslandHeight(tx, tz) - 0.18;
+      if (ty < -2.1) continue; // Keep trees strictly above Lake Van waterline
+
+      const scale = 0.88 + (ti % 4) * 0.14;
+      const trunkH = 2.65 * scale;
+      const trunkR = 0.28 * scale;
+      const leanX = ((ti % 5) - 2) * 0.04;
+      const leanZ = (((ti * 3) % 5) - 2) * 0.04;
+
+      outerWoodParts.push(
+        bakeTransform(
+          new THREE.CylinderGeometry(trunkR * 0.62, trunkR * 1.15, trunkH, 7),
+          [tx, ty + trunkH * 0.5, tz],
+          [leanX, ti * 0.7, leanZ]
+        )
+      );
+
+      const bucket = outerFoliageBuckets[ti % 3];
+      const crownY = ty + trunkH + 1.05 * scale;
+      const crownSz = 2.15 * scale;
+      bucket.push(
+        bakeTransform(new THREE.PlaneGeometry(crownSz, crownSz), [tx, crownY, tz], [0.18, ti * 0.9, 0.1]),
+        bakeTransform(new THREE.PlaneGeometry(crownSz, crownSz), [tx, crownY + 0.1, tz], [-0.2, ti * 0.9 + Math.PI * 0.5, -0.12])
+      );
+
+      for (let br = 0; br < 4; br++) {
+        const bAng = (br / 4) * Math.PI * 2 + ti * 0.85;
+        const bLen = (1.65 + (br % 2) * 0.35) * scale;
+        const bx = tx + Math.cos(bAng) * (bLen * 0.45);
+        const bz = tz + Math.sin(bAng) * (bLen * 0.45);
+        const by = ty + trunkH - 0.1 + bLen * 0.32;
+        outerWoodParts.push(
+          bakeTransform(
+            new THREE.CylinderGeometry(trunkR * 0.16, trunkR * 0.38, bLen, 5),
+            [bx, by, bz],
+            [Math.sin(bAng) * 0.68, bAng, -Math.cos(bAng) * 0.68]
+          )
+        );
+        const tipX = tx + Math.cos(bAng) * (bLen * 0.85);
+        const tipY = ty + trunkH + bLen * 0.54;
+        const tipZ = tz + Math.sin(bAng) * (bLen * 0.85);
+        const sz = 1.72 * scale;
+        bucket.push(
+          bakeTransform(new THREE.PlaneGeometry(sz, sz), [tipX, tipY, tipZ], [0.24, bAng + ti, 0.12]),
+          bakeTransform(new THREE.PlaneGeometry(sz, sz), [tipX, tipY + 0.06, tipZ], [-0.22, bAng + ti + Math.PI * 0.5, -0.1])
+        );
+      }
+    }
+
+    if (outerWoodParts.length > 0) {
+      const outerAlmondTrunks = new THREE.Mesh(trackGeo(mergePartGeos(outerWoodParts)), barkMat);
+      outerAlmondTrunks.castShadow = true;
+      outerAlmondTrunks.receiveShadow = true;
+      group.add(outerAlmondTrunks);
+    }
+    for (let bi = 0; bi < outerFoliageBuckets.length; bi++) {
+      if (outerFoliageBuckets[bi].length > 0) {
+        const canopyMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(outerFoliageBuckets[bi])),
+          akdamarBlossomMats[bi] ?? barkMat
+        );
+        canopyMesh.castShadow = true;
+        canopyMesh.receiveShadow = true;
+        group.add(canopyMesh);
+      }
+    }
+  }
   // Ski-Resort Orange-Black Safety Netting & Equipment Materials (Uludağ)
   const skiSafetyNetTex = isSnow ? trackTex(createSkiSafetyNetTexture(anisotropy)) : null;
   const skiSafetyNetMat = trackMat(
@@ -6962,7 +7177,7 @@ export function createArenaEnvironment(
       ];
 
       // Assemble merged draw-call-optimized church submeshes (only 5 draw calls for the entire cathedral!)
-      const churchStoneMesh = new THREE.Mesh(trackGeo(mergePartGeos(stoneParts)), akdamarStoneMat);
+      const churchStoneMesh = new THREE.Mesh(trackGeo(mergePartGeos(stoneParts)), akdamarChurchStoneMat);
       churchStoneMesh.castShadow = true;
       churchStoneMesh.receiveShadow = true;
       bGroup.add(churchStoneMesh);

@@ -4353,5 +4353,194 @@ export function createSoftContactShadowTexture(isSnow: boolean): THREE.CanvasTex
   return tex;
 }
 
+/**
+ * Seamless 2048x1024 (2:1) 360° Equirectangular Panorama CanvasTexture for Akdamar Island & Lake Van:
+ * - Aligns the Lake Van shoreline / far mountain base strictly to the vertical equator (cy = 512px -> world y = 0).
+ * - Smoothly blends the uploaded Akdamar & Lake Van photograph's snowy peaks, spring clouds, and turquoise water
+ *   into the spring azure zenith sky above and deep Lake Van turquoise water below (seamless 360° mirrored tiling).
+ * - Configured with THREE.EquirectangularReflectionMapping for both scene.background and PMREM scene.environment.
+ */
+export function createAkdamarEquirectangularPanorama(
+  photoUrl: string,
+  onLoaded?: (tex: THREE.CanvasTexture) => void
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1024;
+  const horizonY = h * 0.5; // Exact equator -> world y = 0 horizon
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = makeSeededRandom(65065);
+
+  const paintSkyAndLakeBase = () => {
+    // Upper hemisphere: vibrant Anatolian spring sky zenith -> luminous horizon
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0.0, '#2269b6');
+    skyGrad.addColorStop(0.32, '#4a94dc');
+    skyGrad.addColorStop(0.72, '#96c9ef');
+    skyGrad.addColorStop(1.0, '#cfe5f6');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, horizonY + 2);
+
+    // Lower hemisphere: authentic Lake Van turquoise-cobalt water descending to nadir
+    const lakeGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    lakeGrad.addColorStop(0.0, '#62b3ce');
+    lakeGrad.addColorStop(0.1, '#2b88ae');
+    lakeGrad.addColorStop(0.35, '#19668e');
+    lakeGrad.addColorStop(0.7, '#0f476b');
+    lakeGrad.addColorStop(1.0, '#092d47');
+    ctx.fillStyle = lakeGrad;
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+
+    // Warm spring sun glow upper-right in equirectangular sky (matching directional sunPos [22, 36, 24])
+    const sunX = w * 0.36;
+    const sunY = h * 0.24;
+    const sunHalo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 340);
+    sunHalo.addColorStop(0.0, 'rgba(255, 252, 236, 0.92)');
+    sunHalo.addColorStop(0.14, 'rgba(255, 246, 218, 0.45)');
+    sunHalo.addColorStop(0.5, 'rgba(255, 240, 206, 0.14)');
+    sunHalo.addColorStop(1.0, 'rgba(255, 240, 206, 0.0)');
+    ctx.fillStyle = sunHalo;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 340, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft distant spring cumulus wisps in upper sky (wrapped seamlessly across x=0/w)
+    for (let i = 0; i < 38; i++) {
+      const cx = rand() * w;
+      const cy = h * (0.12 + rand() * 0.22);
+      const rx = 55 + rand() * 145;
+      const ry = 14 + rand() * 30;
+      const alpha = 0.16 + rand() * 0.24;
+      for (const ox of [-w, 0, w]) {
+        const cg = ctx.createRadialGradient(cx + ox, cy, 4, cx + ox, cy, rx);
+        cg.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(2)})`);
+        cg.addColorStop(0.65, `rgba(240, 248, 255, ${(alpha * 0.45).toFixed(2)})`);
+        cg.addColorStop(1, 'rgba(240, 248, 255, 0)');
+        ctx.fillStyle = cg;
+        ctx.save();
+        ctx.translate(cx + ox, cy);
+        ctx.scale(1, ry / rx);
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Subtle sunlit shimmer streaks across the Lake Van lower hemisphere
+    for (let i = 0; i < 120; i++) {
+      const lx = rand() * w;
+      const ly = horizonY + 12 + rand() * (h * 0.42);
+      const lw = 28 + rand() * 110;
+      const lh = 2 + rand() * 4;
+      ctx.fillStyle =
+        rand() > 0.45 ? 'rgba(146, 220, 242, 0.14)' : 'rgba(12, 62, 96, 0.16)';
+      for (const ox of [-w, 0, w]) {
+        ctx.beginPath();
+        ctx.ellipse(lx + ox, ly, lw * 0.5, lh * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+
+  // Immediate fallback mountain silhouette before photo loads so frame 1 is seamless & bright
+  paintSkyAndLakeBase();
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY + 4);
+  for (let x = 0; x <= w; x += 16) {
+    const t = (x / w) * Math.PI * 2;
+    const ridge =
+      Math.sin(t * 2 + 0.6) * 48 +
+      Math.cos(t * 5 - 0.3) * 28 +
+      Math.sin(t * 9 + 1.2) * 14 +
+      68;
+    ctx.lineTo(x, horizonY - Math.max(12, ridge));
+  }
+  ctx.lineTo(w, horizonY + 4);
+  ctx.closePath();
+  const fallbackMtn = ctx.createLinearGradient(0, horizonY - 140, 0, horizonY);
+  fallbackMtn.addColorStop(0, '#f3f8fc');
+  fallbackMtn.addColorStop(0.55, '#b8cde0');
+  fallbackMtn.addColorStop(1, '#798da3');
+  ctx.fillStyle = fallbackMtn;
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+
+  // Asynchronously blend the authentic uploaded Akdamar & Lake Van photo's sky, snow-capped mountains,
+  // and turquoise Lake Van water band seamlessly into the 360° equirectangular panorama aligned to y = 0!
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (iw <= 0 || ih <= 0) return;
+
+    paintSkyAndLakeBase();
+
+    // Extract the photo's scenic panoramic band (top 45%: crisp sky, puffy clouds, snow-capped mountains,
+    // and turquoise Lake Van shoreline; shoreline sits around 30% of image height -> exact equator horizonY!)
+    const srcTop = 0;
+    const srcH = Math.round(ih * 0.45);
+    const tileW = w * 0.5; // 1024px per mirrored half -> seamless 360° wrap
+    const bandH = 380;
+    // In srcH (0..45% of photo), Lake Van far shore is at ~30% of photo -> 30/45 = 66.7% down bandH.
+    // Place bandTop so that 66.7% down bandH aligns EXACTLY with horizonY (512px -> world y = 0)!
+    const bandTop = Math.round(horizonY - bandH * 0.667);
+
+    // Prepare feathered tile on offscreen canvas so top melts into zenith sky & bottom melts into Lake Van water
+    const tileCanvas = document.createElement('canvas');
+    tileCanvas.width = tileW;
+    tileCanvas.height = bandH;
+    const tCtx = tileCanvas.getContext('2d')!;
+    tCtx.drawImage(img, 0, srcTop, iw, srcH, 0, 0, tileW, bandH);
+
+    // Smooth vertical alpha mask: feather top 24% into sky zenith & bottom 22% into Lake Van water
+    tCtx.globalCompositeOperation = 'destination-in';
+    const vMask = tCtx.createLinearGradient(0, 0, 0, bandH);
+    vMask.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+    vMask.addColorStop(0.22, 'rgba(0, 0, 0, 0.92)');
+    vMask.addColorStop(0.55, 'rgba(0, 0, 0, 1)');
+    vMask.addColorStop(0.78, 'rgba(0, 0, 0, 0.92)');
+    vMask.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+    tCtx.fillStyle = vMask;
+    tCtx.fillRect(0, 0, tileW, bandH);
+    tCtx.globalCompositeOperation = 'source-over';
+
+    // Draw tile 1 (0..1024 normal) and tile 2 (1024..2048 horizontally mirrored) for 100% seamless 360° wrap
+    ctx.drawImage(tileCanvas, 0, bandTop);
+    ctx.save();
+    ctx.translate(w, bandTop);
+    ctx.scale(-1, 1);
+    ctx.drawImage(tileCanvas, 0, 0);
+    ctx.restore();
+
+    // Soft atmospheric horizon mist veil right along y = 512 (world y = 0) to blend 3D Lake Van seamlessly
+    const mistGrad = ctx.createLinearGradient(0, horizonY - 38, 0, horizonY + 46);
+    mistGrad.addColorStop(0.0, 'rgba(202, 228, 246, 0)');
+    mistGrad.addColorStop(0.48, 'rgba(202, 228, 246, 0.24)');
+    mistGrad.addColorStop(0.65, 'rgba(130, 198, 222, 0.16)');
+    mistGrad.addColorStop(1.0, 'rgba(42, 134, 174, 0)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, horizonY - 38, w, 84);
+
+    tex.needsUpdate = true;
+    onLoaded?.(tex);
+  };
+  img.src = photoUrl;
+
+  return tex;
+}
+
+
 
 
