@@ -4,6 +4,7 @@ export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type ArenaId =
   | 'bursa_uludag'
+  | 'akdamar_van'
   | 'training_yard'
   | 'pro_speedball'
   | 'woodland_fort'
@@ -74,7 +75,8 @@ export type BunkerKind =
   | 'spool'
   | 'shield'
   | 'tires'
-  | 'tree';
+  | 'tree'
+  | 'church';
 
 export interface BunkerDef {
   id: string;

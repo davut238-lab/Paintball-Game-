@@ -86,12 +86,12 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
       {/* Main Content Area */}
       {view === 'main' && (
-        <div className="mx-auto my-auto flex w-full max-w-xl flex-col items-center px-5 text-center">
+        <div className="relative z-10 mx-auto my-auto flex w-full max-w-2xl flex-col items-center px-4 sm:px-5 text-center">
           {/* Bespoke inline SVG Title Lockup: PAINTBALL ARENA */}
-          <div className="mb-4 sm:mb-5 flex w-full justify-center">
+          <div className="mb-3 sm:mb-4 flex w-full justify-center">
             <svg
               viewBox="0 0 492 116"
-              className="mx-auto block w-full max-w-[440px] h-auto overflow-visible"
+              className="mx-auto block w-full max-w-[390px] sm:max-w-[420px] h-auto overflow-visible"
               role="img"
               aria-label="Paintball Arena"
             >
@@ -139,20 +139,86 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             </svg>
           </div>
 
-          <p className="mx-auto mb-5 max-w-md text-center text-sm leading-relaxed text-slate-300">
-            Silahını kuşan, şişme siperlerin arkasına eğilip refleks nişangahla nişan al, Kırmızı
-            Takımı boya toplarıyla ele ve ekipmanını güçlendir.
-          </p>
+          {/* Featured Seasonal Arena Selector: Uludağ (Kış) vs Akdamar Adası (Bahar) */}
+          <div className="mb-4 w-full max-w-xl">
+            <div className="mb-2 flex items-center justify-between px-0.5 text-xs text-slate-300">
+              <span className="font-semibold text-white">Arena Seçimi</span>
+              <span className="text-slate-400">
+                {equippedWeapon.name} · <span className="font-mono-num">{hopperSize} Mermi</span>
+              </span>
+            </div>
 
-          {/* Quiet Current Loadout Summary (zero-pill clean metadata) */}
-          <div className="mb-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
-            <span className="font-semibold text-white">{activeArena.name}</span>
-            <span className="text-slate-500" aria-hidden="true">·</span>
-            <span>{activeArena.difficultyLabel}</span>
-            <span className="text-slate-500" aria-hidden="true">·</span>
-            <span>{equippedWeapon.name}</span>
-            <span className="text-slate-500" aria-hidden="true">·</span>
-            <span className="font-mono-num">{hopperSize} Mermi</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+              {(
+                [
+                  {
+                    id: 'bursa_uludag' as ArenaId,
+                    title: 'Uludağ (Kış)',
+                    meta: 'Kayak Merkezi · Kar Siperleri & Kütükler',
+                    image: '/assets/aistudio/uludag_sahne.jpg',
+                    fallbackBg: 'from-sky-900 via-slate-800 to-slate-900',
+                  },
+                  {
+                    id: 'akdamar_van' as ArenaId,
+                    title: 'Akdamar Adası (Bahar)',
+                    meta: 'Van Gölü · Orijinal Akdamar Manzarası',
+                    image: '/assets/aistudio/yeni_sahne.jpg',
+                    fallbackBg: 'from-cyan-900 via-stone-800 to-rose-950',
+                  },
+                ] as const
+              ).map((card) => {
+                const isSelected = arenaId === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => onSelectArena(card.id)}
+                    aria-pressed={isSelected}
+                    className={`group relative flex h-28 sm:h-32 w-full flex-col justify-end overflow-hidden rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                      isSelected
+                        ? 'border-sky-400 ring-1 ring-sky-400/60 bg-slate-900'
+                        : 'border-white/15 bg-slate-900/90 hover:border-white/35'
+                    }`}
+                  >
+                    <div
+                      className={`absolute inset-0 bg-gradient-to-br ${card.fallbackBg}`}
+                      aria-hidden="true"
+                    />
+                    <img
+                      src={card.image}
+                      alt={card.title}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                    />
+                    <div
+                      className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/15"
+                      aria-hidden="true"
+                    />
+                    <div className="relative z-10 flex items-end justify-between gap-2 p-3">
+                      <div className="min-w-0">
+                        <div className="font-display text-xl sm:text-2xl font-extrabold tracking-wide text-white leading-tight truncate">
+                          {card.title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-200/90 truncate">
+                          {card.meta}
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-400 text-slate-950">
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {arenaId !== 'bursa_uludag' && arenaId !== 'akdamar_van' && (
+              <div className="mt-2 text-xs text-sky-300">
+                Seçili Harita: <span className="font-semibold text-white">{activeArena.name}</span> · {activeArena.difficultyLabel}
+              </div>
+            )}
           </div>
 
           {/* Primary Action Stack */}
@@ -160,27 +226,27 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             <button
               type="button"
               onClick={() => onStartMatch(arenaId)}
-              className="min-h-[54px] flex-1 rounded-xl bg-sky-500 px-8 py-3.5 font-display text-3xl font-extrabold tracking-wide text-slate-950 transition-transform duration-150 hover:bg-sky-400 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+              className="min-h-[52px] flex-1 rounded-xl bg-sky-500 px-8 py-3 font-display text-3xl font-extrabold tracking-wide text-slate-950 transition-transform duration-150 hover:bg-sky-400 active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
               OYNA
             </button>
           </div>
 
-          {/* Secondary Menu Navigation: Bölüm Seç & Mağaza */}
-          <div className="mx-auto mt-3 grid w-full max-w-md grid-cols-2 gap-3">
+          {/* Secondary Menu Navigation: Tüm Bölümler & Mağaza */}
+          <div className="mx-auto mt-2.5 grid w-full max-w-md grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => setView('levels')}
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#0F1B14]/90 px-4 py-3 text-sm font-semibold text-slate-100 transition-colors hover:border-white/30 hover:bg-[#15261D] whitespace-nowrap cursor-pointer"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#0F1B14]/90 px-4 py-2.5 text-sm font-semibold text-slate-100 transition-colors hover:border-white/30 hover:bg-[#15261D] whitespace-nowrap cursor-pointer"
             >
               <Map className="h-4 w-4 text-sky-400" />
-              <span>Bölüm Seç</span>
+              <span>Tüm Haritalar</span>
             </button>
 
             <button
               type="button"
               onClick={() => setView('shop')}
-              className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-400/25 bg-[#0F1B14]/90 px-4 py-3 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400/50 hover:bg-amber-950/35 whitespace-nowrap cursor-pointer"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-400/25 bg-[#0F1B14]/90 px-4 py-2.5 text-sm font-semibold text-amber-300 transition-colors hover:border-amber-400/50 hover:bg-amber-950/35 whitespace-nowrap cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4 text-amber-400" />
               <span>Mağaza</span>
@@ -191,7 +257,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
       {/* Level Selector View */}
       {view === 'levels' && (
-        <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
+        <div className="relative z-10 mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
           <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[78vh] flex flex-col">
             <div className="mb-4 flex flex-col items-center text-center">
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide text-white leading-none">
@@ -278,7 +344,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
       {/* Upgrade & Skins Shop View */}
       {view === 'shop' && (
-        <div className="mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
+        <div className="relative z-10 mx-auto w-full max-w-3xl px-4 sm:px-6 flex-1 min-h-0 flex flex-col justify-center py-3">
           <div className="rounded-2xl border border-white/12 bg-[#0B1510]/96 p-5 sm:p-6 max-h-[80vh] flex flex-col">
             <div className="mb-4 flex flex-col items-center gap-3 text-center">
               <div>
@@ -550,8 +616,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       )}
 
       {/* Single flat control-hint line centered at bottom */}
-      <div className="mx-auto w-full max-w-4xl px-5 pb-4 pt-2 text-center">
-        <p className="text-[11px] sm:text-xs text-slate-400 tracking-wide">
+      <div className="relative z-10 mx-auto w-full max-w-4xl px-5 pb-4 pt-2 text-center">
+        <p className="text-[11px] sm:text-xs text-slate-300 tracking-wide drop-shadow">
           WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · Sol Tık: Ateş · Sağ Tık: Nişan · R: Doldur
         </p>
       </div>

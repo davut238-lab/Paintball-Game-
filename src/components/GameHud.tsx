@@ -554,7 +554,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Clean Minimal Ammo Readout (185 / 200) + Compact HPA & 3-Hit Yelek Status */}
-      <div className="absolute top-[68px] left-1/2 -translate-x-1/2 md:top-auto md:left-auto md:translate-x-0 md:bottom-12 md:right-5 lg:bottom-5 lg:right-6 flex flex-col items-center md:items-end gap-1.5">
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:bottom-5 lg:right-6 flex flex-col items-center lg:items-end gap-1">
         {/* Crisp Large White Ammo Readout matching reference screenshot */}
         <div className="flex items-baseline gap-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
           {hud.playerReloadProgress > 0 ? (

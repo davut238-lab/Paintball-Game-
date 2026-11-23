@@ -275,8 +275,8 @@ export function getUpgradedMoveSpeedMult(upgrades: UpgradeLevels): number {
 // 5 Progressive Arenas: Authentic Turkish Pine-Forest & Tactical Outdoor Paintball Parks
 const TRAINING_YARD: ArenaDef = {
   id: 'training_yard',
-  levelNumber: 1,
-  name: '1. Çam Ormanı Paintball Parkı',
+  levelNumber: 3,
+  name: '3. Çam Ormanı Paintball Parkı',
   difficultyLabel: 'Kolay',
   subtitle: 'Doğal çam korusu · Ahşap kulübeler, kablo makaraları, boyalı tahta siperler ve variller',
   targetScore: 25,
@@ -353,8 +353,8 @@ const TRAINING_YARD: ArenaDef = {
 
 const PRO_SPEEDBALL: ArenaDef = {
   id: 'pro_speedball',
-  levelNumber: 2,
-  name: '2. Makara & Çam Korusu',
+  levelNumber: 4,
+  name: '4. Makara & Çam Korusu',
   difficultyLabel: 'Orta',
   subtitle: 'Güneşli çam korusu · Kablo makaraları, lastik siperler, kulübeler ve tahta barikatlar',
   targetScore: 25,
@@ -423,8 +423,8 @@ const PRO_SPEEDBALL: ArenaDef = {
 
 const WOODLAND_FORT: ArenaDef = {
   id: 'woodland_fort',
-  levelNumber: 3,
-  name: '3. Orman Karargahı',
+  levelNumber: 5,
+  name: '5. Orman Karargahı',
   difficultyLabel: 'Orta-Zor',
   subtitle: 'Sık çam ormanı · Kütük kulübeler, dev kaya geçitleri, variller ve kütük barikatlar',
   targetScore: 25,
@@ -490,8 +490,8 @@ const WOODLAND_FORT: ArenaDef = {
 
 const CQB_HANGAR: ArenaDef = {
   id: 'cqb_hangar',
-  levelNumber: 4,
-  name: '4. Terk Edilmiş Depo',
+  levelNumber: 6,
+  name: '6. Terk Edilmiş Depo',
   difficultyLabel: 'Zor',
   subtitle: 'Kapalı depo koridorları · Beton bloklar, tahta sandıklar, lastik yığınları ve variller',
   targetScore: 28,
@@ -549,8 +549,8 @@ const CQB_HANGAR: ArenaDef = {
 
 const CHAMPIONS_DOME: ArenaDef = {
   id: 'champions_dome',
-  levelNumber: 5,
-  name: '5. Alacakaranlık Çam Zirvesi',
+  levelNumber: 7,
+  name: '7. Alacakaranlık Çam Zirvesi',
   difficultyLabel: 'Uzman',
   subtitle: 'Dağ zirvesinde gün batımı · Ahşap kulübeler, makaralar, kayalar ve yüksek çamlar',
   targetScore: 30,
@@ -621,11 +621,11 @@ const CHAMPIONS_DOME: ArenaDef = {
 
 const BURSA_ULUDAG: ArenaDef = {
   id: 'bursa_uludag',
-  levelNumber: 6,
-  name: 'Bursa/Uludağ',
+  levelNumber: 1,
+  name: '1. Uludağ (Kış)',
   difficultyLabel: 'Orta',
-  subtitle: 'Uludağ kayak pisti · Oteller bölgesi, sarı telesiyej hatları, karlı çamlar ve dağ kulübeleri',
-  previewImage: '/assets/aistudio/yeni_sahne.jpg',
+  subtitle: 'Kayak Merkezi · Kar siperleri, buz blokları, kayak bariyerleri ve kütükler',
+  previewImage: '/assets/aistudio/uludag_sahne.jpg',
   targetScore: 25,
   matchDurationSec: 300,
   winGoldBonus: 170,
@@ -690,8 +690,74 @@ const BURSA_ULUDAG: ArenaDef = {
   ],
 };
 
+const AKDAMAR_VAN: ArenaDef = {
+  id: 'akdamar_van',
+  levelNumber: 2,
+  name: '2. Akdamar Adası (Bahar)',
+  difficultyLabel: 'Orta',
+  subtitle: 'Van Gölü · Orijinal Akdamar Adası sahnesi, alçak taş duvarlar, korkuluklar ve ahşap patika çitleri',
+  previewImage: '/assets/aistudio/yeni_sahne.jpg',
+  targetScore: 25,
+  matchDurationSec: 300,
+  winGoldBonus: 185,
+  aiAimJitter: 0.1,
+  aiReactionTime: 0.31,
+  aiFireRateMult: 0.86,
+  aiSpeedMult: 0.95,
+  aiDodgeSkill: 0.4,
+  worldWidth: WORLD_WIDTH,
+  worldHeight: WORLD_HEIGHT,
+  theme: {
+    floorPrimary: '#A38E72',
+    floorStripe: '#C4B69D',
+    wallColor: '#9A634A',
+    wallTop: '#BC8466',
+    wallBorder: '#5E3A2B',
+    chalkLine: 'rgba(246, 236, 218, 0.22)',
+    bunkerFill: '#A86649',
+    bunkerTop: '#C98F6F',
+    bunkerStroke: '#5A3424',
+    bunkerAccent: '#38BDF8',
+    ambientShadow: 'rgba(42, 32, 22, 0.34)',
+    surfaceType: 'turf',
+  },
+  bunkers: [
+    // Open central sightline straight toward the untouched original /assets/aistudio/yeni_sahne.jpg photograph
+    { id: 'ak_c1', kind: 'shield', x: 700, y: 265, w: 108, h: 28, rotation: 0, heightFactor: 19, tall: false },
+    { id: 'ak_c2', kind: 'shield', x: 700, y: 575, w: 108, h: 28, rotation: 0, heightFactor: 19, tall: false },
+    { id: 'ak_c3', kind: 'rock', x: 700, y: 420, w: 54, h: 54, heightFactor: 18, tall: false },
+
+    // Left (Blue) Wing: low carved stone walls, stone balustrades & wooden trail fences
+    { id: 'ak_l1', kind: 'concrete', x: 315, y: 420, w: 32, h: 98, rotation: 0.05, heightFactor: 20, tall: false },
+    { id: 'ak_l2', kind: 'shield', x: 440, y: 295, w: 30, h: 86, rotation: -0.22, heightFactor: 19, tall: false },
+    { id: 'ak_l3', kind: 'log', x: 440, y: 545, w: 30, h: 86, rotation: 0.22, heightFactor: 19, tall: false },
+    { id: 'ak_l4', kind: 'log', x: 360, y: 165, w: 88, h: 28, rotation: -0.18, heightFactor: 19, tall: false },
+    { id: 'ak_l5', kind: 'concrete', x: 360, y: 675, w: 86, h: 30, rotation: 0.18, heightFactor: 20, tall: false },
+    { id: 'ak_l6', kind: 'concrete', x: 565, y: 185, w: 82, h: 28, rotation: 0.24, heightFactor: 19, tall: false },
+    { id: 'ak_l7', kind: 'concrete', x: 565, y: 655, w: 82, h: 28, rotation: -0.24, heightFactor: 19, tall: false },
+    { id: 'ak_l8', kind: 'rock', x: 525, y: 420, w: 52, h: 52, heightFactor: 18, tall: false },
+
+    // Right (Red) Wing: exact tactical mirror
+    { id: 'ak_r1', kind: 'concrete', x: 1085, y: 420, w: 32, h: 98, rotation: -0.05, heightFactor: 20, tall: false },
+    { id: 'ak_r2', kind: 'shield', x: 960, y: 545, w: 30, h: 86, rotation: -0.22, heightFactor: 19, tall: false },
+    { id: 'ak_r3', kind: 'log', x: 960, y: 295, w: 30, h: 86, rotation: 0.22, heightFactor: 19, tall: false },
+    { id: 'ak_r4', kind: 'log', x: 1040, y: 675, w: 88, h: 28, rotation: -0.18, heightFactor: 19, tall: false },
+    { id: 'ak_r5', kind: 'concrete', x: 1040, y: 165, w: 86, h: 30, rotation: 0.18, heightFactor: 20, tall: false },
+    { id: 'ak_r6', kind: 'concrete', x: 835, y: 655, w: 82, h: 28, rotation: 0.24, heightFactor: 19, tall: false },
+    { id: 'ak_r7', kind: 'concrete', x: 835, y: 185, w: 82, h: 28, rotation: -0.24, heightFactor: 19, tall: false },
+    { id: 'ak_r8', kind: 'rock', x: 875, y: 420, w: 52, h: 52, heightFactor: 18, tall: false },
+  ],
+  powerUpSpawns: [
+    { x: 700, y: 180 },
+    { x: 700, y: 660 },
+    { x: 475, y: 215 },
+    { x: 925, y: 625 },
+  ],
+};
+
 export const ARENAS: Record<ArenaId, ArenaDef> = {
   bursa_uludag: BURSA_ULUDAG,
+  akdamar_van: AKDAMAR_VAN,
   training_yard: TRAINING_YARD,
   pro_speedball: PRO_SPEEDBALL,
   woodland_fort: WOODLAND_FORT,
@@ -701,6 +767,7 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
 
 export const ARENA_LIST: ArenaDef[] = [
   BURSA_ULUDAG,
+  AKDAMAR_VAN,
   TRAINING_YARD,
   PRO_SPEEDBALL,
   WOODLAND_FORT,

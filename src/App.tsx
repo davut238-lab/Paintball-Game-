@@ -78,6 +78,9 @@ export default function App() {
   const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>('bursa_uludag');
   const [menuInitialView, setMenuInitialView] = useState<MenuView>('main');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [loadingArenaId, setLoadingArenaId] = useState<ArenaId | null>(null);
+  const [loadingProgress, setLoadingProgress] = useState<number>(0);
+  const loadingTimerRef = useRef<number | null>(null);
   const [muted, setMuted] = useState<boolean>(() => paintballAudio.isMuted());
   const [lookSensitivity, setLookSensitivity] = useState<number>(() => {
     try {
@@ -142,19 +145,53 @@ export default function App() {
     };
   }, [handleMatchComplete]);
 
+  const launchMatchWithLoading = useCallback((target: ArenaId) => {
+    paintballAudio.unlock();
+    if (loadingTimerRef.current !== null) {
+      window.clearTimeout(loadingTimerRef.current);
+      loadingTimerRef.current = null;
+    }
+    setSelectedArenaId(target);
+
+    if (target === 'akdamar_van') {
+      engineRef.current?.setArena(target);
+      setLoadingArenaId(target);
+      setLoadingProgress(18);
+      window.requestAnimationFrame(() => setLoadingProgress(100));
+      loadingTimerRef.current = window.setTimeout(() => {
+        loadingTimerRef.current = null;
+        setLoadingArenaId(null);
+        setLoadingProgress(0);
+        engineRef.current?.startMatch(target);
+      }, 950);
+      return;
+    }
+
+    setLoadingArenaId(null);
+    engineRef.current?.startMatch(target);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (loadingTimerRef.current !== null) {
+        window.clearTimeout(loadingTimerRef.current);
+      }
+    };
+  }, []);
+
   // Quick Enter/Space start on main title menu
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Enter' && e.code !== 'Space') return;
       if (document.activeElement?.tagName === 'BUTTON') return;
-      if (hud.gameState === 'TITLE_MENU') {
+      if (hud.gameState === 'TITLE_MENU' && !loadingArenaId) {
         e.preventDefault();
-        engineRef.current?.startMatch(selectedArenaId);
+        launchMatchWithLoading(selectedArenaId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, selectedArenaId]);
+  }, [hud.gameState, selectedArenaId, loadingArenaId, launchMatchWithLoading]);
 
   const handleSelectArena = useCallback((id: ArenaId) => {
     setSelectedArenaId(id);
@@ -164,10 +201,9 @@ export default function App() {
   const handleStartMatch = useCallback(
     (id?: ArenaId) => {
       const target = id ?? selectedArenaId;
-      setSelectedArenaId(target);
-      engineRef.current?.startMatch(target);
+      launchMatchWithLoading(target);
     },
-    [selectedArenaId]
+    [selectedArenaId, launchMatchWithLoading]
   );
 
   const handleToggleMute = useCallback(() => {
@@ -355,6 +391,42 @@ export default function App() {
         onOpenShop={handleOpenShopFromEnd}
         onReturnToTitle={handleReturnToTitle}
       />
+
+      {/* Full-Screen Unaltered Original Akdamar Island Loading Screen */}
+      {loadingArenaId === 'akdamar_van' && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end overflow-hidden bg-[#071018]">
+          <img
+            src="/assets/aistudio/yeni_sahne.jpg"
+            alt="Akdamar Adası (Bahar)"
+            className="absolute inset-0 h-full w-full object-cover object-center"
+          />
+          <div
+            className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/15 to-transparent"
+            aria-hidden="true"
+          />
+          <div className="relative z-10 mx-auto w-full max-w-3xl px-6 pb-8 sm:px-10 sm:pb-10">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <h2 className="font-display text-3xl sm:text-5xl font-extrabold tracking-wide text-white leading-none drop-shadow">
+                  AKDAMAR ADASI (BAHAR)
+                </h2>
+                <p className="mt-1.5 text-xs sm:text-sm text-slate-200">
+                  Van Gölü · Saha Hazırlanıyor...
+                </p>
+              </div>
+              <span className="font-mono-num text-xs font-semibold text-sky-300">
+                Yükleniyor
+              </span>
+            </div>
+            <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-sky-400 transition-all duration-700 ease-out"
+                style={{ width: `${loadingProgress}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

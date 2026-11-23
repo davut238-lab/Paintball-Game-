@@ -478,7 +478,9 @@ export function findCoverPosition(
             : -65
           : b.kind === 'hut'
             ? 96 + cand.indoorBonus
-            : b.kind === 'tires'
+            : b.kind === 'church'
+              ? 82
+              : b.kind === 'tires'
               ? 92
               : b.kind === 'shield'
                 ? 74
