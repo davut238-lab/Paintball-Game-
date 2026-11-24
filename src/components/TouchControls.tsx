@@ -120,6 +120,74 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     return { dx, dy };
   };
 
+  // Dedicated direct native touch listeners on the HAREKET joystick (z-index 9999, highest priority!)
+  useEffect(() => {
+    const el = fixedStickRef.current;
+    if (!el) return;
+
+    const onStickTouchStart = (e: TouchEvent) => {
+      lastNativeTouchMs.current = performance.now();
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+
+      if (moveTouchId.current !== null) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+
+      const rect = el.getBoundingClientRect();
+      const ox = rect.left + rect.width * 0.5;
+      const oy = rect.top + rect.height * 0.5;
+      moveTouchId.current = t.identifier;
+      moveOrigin.current = { x: ox, y: oy, floating: false };
+      const { dx, dy } = computeFromOrigin(ox, oy, t.clientX, t.clientY);
+      setStick({ x: dx, y: dy, active: true, floating: false, originX: ox, originY: oy });
+      cbRef.current.onMoveJoystick(dx, dy);
+    };
+
+    const onStickTouchMove = (e: TouchEvent) => {
+      if (moveTouchId.current === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === moveTouchId.current) {
+          if (e.cancelable) e.preventDefault();
+          e.stopPropagation();
+          const { x: ox, y: oy } = moveOrigin.current;
+          const { dx, dy } = computeFromOrigin(ox, oy, t.clientX, t.clientY);
+          setStick({ x: dx, y: dy, active: true, floating: false, originX: ox, originY: oy });
+          cbRef.current.onMoveJoystick(dx, dy);
+          return;
+        }
+      }
+    };
+
+    const onStickTouchEnd = (e: TouchEvent) => {
+      if (moveTouchId.current === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === moveTouchId.current) {
+          if (e.cancelable) e.preventDefault();
+          e.stopPropagation();
+          moveTouchId.current = null;
+          setStick({ x: 0, y: 0, active: false, floating: false, originX: 0, originY: 0 });
+          cbRef.current.onMoveJoystick(0, 0);
+          return;
+        }
+      }
+    };
+
+    el.addEventListener('touchstart', onStickTouchStart, { passive: false });
+    el.addEventListener('touchmove', onStickTouchMove, { passive: false });
+    el.addEventListener('touchend', onStickTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', onStickTouchEnd, { passive: false });
+
+    return () => {
+      el.removeEventListener('touchstart', onStickTouchStart);
+      el.removeEventListener('touchmove', onStickTouchMove);
+      el.removeEventListener('touchend', onStickTouchEnd);
+      el.removeEventListener('touchcancel', onStickTouchEnd);
+    };
+  }, []);
+
   // Native non-passive Multi-Touch Engine (100% reliable on Android, iOS Safari, WebView APK & touch laptops!)
   useEffect(() => {
     const isInteractiveHudElement = (target: EventTarget | null): boolean => {
@@ -165,17 +233,21 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           fixedCx = rect.left + rect.width * 0.5;
           fixedCy = rect.top + rect.height * 0.5;
           const distToFixed = Math.hypot(t.clientX - fixedCx, t.clientY - fixedCy);
-          if (distToFixed <= rect.width * 0.65) {
+          if (
+            (target && fixedEl.contains(target)) ||
+            distToFixed <= Math.max(rect.width * 0.85, 72)
+          ) {
             touchedFixedStick = true;
           }
         }
 
-        // 4. Movement joystick:
-        //    - On Akdamar photo-stage: ONLY the fixed bottom-left ring moves; touching ANY other empty spot aims & fires!
+        // 4. 360-degree Movement Joystick:
+        //    - On Akdamar 2.5D stage: touching the HAREKET joystick (or generous margin around it) drives 360° movement;
+        //      touching any other empty spot aims & fires!
         //    - On 3D FPS arenas: left 46% acts as floating thumbstick, right 54% aims & quick-taps shoot!
         if (touchedFixedStick || (!cbRef.current.isPhotoStage && t.clientX < window.innerWidth * 0.46)) {
           if (moveTouchId.current === null) {
-            e.preventDefault();
+            if (e.cancelable) e.preventDefault();
             moveTouchId.current = t.identifier;
             if (touchedFixedStick) {
               moveOrigin.current = { x: fixedCx, y: fixedCy, floating: false };
@@ -311,6 +383,19 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       }
     };
 
+    const handleWindowBlur = () => {
+      moveTouchId.current = null;
+      mouseMovePointerId.current = null;
+      fireTouchId.current = null;
+      mouseFirePointerId.current = null;
+      stageTapTouchId.current = null;
+      lookTouchId.current = null;
+      setStick({ x: 0, y: 0, active: false, floating: false, originX: 0, originY: 0 });
+      setFiringActive(false);
+      cbRef.current.onMoveJoystick(0, 0);
+      cbRef.current.onTouchFire(false);
+    };
+
     window.addEventListener('touchstart', handleTouchStart, { passive: false });
     window.addEventListener('touchmove', handleTouchMove, { passive: false });
     window.addEventListener('touchend', handleTouchEndOrCancel, { passive: false });
@@ -318,6 +403,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     window.addEventListener('pointermove', handleWindowPointerMove);
     window.addEventListener('pointerup', handleWindowPointerUp);
     window.addEventListener('pointercancel', handleWindowPointerUp);
+    window.addEventListener('blur', handleWindowBlur);
 
     return () => {
       window.removeEventListener('touchstart', handleTouchStart);
@@ -327,16 +413,15 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       window.removeEventListener('pointermove', handleWindowPointerMove);
       window.removeEventListener('pointerup', handleWindowPointerUp);
       window.removeEventListener('pointercancel', handleWindowPointerUp);
+      window.removeEventListener('blur', handleWindowBlur);
       cbRef.current.onMoveJoystick(0, 0);
       cbRef.current.onTouchFire(false);
     };
   }, []);
 
-  // Mouse / Stylus fallback on the visible fixed joystick circle
+  // Mouse / Stylus pointer tracking on the visible fixed joystick circle (touch handled natively above!)
   const handleJoystickPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch' && performance.now() - lastNativeTouchMs.current < 400) {
-      return;
-    }
+    if (e.pointerType === 'touch') return;
     e.stopPropagation();
     e.preventDefault();
     if (mouseMovePointerId.current !== null || moveTouchId.current !== null) return;
@@ -356,11 +441,33 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     onMoveJoystick(dx, dy);
   };
 
-  // Mouse / Stylus fallback on the Fire button
-  const handleFirePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'touch' && performance.now() - lastNativeTouchMs.current < 400) {
-      return;
+  const handleJoystickPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || mouseMovePointerId.current !== e.pointerId) return;
+    e.stopPropagation();
+    const { x: ox, y: oy } = moveOrigin.current;
+    const { dx, dy } = computeFromOrigin(ox, oy, e.clientX, e.clientY);
+    setStick({ x: dx, y: dy, active: true, floating: false, originX: ox, originY: oy });
+    onMoveJoystick(dx, dy);
+  };
+
+  const handleJoystickPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (mouseMovePointerId.current !== e.pointerId) return;
+    e.stopPropagation();
+    mouseMovePointerId.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
     }
+    setStick({ x: 0, y: 0, active: false, floating: false, originX: 0, originY: 0 });
+    onMoveJoystick(0, 0);
+  };
+
+  // Mouse / Stylus fallback on the Fire button (touch handled natively above!)
+  const handleFirePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'touch') return;
     e.stopPropagation();
     e.preventDefault();
     if (mouseFirePointerId.current !== null || fireTouchId.current !== null) return;
@@ -416,32 +523,36 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         </div>
       )}
 
-      {/* Ergonomic Bottom Left & Right Touch Controls */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-3 pb-3 sm:px-5 sm:pb-4">
-        {/* Left Thumb Zone: Movement Joystick + Crouch + Slide */}
-        <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3">
+      {/* Ergonomic Bottom Left & Right Touch Controls (z-index: 9999 so no UI layer can ever block it!) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[9999] flex items-end justify-between px-3 pb-3 sm:px-5 sm:pb-4">
+        {/* Left Thumb Zone: Virtual Movement Joystick (bottom-left) + Tactical Slide */}
+        <div className="pointer-events-auto relative z-[9999] flex items-end gap-2.5 sm:gap-3">
           <div
             ref={fixedStickRef}
             onPointerDown={handleJoystickPointerDown}
+            onPointerMove={handleJoystickPointerMove}
+            onPointerUp={handleJoystickPointerUp}
+            onPointerCancel={handleJoystickPointerUp}
+            onLostPointerCapture={handleJoystickPointerUp}
             role="application"
             aria-label="Hareket yön çubuğu"
-            className={`relative flex h-[112px] w-[112px] sm:h-[122px] sm:w-[122px] items-center justify-center rounded-full border-2 transition-opacity touch-none ${
+            className={`relative z-[9999] flex h-[120px] w-[120px] sm:h-[128px] sm:w-[128px] cursor-grab active:cursor-grabbing items-center justify-center rounded-full border-2 transition-opacity touch-none select-none ${
               stick.active && stick.floating
                 ? 'opacity-25 border-white/15 bg-[#0A130E]/30'
                 : stick.active
-                  ? 'border-sky-400/85 bg-sky-950/40'
-                  : 'border-white/25 bg-[#0A130E]/55'
+                  ? 'border-sky-400 bg-sky-950/55'
+                  : 'border-white/35 bg-[#0A130E]/65'
             }`}
           >
-            <div className="pointer-events-none absolute inset-3 rounded-full border border-white/12" />
-            <span className="pointer-events-none absolute top-2 text-[9px] font-semibold tracking-wider text-white/55">
+            <div className="pointer-events-none absolute inset-3 rounded-full border border-white/14" />
+            <span className="pointer-events-none absolute top-2 text-[9px] font-semibold tracking-wider text-white/60">
               HAREKET
             </span>
             <div
               className={`pointer-events-none h-12 w-12 rounded-full border-2 transition-colors ${
                 stick.active && !stick.floating
-                  ? 'border-sky-300 bg-sky-500/85'
-                  : 'border-white/40 bg-white/22'
+                  ? 'border-sky-300 bg-sky-500/90'
+                  : 'border-white/45 bg-white/25'
               }`}
               style={{
                 transform:
@@ -452,57 +563,39 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             />
           </div>
 
-          <div className="flex flex-col gap-2">
-            {/* Crouch behind low snake bunkers */}
-            <button
-              type="button"
-              data-hud-control="true"
-              {...makeTapHandler(onToggleCrouch)}
-              aria-label="Eğil"
-              className={`flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
-                isCrouching
-                  ? 'border-sky-400 bg-sky-950/85 text-sky-300'
-                  : 'border-white/22 bg-[#0A130E]/78 text-slate-200'
-              }`}
-            >
-              <ArrowDown className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-0.5">EĞİL</span>
-            </button>
-
-            {/* Tactical Slide */}
-            <button
-              type="button"
-              data-hud-control="true"
-              {...makeTapHandler(onSlide)}
-              aria-label="Hızlı kayma"
-              className={`flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
-                isSlideReady
-                  ? 'border-emerald-400/75 bg-[#0A130E]/82 text-emerald-300'
-                  : 'border-white/15 bg-[#0A130E]/55 text-slate-400'
-              }`}
-            >
-              <Wind className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-0.5">KAY</span>
-            </button>
-          </div>
+          {/* Tactical Slide */}
+          <button
+            type="button"
+            data-hud-control="true"
+            {...makeTapHandler(onSlide)}
+            aria-label="Hızlı kayma"
+            className={`flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+              isSlideReady
+                ? 'border-emerald-400/75 bg-[#0A130E]/82 text-emerald-300'
+                : 'border-white/15 bg-[#0A130E]/55 text-slate-400'
+            }`}
+          >
+            <Wind className="h-4 w-4" />
+            <span className="text-[9px] font-bold leading-none mt-0.5">KAY</span>
+          </button>
         </div>
 
-        {/* Right Thumb Zone: Reload + ADS (Nişan Al) + Large Hold-to-Fire & Aim Button */}
-        <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3">
+        {/* Right Thumb Zone: ADS + Reload + Cover (SİPER / EĞİL) + Large Hold-to-Fire (ATEŞ) Button */}
+        <div className="pointer-events-auto flex items-end gap-2 sm:gap-3">
           <div className="flex flex-col gap-2">
-            {/* Aim Down Sights (Nişan Al) or Switch Player on Akdamar */}
+            {/* Aim Down Sights (Nişan Al) */}
             <button
               type="button"
               data-hud-control="true"
               {...makeTapHandler(onToggleAds)}
               aria-label={isPhotoStage ? 'Oyuncu değiştir' : 'Nişan al'}
-              className={`flex h-13 w-13 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+              className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
                 isAiming
                   ? 'border-red-400 bg-red-950/85 text-red-200'
                   : 'border-white/25 bg-[#0A130E]/82 text-slate-100'
               }`}
             >
-              <Crosshair className="h-5 w-5" />
+              <Crosshair className="h-4 w-4 sm:h-5 sm:w-5" />
               <span className="text-[9px] font-bold leading-none mt-0.5">
                 {isPhotoStage ? 'DEĞİŞ' : 'NİŞAN'}
               </span>
@@ -514,7 +607,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               data-hud-control="true"
               {...makeTapHandler(onReload)}
               aria-label="Mermi doldur"
-              className={`flex h-13 w-13 sm:h-14 sm:w-14 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+              className={`flex h-12 w-12 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
                 isReloading
                   ? 'border-amber-400 bg-amber-950/80 text-amber-300'
                   : canReload
@@ -528,6 +621,24 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               </span>
             </button>
           </div>
+
+          {/* Cover / Crouch Button (SİPER) right beside Fire on bottom-right */}
+          <button
+            type="button"
+            data-hud-control="true"
+            {...makeTapHandler(onToggleCrouch)}
+            aria-label="Siper al"
+            className={`flex h-[68px] w-[68px] sm:h-[74px] sm:w-[74px] flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+              isCrouching
+                ? 'border-sky-400 bg-sky-950/88 text-sky-200'
+                : 'border-white/30 bg-[#0A130E]/80 text-slate-100'
+            }`}
+          >
+            <ArrowDown className="h-5 w-5" />
+            <span className="text-[10px] font-extrabold tracking-wide leading-none mt-1">
+              SİPER
+            </span>
+          </button>
 
           {/* Large Ergonomic Fire Button (hold to shoot, drag thumb to keep aiming!) */}
           <button

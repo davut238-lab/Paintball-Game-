@@ -319,8 +319,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           </svg>
         )}
 
-      {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker (FPS arenas only) */}
-      {!isPhotoStage && hud.gameState === 'PLAYING' && hud.playerAlive && (
+      {/* First-Person Dynamic Expanding/Contracting Center Crosshair + Hitmarker */}
+      {hud.gameState === 'PLAYING' && hud.playerAlive && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
           {/* Outer dynamic tactical ticks reacting to movement, sprint, jump, firing bloom & enemy lock-on */}
           {!hud.isAiming && (
@@ -389,7 +389,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Top Row: Kill Feed (left), Scoreboard (dead-center), Audio + Pause (right) */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2 px-3 pt-2.5 sm:px-5 sm:pt-3.5">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-1 pt-9">
           <div className="hidden md:flex flex-col items-start space-y-1">
             {hud.killFeed.map((item) => (
               <div
@@ -637,28 +637,10 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* Akdamar Live Photo-Stage Quick Switch Teammate Button */}
-      {isPhotoStage && hud.gameState === 'PLAYING' && onSwitchPlayer && (
-        <div className="pointer-events-auto absolute bottom-4 left-4">
-          <button
-            type="button"
-            onClick={onSwitchPlayer}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-sky-400/40 bg-[#0A130E]/88 px-3.5 py-1.5 text-xs font-bold text-sky-200 transition-colors hover:border-sky-300 hover:text-white active:scale-95 cursor-pointer"
-          >
-            <span>Oyuncu Değiştir</span>
-            <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono-num text-[10px] text-white/80">
-              TAB
-            </span>
-          </button>
-        </div>
-      )}
-
       {/* Desktop Controls Hint (Centered at bottom on desktop, hidden on phones) */}
-      {hud.gameState === 'PLAYING' && (!hud.pointerLocked || isPhotoStage) && (
+      {hud.gameState === 'PLAYING' && !hud.pointerLocked && (
         <div className="hidden md:block absolute bottom-3 left-1/2 -translate-x-1/2 rounded-lg border border-white/10 bg-[#0A130E]/82 px-3.5 py-1.5 text-center text-[11px] text-slate-300 whitespace-nowrap">
-          {isPhotoStage
-            ? 'A/D: Hareket · S/C: Siper Al · Space: Hamle · Fare: Nişan & Ateş · R: Doldur · Tab / 1-2: Oyuncu Değiştir'
-            : 'WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Çömel · R: Doldur · Sağ Tık: Nişan'}
+          WASD: Yürü · Shift: Koş · Space: Zıpla · Q/E: Siper Eğil · C: Siper Al (Çömel) · R: Doldur · Sağ Tık: Nişan
         </div>
       )}
     </div>

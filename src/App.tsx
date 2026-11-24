@@ -10,7 +10,6 @@ import {
   WEAPONS,
   getUpgradeCost,
 } from './game/arenas';
-import { AkdamarPhotoStage } from './game/akdamarPhotoStage';
 import { paintballAudio } from './game/audio';
 import { PaintballEngine } from './game/engine';
 import { loadProfile, saveProfile } from './game/storage';
@@ -31,8 +30,8 @@ const INITIAL_HUD: HudSnapshot = {
   redScore: 0,
   targetScore: 25,
   matchClockSec: 300,
-  blueAlive: [true, true],
-  redAlive: [true, true],
+  blueAlive: [true, true, true, true],
+  redAlive: [true, true, true, true],
   playerAlive: true,
   playerRespawnSec: 0,
   playerHp: 3,
@@ -73,9 +72,7 @@ const INITIAL_HUD: HudSnapshot = {
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const akdamarMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PaintballEngine | null>(null);
-  const akdamarStageRef = useRef<AkdamarPhotoStage | null>(null);
 
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>('akdamar_van');
@@ -96,17 +93,12 @@ export default function App() {
   profileRef.current = profile;
   const sensRef = useRef(lookSensitivity);
   sensRef.current = lookSensitivity;
-  const selectedArenaRef = useRef<ArenaId>(selectedArenaId);
-  selectedArenaRef.current = selectedArenaId;
-
-  const isAkdamarMode = selectedArenaId === 'akdamar_van';
 
   const updateProfile = useCallback((updater: (prev: PlayerProfile) => PlayerProfile) => {
     setProfile((prev) => {
       const next = updater(prev);
       saveProfile(next);
       engineRef.current?.setProfile(next);
-      akdamarStageRef.current?.setProfile(next);
       return next;
     });
   }, []);
@@ -130,7 +122,7 @@ export default function App() {
     [updateProfile]
   );
 
-  // Mount Three.js 3D FPS engine once (for Uludağ and all other 3D arenas)
+  // Mount unified Three.js 3D FPS engine once (for Akdamar Adası, Uludağ, and all other 3D arenas)
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -138,18 +130,13 @@ export default function App() {
     const engine = new PaintballEngine(
       container,
       profileRef.current,
-      'bursa_uludag',
+      'akdamar_van',
       (snapshot) => {
-        if (selectedArenaRef.current !== 'akdamar_van') {
-          setHud(snapshot);
-        }
+        setHud(snapshot);
       },
       handleMatchComplete
     );
     engine.setLookSensitivity(sensRef.current);
-    if (selectedArenaRef.current === 'akdamar_van') {
-      engine.setSuspended(true);
-    }
     engineRef.current = engine;
 
     return () => {
@@ -158,44 +145,9 @@ export default function App() {
     };
   }, [handleMatchComplete]);
 
-  // Mount/unmount Akdamar Live Unaltered Photo-Stage directly when Akdamar Adası is active
-  useEffect(() => {
-    if (selectedArenaId === 'akdamar_van') {
-      engineRef.current?.returnToTitle();
-      engineRef.current?.setSuspended(true);
-
-      const container = akdamarMountRef.current;
-      if (!container) return;
-
-      const stage = new AkdamarPhotoStage(
-        container,
-        profileRef.current,
-        (snapshot) => {
-          if (selectedArenaRef.current === 'akdamar_van') {
-            setHud(snapshot);
-          }
-        },
-        handleMatchComplete
-      );
-      akdamarStageRef.current = stage;
-
-      return () => {
-        stage.destroy();
-        akdamarStageRef.current = null;
-      };
-    }
-
-    engineRef.current?.setSuspended(false);
-    engineRef.current?.setArena(selectedArenaId);
-    return undefined;
-  }, [selectedArenaId, handleMatchComplete]);
-
   const handleSelectArena = useCallback((id: ArenaId) => {
     setSelectedArenaId(id);
-    if (id !== 'akdamar_van') {
-      engineRef.current?.setSuspended(false);
-      engineRef.current?.setArena(id);
-    }
+    engineRef.current?.setArena(id);
   }, []);
 
   const handleStartMatch = useCallback(
@@ -203,20 +155,6 @@ export default function App() {
       paintballAudio.unlock();
       const target = id ?? selectedArenaId;
       setSelectedArenaId(target);
-
-      if (target === 'akdamar_van') {
-        if (akdamarStageRef.current) {
-          akdamarStageRef.current.startMatch();
-        } else {
-          // Stage is mounting on this tick; start right after mount
-          window.requestAnimationFrame(() => {
-            akdamarStageRef.current?.startMatch();
-          });
-        }
-        return;
-      }
-
-      engineRef.current?.setSuspended(false);
       engineRef.current?.startMatch(target);
     },
     [selectedArenaId]
@@ -251,33 +189,17 @@ export default function App() {
   }, []);
 
   const handleTogglePause = useCallback(() => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.togglePause();
-    } else {
-      engineRef.current?.togglePause();
-    }
+    engineRef.current?.togglePause();
   }, []);
 
   const handleReturnToTitle = useCallback(() => {
     setMenuInitialView('main');
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.returnToTitle();
-    } else {
-      engineRef.current?.returnToTitle();
-    }
+    engineRef.current?.returnToTitle();
   }, []);
 
   const handleOpenShopFromEnd = useCallback(() => {
     setMenuInitialView('shop');
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.returnToTitle();
-    } else {
-      engineRef.current?.returnToTitle();
-    }
-  }, []);
-
-  const handleSwitchAkdamarPlayer = useCallback(() => {
-    akdamarStageRef.current?.switchActivePlayer();
+    engineRef.current?.returnToTitle();
   }, []);
 
   // Shop Actions
@@ -345,83 +267,45 @@ export default function App() {
     [updateProfile]
   );
 
-  // Mobile Touch Control Callbacks (routed to active stage)
+  // Mobile Touch Control Callbacks
   const handleMoveJoystick = useCallback((dx: number, dy: number) => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.setMoveJoystick(dx, dy);
-    } else {
-      engineRef.current?.setMoveJoystick(dx, dy);
-    }
+    engineRef.current?.setMoveJoystick(dx, dy);
   }, []);
 
   const handleLookDelta = useCallback((dx: number, dy: number) => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.addAimDelta(dx, dy);
-    } else {
-      engineRef.current?.addLookDelta(dx, dy);
-    }
+    engineRef.current?.addLookDelta(dx, dy);
   }, []);
 
   const handleStageTapAim = useCallback((clientX: number, clientY: number, active: boolean) => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.setTapAimFire(clientX, clientY, active);
-    } else if (active) {
+    if (active) {
       engineRef.current?.tapAimAndShoot(clientX, clientY);
     }
   }, []);
 
   const handleTouchFire = useCallback((firing: boolean) => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.setTouchFiring(firing);
-    } else {
-      engineRef.current?.setTouchFiring(firing);
-    }
+    engineRef.current?.setTouchFiring(firing);
   }, []);
 
   const handleToggleAds = useCallback(() => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.switchActivePlayer();
-    } else {
-      engineRef.current?.toggleAds();
-    }
+    engineRef.current?.toggleAds();
   }, []);
 
   const handleToggleCrouch = useCallback(() => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.toggleCrouch();
-    } else {
-      engineRef.current?.toggleCrouch();
-    }
+    engineRef.current?.toggleCrouch();
   }, []);
 
   const handleTouchReload = useCallback(() => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.triggerTouchReload();
-    } else {
-      engineRef.current?.triggerTouchReload();
-    }
+    engineRef.current?.triggerTouchReload();
   }, []);
 
   const handleTouchSlide = useCallback(() => {
-    if (selectedArenaRef.current === 'akdamar_van') {
-      akdamarStageRef.current?.triggerTouchSlide();
-    } else {
-      engineRef.current?.triggerTouchSlide();
-    }
+    engineRef.current?.triggerTouchSlide();
   }, []);
 
   return (
     <main className="fixed inset-0 h-full w-full overflow-hidden bg-[#0A130E] touch-none select-none">
-      {/* Isolated Full-Viewport 3D Three.js WebGL Mount (Uludağ & 3D Arenas) */}
-      <div
-        ref={mountRef}
-        className={`h-full w-full touch-none ${isAkdamarMode ? 'hidden' : 'block'}`}
-      />
-
-      {/* Isolated Full-Viewport Akdamar Unaltered Original Photo-Stage Mount */}
-      {isAkdamarMode && (
-        <div ref={akdamarMountRef} className="block h-full w-full touch-none" />
-      )}
+      {/* Full-Viewport 3D Three.js WebGL Mount */}
+      <div ref={mountRef} className="block h-full w-full touch-none" />
 
       {/* Main Menu, Level Selector & Shop Overlay */}
       {hud.gameState === 'TITLE_MENU' && (
@@ -448,11 +332,10 @@ export default function App() {
             muted={muted}
             onToggleMute={handleToggleMute}
             onTogglePause={handleTogglePause}
-            onSwitchPlayer={isAkdamarMode ? handleSwitchAkdamarPlayer : undefined}
           />
           {hud.gameState === 'PLAYING' && (
             <TouchControls
-              isPhotoStage={isAkdamarMode}
+              isPhotoStage={false}
               ammo={hud.playerAmmo}
               maxAmmo={hud.playerMaxAmmo}
               reloadProgress={hud.playerReloadProgress}

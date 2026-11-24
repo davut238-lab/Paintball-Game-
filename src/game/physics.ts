@@ -416,6 +416,9 @@ export function clampToField(x: number, y: number, radius: number): Vec2 {
 export interface FindCoverOptions {
   urgentUnderFire?: boolean;
   occupiedPositions?: Vec2[];
+  claimedBunkerIds?: Set<string>;
+  avoidBunkerId?: string | null;
+  minEnemyDist?: number;
 }
 
 export function findCoverPosition(
@@ -430,6 +433,10 @@ export function findCoverPosition(
 ): { x: number; y: number; bunkerId: string; isTallCover: boolean; bunkerKind: BunkerDef['kind'] } {
   const urgent = options?.urgentUnderFire ?? false;
   const occupied = options?.occupiedPositions;
+  const claimedIds = options?.claimedBunkerIds;
+  const avoidId = options?.avoidBunkerId ?? null;
+  // Natural CQB standoff distance (~5.8m) so bots can push midfield and flank across the full arena
+  const minEnemyDist = options?.minEnemyDist ?? 145;
 
   let bestScore = -Infinity;
   let bestX = botX;
@@ -439,14 +446,16 @@ export function findCoverPosition(
   let bestKind: BunkerDef['kind'] = bunkers[0]?.kind ?? 'hut';
 
   for (const b of bunkers) {
+    if (b.invisible) continue;
+    // Never use thin trees as primary cover when solid bunkers exist
     const dx = b.x - threatX;
     const dy = b.y - threatY;
     const dist = Math.hypot(dx, dy) || 1;
     const nx = dx / dist;
     const ny = dy / dist;
 
-    // Candidate cover positions: behind the bunker, PLUS inside the cabin for enterable huts!
-    const standOff = Math.max(b.w, b.h) * 0.54 + 21;
+    // Candidate cover positions: behind the bunker (away from threat), PLUS inside the cabin for enterable huts
+    const standOff = Math.max(b.w, b.h) * 0.54 + 22;
     const candidates: Array<{ x: number; y: number; indoorBonus: number }> = [
       { x: b.x + nx * standOff, y: b.y + ny * standOff, indoorBonus: 0 },
     ];
@@ -455,67 +464,66 @@ export function findCoverPosition(
     }
 
     for (const cand of candidates) {
-      const clamped = clampToField(cand.x, cand.y, 22);
+      const clamped = clampToField(cand.x, cand.y, 24);
       if (pointHitsAnyBunker(clamped.x, clamped.y, 17, bunkers)) continue;
 
       const distFromBot = Math.hypot(clamped.x - botX, clamped.y - botY);
       const xFrac = clamped.x / WORLD_WIDTH;
-      // Hold opposing frontline halves so Blue (left) and Red (right) fight face-to-face instead of side-by-side
+      // Free full-arena tactical positioning: aggressive bots push past midfield, support holds mid/flank angles
       const idealFrontX =
-        team === 'blue' ? 0.34 + aggression * 0.09 : 0.66 - aggression * 0.09;
+        team === 'blue' ? 0.32 + aggression * 0.42 : 0.68 - aggression * 0.42;
       const territoryScore =
-        (1 - Math.abs(xFrac - idealFrontX) * 2.2) * (urgent ? 85 : 220);
-
-      let crossedMidfieldPenalty = 0;
-      if (team === 'blue' && xFrac > 0.47) {
-        crossedMidfieldPenalty = 420 + (xFrac - 0.47) * 1400;
-      } else if (team === 'red' && xFrac < 0.53) {
-        crossedMidfieldPenalty = 420 + (0.53 - xFrac) * 1400;
-      }
+        (1 - Math.abs(xFrac - idealFrontX) * 1.45) * (urgent ? 60 : 120);
+      const crossedMidfieldPenalty = 0;
 
       const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
-      const idealDist = urgent ? 390 : aggression > 0.65 ? 320 : 430;
-      const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.24);
-      const tooClosePenalty = distToThreat < 260 ? (260 - distToThreat) * 1.45 : 0;
+      const idealDist = urgent ? 360 : aggression > 0.6 ? 260 : 340;
+      const distPenalty = Math.abs(distToThreat - idealDist) * (urgent ? 0.14 : 0.2);
+      const tooClosePenalty =
+        distToThreat < minEnemyDist ? (minEnemyDist - distToThreat) * 2.2 + 120 : 0;
 
       // Strongly verify that this cover actually breaks direct crouched line of sight from the shooter
       const blocksLos = !hasLineOfSight(clamped.x, clamped.y, threatX, threatY, bunkers);
-      const losBonus = blocksLos ? (urgent ? 210 : 135) : -120;
+      const losBonus = blocksLos ? (urgent ? 230 : 155) : -140;
 
-      // Prioritize wooden huts (ahşap kulübe) & tire stacks (lastik yığını), then solid barricades & spools
+      // Prioritize solid bunkers, huts, barricades & inflatables over trees
       const bunkerCoverBonus =
         b.kind === 'tree'
           ? urgent
-            ? -120
-            : -65
+            ? -180
+            : -110
           : b.kind === 'hut'
             ? 96 + cand.indoorBonus
             : b.kind === 'church'
               ? 82
               : b.kind === 'tires'
-              ? 92
-              : b.kind === 'shield'
-                ? 74
-                : b.kind === 'spool' || b.kind === 'crate' || b.kind === 'concrete'
-                  ? 60
-                  : b.kind === 'barrel' || b.kind === 'log' || b.kind === 'rock'
-                    ? 48
-                    : b.tall
-                      ? 36
-                      : 18;
+                ? 92
+                : b.kind === 'shield'
+                  ? 78
+                  : b.kind === 'spool' || b.kind === 'crate' || b.kind === 'concrete'
+                    ? 68
+                    : b.kind === 'barrel' || b.kind === 'log' || b.kind === 'rock'
+                      ? 58
+                      : b.tall
+                        ? 44
+                        : 26;
 
-      // Spread bots across different huts & tire stacks instead of stacking on the same cover
+      // Strictly prevent multiple bots from claiming/stacking behind the same bunker
+      const claimedPenalty = claimedIds?.has(b.id) ? 950 : 0;
+      const relocatePenalty = avoidId && b.id === avoidId ? 280 : 0;
+
+      // Strong personal-space separation (~5.4m = 135 2D units) so teammates never clump side-by-side
       let crowdPenalty = 0;
       if (occupied) {
         for (let i = 0; i < occupied.length; i++) {
           const od = Math.hypot(clamped.x - occupied[i].x, clamped.y - occupied[i].y);
-          if (od < 72) {
-            crowdPenalty += (72 - od) * 2.4;
+          if (od < 135) {
+            crowdPenalty += (135 - od) * 4.6;
           }
         }
       }
 
-      const proximityWeight = urgent ? 1.18 : 0.56;
+      const proximityWeight = urgent ? 1.15 : 0.58;
 
       const score =
         territoryScore -
@@ -525,6 +533,8 @@ export function findCoverPosition(
         distPenalty +
         losBonus +
         bunkerCoverBonus -
+        claimedPenalty -
+        relocatePenalty -
         crowdPenalty;
 
       if (score > bestScore) {

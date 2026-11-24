@@ -17,7 +17,24 @@ import {
 } from './types';
 
 export const AKDAMAR_PHOTO_URL =
+  '/assets/aistudio/Gemini_Generated_Image_gyiqifgyiqifgyiq_697d3f39.jpeg';
+export const AKDAMAR_FIGHTERS_URL =
   '/assets/aistudio/Gemini_Generated_Image_u5kehku5kehku5ke_4793cca5.jpeg';
+
+// Strict 2D Horizontal Stage Zone Rules for AI BOTS (relative to stage/canvas width):
+// Blue Bots strictly [10%..35%], Red Bots strictly [65%..92%], Center [35%..65%] strictly forbidden for bots!
+const BLUE_ZONE_MIN_U = 0.10;
+const BLUE_ZONE_MAX_U = 0.35;
+const RED_ZONE_MIN_U = 0.65;
+const RED_ZONE_MAX_U = 0.92;
+const CENTER_BAN_MIN_U = 0.35;
+const CENTER_BAN_MAX_U = 0.65;
+
+// Screen-edge perspective scale curve (no movement lock — only visual scaling by Y depth!)
+function computePerspectiveScale(footV: number): number {
+  const t = Math.max(0, Math.min(1, (footV - 0.35) / (0.98 - 0.35)));
+  return 0.55 + t * 0.48;
+}
 
 // Strictly bounded performance caps for locked 60 FPS on mobile, tablet & desktop
 const MAX_SPLATTERS = 30;
@@ -32,7 +49,7 @@ interface PhotoFighterSpec {
   id: 'L1' | 'L2' | 'R1' | 'R2';
   name: string;
   team: TeamId;
-  facing: 1 | -1; // 1 = aims right, -1 = aims left
+  facing: 1 | -1; // 1 = Blue faces right scaleX(1), -1 = Red faces left scaleX(-1)
   outerPoly: Pt[];
   innerPoly: Pt[];
   holePolys?: Pt[][];
@@ -43,9 +60,13 @@ interface PhotoFighterSpec {
   muzzleTip: Pt;
   waistY: number;
   weaponPoly: Pt[];
-  minDx: number;
-  maxDx: number;
-  crouchDropFrac: number; // normalized fraction of stageH
+  spawnU: number; // Cover anchor X as fraction of canvas width
+  peekU: number; // Tactical peek X as fraction of canvas width (strictly within own zone)
+  zoneMinU: number; // Strictly clamped min X fraction of canvas width
+  zoneMaxU: number; // Strictly clamped max X fraction of canvas width
+  footTargetV: number; // Perspective-calibrated ground Y fraction (higher = further back toward church)
+  renderScale: number; // Perspective scale (0.65-0.68 for distant back-row, ~1.0 for foreground)
+  crouchDropFrac: number; // normalized fraction of stageH (scaled by renderScale)
   coverOccluderId: string | null;
   inpaintMode: 'l1' | 'l2' | 'r1' | 'r2';
   extendBottomFrac?: number;
@@ -57,6 +78,7 @@ interface PhotoOccluderSpec {
   poly: Pt[];
   hitBox: [number, number, number, number];
   layer: 'mid' | 'front';
+  sortV: number; // Ground baseline Y fraction for dynamic 2.5D back-to-front depth sorting
 }
 
 interface CroppedOccluder {
@@ -84,10 +106,21 @@ interface FighterRuntime {
   legsCanvas: HTMLCanvasElement;
   torsoCanvas: HTMLCanvasElement;
   weaponCanvas: HTMLCanvasElement;
+  footLocalX: number;
+  footLocalY: number;
+  waistLocalX: number;
+  waistLocalY: number;
+  shoulderLocalX: number;
+  shoulderLocalY: number;
   originX: number;
   originY: number;
+  x: number; // Direct stage pixel X position
+  y: number; // Direct stage pixel Y position
   dx: number;
+  footV: number;
   vx: number;
+  vy: number;
+  facingDir: 1 | -1;
   crouchAmt: number;
   crouching: boolean;
   aimAngle: number;
@@ -101,6 +134,7 @@ interface FighterRuntime {
   dashTimer: number;
   dashCooldown: number;
   dashDir: number;
+  dashDirY: number;
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -171,7 +205,7 @@ interface StageCallout {
 const FIGHTER_SPECS: PhotoFighterSpec[] = [
   {
     id: 'L1',
-    name: 'Selin (Sol Kanat)',
+    name: 'Selin (Arka Siper)',
     team: 'blue',
     facing: 1,
     bbox: [0.06, 0.514, 0.202, 0.96],
@@ -180,10 +214,14 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
     shoulderPivot: [0.114, 0.625],
     muzzleTip: [0.197, 0.616],
     waistY: 0.735,
-    minDx: -0.028,
-    maxDx: 0.022,
-    crouchDropFrac: 0.11,
-    coverOccluderId: 'leftCover',
+    spawnU: 0.19,
+    peekU: 0.212,
+    zoneMinU: 0.15,
+    zoneMaxU: 0.225,
+    footTargetV: 0.735,
+    renderScale: 0.66,
+    crouchDropFrac: 0.22,
+    coverOccluderId: 'leftBackInflatable',
     inpaintMode: 'l1',
     outerPoly: [
       [0.108, 0.516],
@@ -265,9 +303,13 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
     shoulderPivot: [0.305, 0.662],
     muzzleTip: [0.403, 0.646],
     waistY: 0.768,
-    minDx: -0.038,
-    maxDx: 0.042,
-    crouchDropFrac: 0.132,
+    spawnU: 0.305,
+    peekU: 0.325,
+    zoneMinU: 0.26,
+    zoneMaxU: 0.35,
+    footTargetV: 0.935,
+    renderScale: 1.0,
+    crouchDropFrac: 0.165,
     coverOccluderId: 'bigInflatable',
     inpaintMode: 'l2',
     outerPoly: [
@@ -347,7 +389,7 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
   },
   {
     id: 'R1',
-    name: 'Volkan (Orta Hat)',
+    name: 'Volkan (Uzak Siper)',
     team: 'red',
     facing: -1,
     bbox: [0.562, 0.548, 0.714, 0.884],
@@ -356,9 +398,13 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
     shoulderPivot: [0.648, 0.62],
     muzzleTip: [0.566, 0.613],
     waistY: 0.718,
-    minDx: -0.032,
-    maxDx: 0.044,
-    crouchDropFrac: 0.1,
+    spawnU: 0.715,
+    peekU: 0.658,
+    zoneMinU: 0.655,
+    zoneMaxU: 0.735,
+    footTargetV: 0.765,
+    renderScale: 0.66,
+    crouchDropFrac: 0.175,
     coverOccluderId: 'tallInflatable',
     inpaintMode: 'r1',
     outerPoly: [
@@ -437,9 +483,13 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
     shoulderPivot: [0.9, 0.635],
     muzzleTip: [0.799, 0.614],
     waistY: 0.738,
-    minDx: -0.026,
-    maxDx: 0.018,
-    crouchDropFrac: 0.136,
+    spawnU: 0.875,
+    peekU: 0.855,
+    zoneMinU: 0.825,
+    zoneMaxU: 0.92,
+    footTargetV: 0.945,
+    renderScale: 0.96,
+    crouchDropFrac: 0.195,
     coverOccluderId: 'oliveCrates',
     inpaintMode: 'r2',
     extendBottomFrac: 0.04,
@@ -498,20 +548,46 @@ const FIGHTER_SPECS: PhotoFighterSpec[] = [
 const OCCLUDER_SPECS: PhotoOccluderSpec[] = [
   {
     id: 'leftCover',
-    surface: 'barrel',
-    layer: 'mid',
-    hitBox: [0.0, 0.62, 0.068, 0.75],
+    surface: 'log',
+    layer: 'front',
+    sortV: 0.752,
+    hitBox: [0.0, 0.54, 0.128, 0.752],
     poly: [
       [0.0, 0.625],
-      [0.044, 0.625],
-      [0.046, 0.742],
+      [0.036, 0.624],
+      [0.048, 0.538],
+      [0.06, 0.538],
+      [0.056, 0.625],
+      [0.112, 0.632],
+      [0.118, 0.542],
+      [0.13, 0.544],
+      [0.122, 0.746],
+      [0.036, 0.742],
       [0.0, 0.745],
+    ],
+  },
+  {
+    id: 'leftBackInflatable',
+    surface: 'bunker',
+    layer: 'front',
+    sortV: 0.745,
+    hitBox: [0.147, 0.514, 0.26, 0.658],
+    poly: [
+      [0.147, 0.58],
+      [0.165, 0.576],
+      [0.166, 0.532],
+      [0.186, 0.514],
+      [0.236, 0.514],
+      [0.258, 0.534],
+      [0.26, 0.654],
+      [0.147, 0.658],
     ],
   },
   {
     id: 'bigInflatable',
     surface: 'bunker',
     layer: 'front',
+    sortV: 0.962,
     hitBox: [0.145, 0.662, 0.49, 0.952],
     poly: [
       [0.141, 0.71],
@@ -532,6 +608,7 @@ const OCCLUDER_SPECS: PhotoOccluderSpec[] = [
     id: 'centerPallet',
     surface: 'log',
     layer: 'mid',
+    sortV: 0.738,
     hitBox: [0.442, 0.548, 0.534, 0.738],
     poly: [
       [0.44, 0.542],
@@ -547,6 +624,7 @@ const OCCLUDER_SPECS: PhotoOccluderSpec[] = [
     id: 'rightPallet',
     surface: 'log',
     layer: 'mid',
+    sortV: 0.788,
     hitBox: [0.558, 0.642, 0.645, 0.785],
     poly: [
       [0.558, 0.64],
@@ -559,6 +637,7 @@ const OCCLUDER_SPECS: PhotoOccluderSpec[] = [
     id: 'tallInflatable',
     surface: 'bunker',
     layer: 'front',
+    sortV: 0.804,
     hitBox: [0.67, 0.506, 0.768, 0.798],
     poly: [
       [0.674, 0.538],
@@ -572,9 +651,26 @@ const OCCLUDER_SPECS: PhotoOccluderSpec[] = [
     ],
   },
   {
+    id: 'rightBackInflatable',
+    surface: 'bunker',
+    layer: 'front',
+    sortV: 0.736,
+    hitBox: [0.765, 0.598, 0.848, 0.736],
+    poly: [
+      [0.765, 0.604],
+      [0.834, 0.598],
+      [0.848, 0.618],
+      [0.844, 0.696],
+      [0.794, 0.708],
+      [0.792, 0.736],
+      [0.765, 0.736],
+    ],
+  },
+  {
     id: 'oliveCrates',
     surface: 'crate',
     layer: 'front',
+    sortV: 0.988,
     hitBox: [0.774, 0.738, 0.952, 0.988],
     poly: [
       [0.772, 0.744],
@@ -650,11 +746,6 @@ function damp(a: number, b: number, lambda: number, dt: number): number {
   return lerp(a, b, 1 - Math.exp(-lambda * dt));
 }
 
-function hash2(x: number, y: number): number {
-  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return n - Math.floor(n);
-}
-
 // ============================================================================
 // AKDAMAR LIVE PHOTO-STAGE ENGINE (60 FPS MOBILE-OPTIMIZED, ZERO BLUR/SHADOWBLUR!)
 // ============================================================================
@@ -727,6 +818,7 @@ export class AkdamarPhotoStage {
   private tapAimFiring = false;
   private queuedTapShot = false;
   private touchMoveX = 0;
+  private touchMoveY = 0;
   private touchCrouch = false;
   private touchFiring = false;
   private enemyUnderCrosshair = false;
@@ -833,8 +925,8 @@ export class AkdamarPhotoStage {
     this.resetFighters();
     this.bannerText = 'AKDAMAR ADASI · CANLI SAHA';
     this.bannerSubtext = this.isTouchOrCompact
-      ? 'Ekrana Dokun: Nişan & Ateş · ATEŞ: Otomatik Hedef · HAREKET: Yürü & Siper Al'
-      : 'A/D: Hareket · S/C: Siper Al · Fare: Nişan & Ateş · Tab: Oyuncu Değiştir';
+      ? 'HAREKET: Her Yöne Serbest Yürü · Ekrana Dokun veya ATEŞ: Nişan & Ateş · EĞİL: Siper Al'
+      : 'W/A/S/D veya Yön Tuşları: Serbest Hareket · C: Siper Al · Fare: Nişan & Ateş · Tab: Oyuncu Değiştir';
     this.bannerTimer = 3.5;
     this.emitHud();
   }
@@ -848,6 +940,9 @@ export class AkdamarPhotoStage {
     this.touchFiring = false;
     this.tapAimFiring = false;
     this.queuedTapShot = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchCrouch = false;
     this.keys.clear();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
@@ -862,6 +957,8 @@ export class AkdamarPhotoStage {
       this.touchFiring = false;
       this.tapAimFiring = false;
       this.queuedTapShot = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
       this.keys.clear();
       paintballAudio.stopNatureAmbience();
       paintballAudio.setActionMusicDucked(true);
@@ -881,11 +978,12 @@ export class AkdamarPhotoStage {
     const candidate = this.fighters.find((f) => f.spec.id === nextId);
     if (candidate && candidate.alive) {
       this.activeBlueId = nextId;
+      const [wx] = this.getWaistWorld(candidate);
       this.callouts.push({
-        x: candidate.spec.waistPivot[0] * this.stageW + candidate.dx,
-        y: candidate.spec.bbox[1] * this.stageH - 14,
+        x: wx,
+        y: this.getHeadTopY(candidate) - 18,
         vy: -32,
-        text: candidate.spec.id === 'L2' ? 'ÖN SİPER AKTİF' : 'SOL KANAT AKTİF',
+        text: candidate.spec.id === 'L2' ? 'ÖN SİPER AKTİF' : 'ARKA SİPER AKTİF',
         color: '#38BDF8',
         life: 0.9,
         maxLife: 0.9,
@@ -896,7 +994,7 @@ export class AkdamarPhotoStage {
 
   public setMoveJoystick(dx: number, dy: number): void {
     this.touchMoveX = clamp(dx, -1, 1);
-    this.touchCrouch = dy > 0.55;
+    this.touchMoveY = clamp(dy, -1, 1);
   }
 
   /**
@@ -986,7 +1084,12 @@ export class AkdamarPhotoStage {
   public triggerTouchSlide(): void {
     const active = this.getActiveHuman();
     if (active && this.gameState === 'PLAYING') {
-      this.triggerDash(active, active.vx >= 0 ? 1 : -1);
+      const mag = Math.hypot(this.touchMoveX, this.touchMoveY);
+      if (mag > 0.15) {
+        this.triggerDash(active, this.touchMoveX / mag, this.touchMoveY / mag);
+      } else {
+        this.triggerDash(active, active.vx < -10 ? -1 : active.facingDir, 0);
+      }
     }
   }
 
@@ -1005,26 +1108,56 @@ export class AkdamarPhotoStage {
   }
 
   // ============================================================================
-  // FAST NON-DESTRUCTIVE LAYER EXTRACTION (ZERO ctx.filter / ZERO shadowBlur!)
+  // UNALTERED CLEAN PLATE + CLEAN-PLATE DIFFERENCE MATTING FOR 4 FIGHTERS
   // ============================================================================
   private loadPhotoAndBuildLayers(): void {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (this.destroyed) return;
-      this.rawImg = img;
-      this.buildPhotoLayers(img);
+    const cleanImg = new Image();
+    cleanImg.crossOrigin = 'anonymous';
+
+    const fightersImg = new Image();
+    fightersImg.crossOrigin = 'anonymous';
+
+    let cleanLoaded = false;
+    let fightersLoaded = false;
+
+    const tryBuild = () => {
+      if (this.destroyed || !cleanLoaded || !fightersLoaded) return;
+      this.buildPhotoLayers(cleanImg, fightersImg);
       this.resetFighters();
       this.ready = true;
       this.emitHud();
     };
-    img.src = AKDAMAR_PHOTO_URL;
+
+    cleanImg.onload = () => {
+      if (this.destroyed) return;
+      this.rawImg = cleanImg;
+      cleanLoaded = true;
+      tryBuild();
+    };
+
+    fightersImg.onload = () => {
+      if (this.destroyed) return;
+      fightersLoaded = true;
+      tryBuild();
+    };
+
+    cleanImg.src = AKDAMAR_PHOTO_URL;
+    fightersImg.src = AKDAMAR_FIGHTERS_URL;
   }
 
-  private buildPhotoLayers(img: HTMLImageElement): void {
+  private buildPhotoLayers(cleanImg: HTMLImageElement, fightersImg: HTMLImageElement): void {
     const sw = this.stageW;
     const sh = this.stageH;
 
+    // 1. Draw the user's clean Akdamar photo 100% UNALTERED onto the stage background plate!
+    const bgCtx = this.bgCanvas.getContext('2d', { willReadFrequently: true });
+    if (!bgCtx) return;
+    bgCtx.imageSmoothingEnabled = true;
+    bgCtx.imageSmoothingQuality = 'high';
+    bgCtx.drawImage(cleanImg, 0, 0, sw, sh);
+    const cleanData = bgCtx.getImageData(0, 0, sw, sh);
+
+    // 2. Render the fighter source plate at exact matching stage resolution for clean-plate matting
     const srcCanvas = document.createElement('canvas');
     srcCanvas.width = sw;
     srcCanvas.height = sh;
@@ -1032,149 +1165,24 @@ export class AkdamarPhotoStage {
     if (!srcCtx) return;
     srcCtx.imageSmoothingEnabled = true;
     srcCtx.imageSmoothingQuality = 'high';
-    srcCtx.drawImage(img, 0, 0, sw, sh);
+    srcCtx.drawImage(fightersImg, 0, 0, sw, sh);
     const srcData = srcCtx.getImageData(0, 0, sw, sh);
 
-    // 1. Clean Background Stage Plate (1:1 original photo with seamless neighbor patch fill behind the 4 players)
-    const bgCtx = this.bgCanvas.getContext('2d', { willReadFrequently: true });
-    if (!bgCtx) return;
-    bgCtx.drawImage(srcCanvas, 0, 0);
-    for (const spec of FIGHTER_SPECS) {
-      this.inpaintFighterRegion(bgCtx, srcData, spec);
-    }
+    // 3. Extract the 4 Photorealistic Articulated Player Rigs using clean-plate difference matting
+    this.fighters = FIGHTER_SPECS.map((spec) => this.extractFighterRig(srcData, cleanData, spec));
 
-    // 2. Extract the 4 Exact Photorealistic Articulated Player Rigs
-    this.fighters = FIGHTER_SPECS.map((spec) => this.extractFighterRig(srcData, spec));
-
-    // 3. Extract Tightly Cropped Foreground Bunker Occluders (huge mobile GPU fill-rate savings!)
+    // 4. Extract ALL tightly cropped photo bunkers so the player can walk behind OR in front of any bunker!
     this.occluders.clear();
     for (const occ of OCCLUDER_SPECS) {
-      if (occ.layer !== 'front') continue;
-      this.occluders.set(occ.id, this.extractCroppedOccluder(srcCanvas, occ));
+      this.occluders.set(occ.id, this.extractCroppedOccluder(this.bgCanvas, occ));
     }
   }
 
-  private inpaintFighterRegion(
-    bgCtx: CanvasRenderingContext2D,
+  private extractFighterRig(
     srcData: ImageData,
+    cleanData: ImageData,
     spec: PhotoFighterSpec
-  ): void {
-    const sw = this.stageW;
-    const sh = this.stageH;
-    const x0 = Math.max(0, Math.floor(spec.bbox[0] * sw) - 8);
-    const y0 = Math.max(0, Math.floor(spec.bbox[1] * sh) - 8);
-    const x1 = Math.min(sw - 1, Math.ceil(spec.bbox[2] * sw) + 8);
-    const y1 = Math.min(sh - 1, Math.ceil(spec.bbox[3] * sh) + 8);
-    const bw = x1 - x0 + 1;
-    const bh = y1 - y0 + 1;
-
-    // Fast filter-free polygon mask with smooth distance feathering
-    const outerPx: Pt[] = spec.outerPoly.map(([u, v]) => [u * sw, v * sh]);
-    const bgRegion = bgCtx.getImageData(x0, y0, bw, bh);
-    const dst = bgRegion.data;
-    const src = srcData.data;
-
-    for (let ry = 0; ry < bh; ry++) {
-      const gy = y0 + ry;
-      const v = gy / sh;
-
-      let leftEdge = -1;
-      let rightEdge = -1;
-      for (let rx = 0; rx < bw; rx++) {
-        if (pointInPoly((x0 + rx) / sw, v, spec.outerPoly)) {
-          if (leftEdge === -1) leftEdge = rx;
-          rightEdge = rx;
-        }
-      }
-      if (leftEdge === -1) continue;
-
-      const padLeft = Math.max(0, leftEdge - 5);
-      const padRight = Math.min(bw - 1, rightEdge + 5);
-      const spanW = Math.max(1, padRight - padLeft);
-
-      for (let rx = padLeft; rx <= padRight; rx++) {
-        const gx = x0 + rx;
-        const inside = pointInPoly(gx / sw, v, spec.outerPoly);
-        const edgeDist = inside ? 5 : distToPolyEdgesPx(gx, gy, outerPx);
-        if (!inside && edgeDist > 4.5) continue;
-
-        const mAlpha = inside ? 1 : clamp(1 - edgeDist / 4.5, 0, 1);
-        const t = (rx - padLeft) / spanW;
-
-        let sampleAX = x0 + Math.max(0, padLeft - 8) - ((rx - padLeft) % 36);
-        let sampleAY = gy;
-        let sampleBX = x0 + Math.min(bw - 1, padRight + 8) + ((padRight - rx) % 36);
-        let sampleBY = gy;
-        let blendB = t * t * (3 - 2 * t);
-
-        if (spec.inpaintMode === 'l2') {
-          if (v >= 0.65 && v <= 0.915) {
-            const donorBaseX = Math.round(0.398 * sw);
-            const offset = ((rx - padLeft) % 72) - 36;
-            sampleAX = clamp(donorBaseX + offset, 0, sw - 1);
-            sampleAY = clamp(gy - Math.round((0.398 - gx / sw) * sh * 0.14), 0, sh - 1);
-            sampleBX = clamp(Math.round(0.185 * sw) + ((rx * 7) % 30), 0, sw - 1);
-            sampleBY = clamp(gy, 0, sh - 1);
-            blendB = t < 0.25 ? (1 - t / 0.25) * 0.45 : 0.08;
-          } else if (v > 0.915) {
-            sampleAX = clamp(Math.round(0.165 * sw) + ((rx * 5) % 40), 0, sw - 1);
-            sampleAY = clamp(gy, Math.round(0.92 * sh), sh - 1);
-            sampleBX = clamp(Math.round(0.365 * sw) + ((rx * 3) % 48), 0, sw - 1);
-            sampleBY = clamp(gy, Math.round(0.92 * sh), sh - 1);
-          } else {
-            sampleAX = clamp(Math.round(0.415 * sw) + (rx % 28), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.275 * sw) + (rx % 20), 0, sw - 1);
-            sampleBY = clamp(gy - 10, 0, sh - 1);
-            blendB = 0.25;
-          }
-        } else if (spec.inpaintMode === 'l1') {
-          if (v > 0.74) {
-            sampleAX = clamp(Math.round(0.032 * sw) + (rx % 34), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.168 * sw) + (rx % 30), 0, sw - 1);
-            if (v < 0.9) blendB = clamp((t - 0.55) / 0.45, 0, 1);
-          }
-        } else if (spec.inpaintMode === 'r1') {
-          if (v > 0.78) {
-            sampleAX = clamp(Math.round(0.535 * sw) + (rx % 40), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.735 * sw) + (rx % 34), 0, sw - 1);
-          } else if (v > 0.63) {
-            sampleAX = clamp(Math.round(0.585 * sw) + (rx % 24), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.692 * sw) + (rx % 22), 0, sw - 1);
-          }
-        } else if (spec.inpaintMode === 'r2') {
-          if (v < 0.75) {
-            sampleAX = clamp(Math.round(0.785 * sw) - (rx % 26), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.962 * sw) + (rx % 20), 0, sw - 1);
-          } else {
-            sampleAX = clamp(Math.round(0.96 * sw) + (rx % 20), 0, sw - 1);
-            sampleBX = clamp(Math.round(0.985 * sw) - (rx % 16), 0, sw - 1);
-          }
-        }
-
-        sampleAX = clamp(Math.round(sampleAX), 0, sw - 1);
-        sampleAY = clamp(Math.round(sampleAY), 0, sh - 1);
-        sampleBX = clamp(Math.round(sampleBX), 0, sw - 1);
-        sampleBY = clamp(Math.round(sampleBY), 0, sh - 1);
-
-        const idxA = (sampleAY * sw + sampleAX) * 4;
-        const idxB = (sampleBY * sw + sampleBX) * 4;
-        const outIdx = (ry * bw + rx) * 4;
-        const n = (hash2(gx * 0.7, gy * 0.7) - 0.5) * 6;
-
-        const rFill = clamp(lerp(src[idxA], src[idxB], blendB) + n, 0, 255);
-        const gFill = clamp(lerp(src[idxA + 1], src[idxB + 1], blendB) + n, 0, 255);
-        const bFill = clamp(lerp(src[idxA + 2], src[idxB + 2], blendB) + n, 0, 255);
-
-        dst[outIdx] = Math.round(lerp(dst[outIdx], rFill, mAlpha));
-        dst[outIdx + 1] = Math.round(lerp(dst[outIdx + 1], gFill, mAlpha));
-        dst[outIdx + 2] = Math.round(lerp(dst[outIdx + 2], bFill, mAlpha));
-      }
-    }
-
-    bgCtx.putImageData(bgRegion, x0, y0);
-  }
-
-  private extractFighterRig(srcData: ImageData, spec: PhotoFighterSpec): FighterRuntime {
+  ): FighterRuntime {
     const sw = this.stageW;
     const sh = this.stageH;
     const pad = 8;
@@ -1196,8 +1204,9 @@ export class AkdamarPhotoStage {
     const outImg = fCtx.createImageData(bw, bh);
     const out = outImg.data;
     const src = srcData.data;
+    const clean = cleanData.data;
 
-    // Sample rim background colors right outside outer polygon
+    // Sample rim background colors right outside outer polygon as fallback where foreground bunkers match fighter shadows
     const rimBgSamples: Array<[number, number, number, number, number]> = [];
     const cx = spec.waistPivot[0] * sw;
     const cy = spec.waistPivot[1] * sh;
@@ -1243,6 +1252,13 @@ export class AkdamarPhotoStage {
           const dOut = distToPolyEdgesPx(gx, gy, outerPx);
           const dIn = distToPolyEdgesPx(gx, gy, innerPx);
 
+          // Exact pixel difference against the clean player-free background plate
+          const cleanDiff = Math.hypot(
+            r - clean[sIdx],
+            g - clean[sIdx + 1],
+            b - clean[sIdx + 2]
+          );
+
           let bestDist = Infinity;
           let bgR = 160;
           let bgG = 160;
@@ -1258,11 +1274,12 @@ export class AkdamarPhotoStage {
             }
           }
 
-          const colorDiff = Math.hypot(r - bgR, g - bgG, b - bgB);
-          const geoFade = clamp(dOut / 4.5, 0, 1);
-          const coreProx = clamp(1 - dIn / 20.0, 0, 1);
-          const colorKeep = clamp((colorDiff - 20) / 38, 0, 1);
-          alpha = Math.round(clamp(geoFade * Math.max(coreProx * 0.92, colorKeep), 0, 1) * 255);
+          const rimDiff = Math.hypot(r - bgR, g - bgG, b - bgB);
+          const effectiveDiff = Math.max(cleanDiff * 1.15, rimDiff * 0.92);
+          const geoFade = clamp(dOut / 3.8, 0, 1);
+          const coreProx = clamp(1 - dIn / 18.0, 0, 1);
+          const colorKeep = clamp((effectiveDiff - 18) / 34, 0, 1);
+          alpha = Math.round(clamp(geoFade * Math.max(coreProx * 0.9, colorKeep), 0, 1) * 255);
         }
 
         if (alpha > 4) {
@@ -1345,16 +1362,57 @@ export class AkdamarPhotoStage {
       tCtx.fillRect(0, 0, Math.max(0, sx - cutOffset), waistLocalY - 8);
     }
 
+    // Normalize Red source sprites (which face left in photo) into canonical right-facing space
+    // so renderArticulatedFighter explicitly uses scaleX(1) for Blue and scaleX(-1) for Red!
+    const flipCanvasH = (srcC: HTMLCanvasElement): HTMLCanvasElement => {
+      const dstC = document.createElement('canvas');
+      dstC.width = srcC.width;
+      dstC.height = srcC.height;
+      const dCtx = dstC.getContext('2d')!;
+      dCtx.translate(srcC.width, 0);
+      dCtx.scale(-1, 1);
+      dCtx.drawImage(srcC, 0, 0);
+      return dstC;
+    };
+
+    const isRed = spec.team === 'red';
+    const finalLegs = isRed ? flipCanvasH(legsCanvas) : legsCanvas;
+    const finalTorso = isRed ? flipCanvasH(torsoCanvas) : torsoCanvas;
+    const finalWeapon = isRed ? flipCanvasH(weaponCanvas) : weaponCanvas;
+
+    const rawFootX = spec.footPivot[0] * sw - x0;
+    const rawWaistX = spec.waistPivot[0] * sw - x0;
+    const rawShoulderX = spec.shoulderPivot[0] * sw - x0;
+
+    const footLocalX = isRed ? bw - rawFootX : rawFootX;
+    const footLocalY = spec.footPivot[1] * sh - y0;
+    const waistLocalX = isRed ? bw - rawWaistX : rawWaistX;
+    const waistLocalYOut = spec.waistPivot[1] * sh - y0;
+    const shoulderLocalX = isRed ? bw - rawShoulderX : rawShoulderX;
+    const shoulderLocalY = spec.shoulderPivot[1] * sh - y0;
+
     const hopper = getUpgradedHopper(this.profile.upgrades);
+    const initialDx = (spec.spawnU - spec.footPivot[0]) * sw;
     return {
       spec,
-      legsCanvas,
-      torsoCanvas,
-      weaponCanvas,
+      legsCanvas: finalLegs,
+      torsoCanvas: finalTorso,
+      weaponCanvas: finalWeapon,
+      footLocalX,
+      footLocalY,
+      waistLocalX,
+      waistLocalY: waistLocalYOut,
+      shoulderLocalX,
+      shoulderLocalY,
       originX: x0,
       originY: y0,
-      dx: 0,
+      x: spec.spawnU * sw,
+      y: spec.footTargetV * sh,
+      dx: initialDx,
+      footV: spec.footTargetV,
       vx: 0,
+      vy: 0,
+      facingDir: spec.team === 'blue' ? 1 : -1,
       crouchAmt: 0,
       crouching: false,
       aimAngle: 0,
@@ -1368,6 +1426,7 @@ export class AkdamarPhotoStage {
       dashTimer: 0,
       dashCooldown: 0,
       dashDir: 1,
+      dashDirY: 0,
       hp: 3,
       maxHp: 3,
       alive: true,
@@ -1428,16 +1487,55 @@ export class AkdamarPhotoStage {
     return { spec: occ, canvas: out, x: x0, y: y0 };
   }
 
+  /**
+   * Hard 2D horizontal zone clamping:
+   * - Blue Team strictly inside [10%..35%] of canvas width
+   * - Red Team strictly inside [65%..92%] of canvas width
+   * - Center zone [35%..65%] is strictly prohibited for ALL players
+   */
+  private getFighterDxBounds(f: FighterRuntime): [number, number] {
+    const sw = this.stageW;
+    const baseU = f.spec.footPivot[0];
+    const teamMinU = f.spec.team === 'blue' ? BLUE_ZONE_MIN_U : RED_ZONE_MIN_U;
+    const teamMaxU = f.spec.team === 'blue' ? BLUE_ZONE_MAX_U : RED_ZONE_MAX_U;
+    const minU = Math.max(teamMinU, f.spec.zoneMinU);
+    const maxU = Math.min(teamMaxU, f.spec.zoneMaxU);
+    return [(minU - baseU) * sw, (maxU - baseU) * sw];
+  }
+
+  private clampFighterDx(f: FighterRuntime, candidateDx: number): number {
+    const sw = this.stageW;
+    const baseU = f.spec.footPivot[0];
+    const [minDxPx, maxDxPx] = this.getFighterDxBounds(f);
+    let clampedDx = clamp(candidateDx, minDxPx, maxDxPx);
+    const resultU = baseU + clampedDx / sw;
+    if (resultU > CENTER_BAN_MIN_U && resultU < CENTER_BAN_MAX_U) {
+      const safeU = f.spec.team === 'blue' ? BLUE_ZONE_MAX_U : RED_ZONE_MIN_U;
+      clampedDx = (safeU - baseU) * sw;
+    }
+    return clampedDx;
+  }
+
   private resetFighters(): void {
     const hopper = getUpgradedHopper(this.profile.upgrades);
     const weaponSpec = WEAPONS[this.profile.equippedWeapon] ?? WEAPONS.standard;
     const playerMaxAmmo = Math.round(hopper * (weaponSpec.ammoMult ?? 1));
 
-    for (const f of this.fighters) {
-      f.dx = 0;
+    const sw = this.stageW;
+    for (let idx = 0; idx < this.fighters.length; idx++) {
+      const f = this.fighters[idx];
+      // Strictly spawn Blue in [10%..35%] and Red in [65%..92%], each behind their own distinct bunker
+      const startDx = this.clampFighterDx(f, (f.spec.spawnU - f.spec.footPivot[0]) * sw);
+      const isBot = f.spec.id !== this.activeBlueId;
+      f.dx = startDx;
+      f.footV = f.spec.footTargetV;
+      f.x = f.spec.footPivot[0] * sw + startDx;
+      f.y = f.footV * this.stageH;
       f.vx = 0;
-      f.crouchAmt = 0;
-      f.crouching = false;
+      f.vy = 0;
+      f.facingDir = f.spec.team === 'blue' ? 1 : -1;
+      f.crouchAmt = isBot ? 1.0 : 0;
+      f.crouching = isBot;
       f.aimAngle = 0;
       f.targetAimAngle = 0;
       f.recoil = 0;
@@ -1446,6 +1544,8 @@ export class AkdamarPhotoStage {
       f.flinch = 0;
       f.dashTimer = 0;
       f.dashCooldown = 0;
+      f.dashDir = 1;
+      f.dashDirY = 0;
       f.hp = f.maxHp;
       f.alive = true;
       f.respawnTimer = 0;
@@ -1453,13 +1553,14 @@ export class AkdamarPhotoStage {
       f.maxAmmo = f.spec.team === 'blue' ? playerMaxAmmo : BASE_HOPPER_SIZE;
       f.ammo = f.maxAmmo;
       f.reloadTimer = 0;
-      f.fireCooldown = 0.2 + Math.random() * 0.3;
+      f.fireCooldown = 0.25 + Math.random() * 0.35;
       f.stains = [];
-      f.aiState = f.spec.id === 'R2' ? 'cover' : 'peek';
-      f.aiTimer = 0.8 + Math.random() * 1.2;
-      f.aiTargetDx = 0;
+      // Bots start tucked behind their own bunker and peek on staggered 2-3s intervals
+      f.aiState = 'cover';
+      f.aiTimer = 0.75 + idx * 0.62 + Math.random() * 0.45;
+      f.aiTargetDx = startDx;
       f.aiBurst = 2 + Math.floor(Math.random() * 3);
-      f.aiShotDelay = 0.5 + Math.random() * 0.6;
+      f.aiShotDelay = 0.35 + Math.random() * 0.35;
     }
   }
 
@@ -1470,7 +1571,7 @@ export class AkdamarPhotoStage {
   }
 
   /**
-   * Finds the closest living opponent (preferring an exposed/non-crouched enemy first!)
+   * Finds the closest living opponent (strongly preferring an exposed/peeking enemy!)
    * and steers aim smoothly (or immediately) onto them when firing with ATEŞ without manual aim.
    */
   private aimAtNearestEnemy(snapImmediate: boolean): void {
@@ -1485,8 +1586,9 @@ export class AkdamarPhotoStage {
       if (!f.alive || f.spec.team === active.spec.team) continue;
       const [tx, ty] = this.getTargetCenter(f);
       const dist = Math.hypot(tx - sx, ty - sy);
-      // Slightly prefer exposed enemies over fully crouched ones
-      const score = dist + f.crouchAmt * this.stageW * 0.14;
+      // Strongly prefer peeking/exposed enemies over ones hidden behind cover
+      const hiddenPenalty = (f.crouchAmt > 0.45 ? 0.38 : f.crouchAmt * 0.22) * this.stageW;
+      const score = dist + hiddenPenalty;
       if (score < bestScore) {
         bestScore = score;
         best = f;
@@ -1512,9 +1614,11 @@ export class AkdamarPhotoStage {
     snapImmediate: boolean
   ): void {
     const [sx, sy] = this.getShoulderWorld(f);
-    const aimDx = Math.max(38, (tx - sx) * f.spec.facing);
+    const facingScaleX = f.facingDir;
+    const aimForward = Math.max(42, (tx - sx) * facingScaleX);
     const aimDy = ty - sy;
-    const angle = clamp(Math.atan2(aimDy, aimDx) * f.spec.facing, -0.62, 0.56);
+    // Canonical elevation angle (negative = aim up, positive = aim down); scaleX(-1) mirrors cleanly!
+    const angle = clamp(Math.atan2(aimDy, aimForward), -0.58, 0.52);
     f.targetAimAngle = angle;
     if (snapImmediate) {
       f.aimAngle = angle;
@@ -1564,6 +1668,15 @@ export class AkdamarPhotoStage {
     }
     if (this.gameState !== 'PLAYING') return;
 
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
+
     this.keys.add(e.code);
 
     if (e.code === 'Tab') {
@@ -1580,15 +1693,18 @@ export class AkdamarPhotoStage {
       e.preventDefault();
       const active = this.getActiveHuman();
       if (active) {
-        const dir =
-          this.keys.has('KeyA') || this.keys.has('ArrowLeft')
-            ? -1
-            : this.keys.has('KeyD') || this.keys.has('ArrowRight')
-              ? 1
-              : active.vx < -10
-                ? -1
-                : 1;
-        this.triggerDash(active, dir);
+        let dx = 0;
+        let dy = 0;
+        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
+        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+        if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dy -= 1;
+        if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dy += 1;
+        const mag = Math.hypot(dx, dy);
+        if (mag > 0.01) {
+          this.triggerDash(active, dx / mag, dy / mag);
+        } else {
+          this.triggerDash(active, active.vx < -10 ? -1 : active.facingDir, 0);
+        }
       }
     }
   };
@@ -1640,6 +1756,8 @@ export class AkdamarPhotoStage {
     this.touchFiring = false;
     this.tapAimFiring = false;
     this.queuedTapShot = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
   };
 
   private bindEvents(): void {
@@ -1787,8 +1905,18 @@ export class AkdamarPhotoStage {
         f.ammo = f.maxAmmo;
         f.reloadTimer = 0;
         f.stains = [];
-        f.dx = f.spec.facing > 0 ? f.spec.minDx * sw * 0.5 : f.spec.maxDx * sw * 0.5;
-        f.crouchAmt = 0.8;
+        f.dx = this.clampFighterDx(f, (f.spec.spawnU - f.spec.footPivot[0]) * sw);
+        f.footV = f.spec.footTargetV;
+        f.x = f.spec.footPivot[0] * sw + f.dx;
+        f.y = f.footV * this.stageH;
+        f.vx = 0;
+        f.vy = 0;
+        f.facingDir = f.spec.team === 'blue' ? 1 : -1;
+        f.aiTargetDx = f.dx;
+        f.aiState = 'cover';
+        f.aiTimer = 2.0 + Math.random() * 1.0;
+        f.crouchAmt = 1.0;
+        f.crouching = !isHumanControlled;
         f.spawnProtect = 1.6;
         if (isHumanControlled) {
           paintballAudio.playRespawn();
@@ -1805,46 +1933,71 @@ export class AkdamarPhotoStage {
       }
     }
 
-    const minDxPx = f.spec.minDx * sw;
-    const maxDxPx = f.spec.maxDx * sw;
+    const sh = this.stageH;
     const speedScale = sw / 1920;
 
     if (isHumanControlled) {
+      // ======================================================================
+      // CLEAN FROM-SCRATCH FREE MOVEMENT: Direct player.x & player.y updates!
+      // ZERO cover lock, ZERO zone lock — only screen edge clamping!
+      // ======================================================================
+      let moveX = this.touchMoveX;
+      let moveY = this.touchMoveY;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveY -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveY += 1;
+
+      const moveMag = Math.hypot(moveX, moveY);
+      if (moveMag > 1) {
+        moveX /= moveMag;
+        moveY /= moveMag;
+      }
+
       const speedMult =
         (WEAPONS[this.profile.equippedWeapon]?.moveSpeedMult ?? 1) *
         (1 + this.profile.upgrades.moveSpeed * 0.08);
-      const baseSpeed = 235 * speedScale * speedMult;
+      const baseSpeed = 420 * speedScale * speedMult;
 
-      let moveInput = this.touchMoveX;
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveInput -= 1;
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveInput += 1;
-      moveInput = clamp(moveInput, -1, 1);
-
-      const wantCrouch =
-        this.touchCrouch ||
-        this.keys.has('KeyS') ||
-        this.keys.has('ArrowDown') ||
-        this.keys.has('KeyC') ||
-        this.keys.has('ControlLeft');
-      const wantPopUp = this.keys.has('KeyW') || this.keys.has('ArrowUp');
-      f.crouching = wantCrouch && !wantPopUp;
+      f.crouching =
+        this.touchCrouch || this.keys.has('KeyC') || this.keys.has('ControlLeft');
 
       if (f.dashTimer > 0) {
-        f.vx = f.dashDir * baseSpeed * 2.1;
+        f.vx = f.dashDir * baseSpeed * 1.85;
+        f.vy = f.dashDirY * baseSpeed * 1.85;
       } else {
-        const targetVx = moveInput * baseSpeed * (f.crouching ? 0.55 : 1.0);
-        f.vx = damp(f.vx, targetVx, 14, dt);
+        const activeSpeed = f.crouching ? baseSpeed * 0.65 : baseSpeed;
+        f.vx = moveX * activeSpeed;
+        f.vy = moveY * activeSpeed;
       }
 
-      f.dx = clamp(f.dx + f.vx * dt, minDxPx, maxDxPx);
+      // Direct X and Y position update — clamped ONLY to keep player inside the screen!
+      const marginX = 28 * speedScale;
+      const marginTop = 64 * (sh / 1072);
+      const marginBottom = 12 * (sh / 1072);
+      f.x = clamp(f.x + f.vx * dt, marginX, sw - marginX);
+      f.y = clamp(f.y + f.vy * dt, marginTop, sh - marginBottom);
+
+      // Keep derived fields in sync
+      f.dx = f.x - f.spec.footPivot[0] * sw;
+      f.footV = f.y / sh;
 
       const wantsFire =
         this.mouseDown || this.touchFiring || this.tapAimFiring || this.queuedTapShot;
 
-      // If firing via ATEŞ button without manual aim, continuously auto-track nearest alive enemy!
       if (this.touchFiring && this.manualAimTimer <= 0 && !this.tapAimFiring) {
         this.aimAtNearestEnemy(false);
-      } else {
+      }
+
+      // Turn player naturally left/right toward movement or aim direction
+      const [shoulderX] = this.getShoulderWorld(f);
+      if (this.mouseStageX < shoulderX - 20 * speedScale) {
+        f.facingDir = -1;
+      } else if (this.mouseStageX > shoulderX + 20 * speedScale) {
+        f.facingDir = 1;
+      }
+
+      if (!(this.touchFiring && this.manualAimTimer <= 0 && !this.tapAimFiring)) {
         this.orientFighterTowardPoint(f, this.mouseStageX, this.mouseStageY, false);
       }
 
@@ -1858,50 +2011,51 @@ export class AkdamarPhotoStage {
         }
       }
     } else {
+      // AI Bots hold their assigned bunker cover and peek every 2-3 seconds
+      const coverAnchorDx = this.clampFighterDx(f, (f.spec.spawnU - f.spec.footPivot[0]) * sw);
+      const peekAnchorDx = this.clampFighterDx(f, (f.spec.peekU - f.spec.footPivot[0]) * sw);
+      f.facingDir = f.spec.team === 'blue' ? 1 : -1;
+      f.footV = damp(f.footV, f.spec.footTargetV, 4.5, dt);
+      f.vy = 0;
+
       f.aiTimer -= dt;
       f.aiShotDelay -= dt;
 
       if (f.ammo <= 0 && f.reloadTimer <= 0) {
         this.startReload(f, false);
         f.aiState = 'cover';
-        f.aiTimer = 1.6;
+        f.aiTimer = 2.0 + Math.random() * 0.9;
+        f.aiTargetDx = coverAnchorDx;
       }
 
       if (f.aiTimer <= 0) {
-        const roll = Math.random();
         if (f.reloadTimer > 0) {
           f.aiState = 'cover';
-          f.aiTimer = 1.2;
+          f.aiTimer = 1.6;
+          f.aiTargetDx = coverAnchorDx;
         } else if (f.aiState === 'cover') {
-          f.aiState = roll < 0.65 ? 'peek' : 'strafe';
-          f.aiTimer = 1.15 + Math.random() * 1.45;
+          f.aiState = 'peek';
+          f.aiTimer = 1.35 + Math.random() * 0.55;
           f.aiBurst = 2 + Math.floor(Math.random() * 3);
-          f.aiTargetDx = lerp(minDxPx, maxDxPx, 0.18 + Math.random() * 0.64);
-        } else if (roll < 0.42) {
-          f.aiState = 'cover';
-          f.aiTimer = 0.9 + Math.random() * 1.2;
-          f.aiTargetDx =
-            f.spec.id === 'R1'
-              ? maxDxPx * 0.72
-              : f.spec.id === 'R2'
-                ? 0
-                : f.spec.id === 'L1'
-                  ? minDxPx * 0.45
-                  : 0;
+          f.aiShotDelay = 0.28 + Math.random() * 0.16;
+          const jitter = (Math.random() - 0.5) * sw * 0.022;
+          f.aiTargetDx = this.clampFighterDx(f, peekAnchorDx + jitter);
         } else {
-          f.aiState = 'strafe';
-          f.aiTimer = 1.1 + Math.random() * 1.3;
-          f.aiBurst = 2 + Math.floor(Math.random() * 3);
-          f.aiTargetDx = lerp(minDxPx, maxDxPx, 0.12 + Math.random() * 0.76);
+          f.aiState = 'cover';
+          f.aiTimer = 2.0 + Math.random() * 1.0;
+          f.aiTargetDx = coverAnchorDx;
         }
       }
 
       f.crouching = f.aiState === 'cover' || f.reloadTimer > 0;
       const diffX = f.aiTargetDx - f.dx;
-      const maxBotV = 175 * speedScale;
-      const desiredVx = Math.abs(diffX) > 5 ? clamp(diffX * 3.2, -maxBotV, maxBotV) : 0;
-      f.vx = damp(f.vx, desiredVx, 8, dt);
-      f.dx = clamp(f.dx + f.vx * dt, minDxPx, maxDxPx);
+      const maxBotV = 155 * speedScale;
+      const desiredVx = Math.abs(diffX) > 3 ? clamp(diffX * 4.2, -maxBotV, maxBotV) : 0;
+
+      f.vx = damp(f.vx, desiredVx, 10, dt);
+      f.dx = this.clampFighterDx(f, f.dx + f.vx * dt);
+      f.x = f.spec.footPivot[0] * sw + f.dx;
+      f.y = f.footV * sh;
 
       const enemies = this.fighters.filter((o) => o.spec.team !== f.spec.team && o.alive);
       const target =
@@ -1911,14 +2065,15 @@ export class AkdamarPhotoStage {
 
       if (target) {
         const [tx, ty] = this.getTargetCenter(target);
-        // Back-row support (L1, R2) aims slightly higher so shots arc cleanly over front teammates across the arena
-        const isBackSupport = f.spec.id === 'L1' || f.spec.id === 'R2';
-        const aimY = isBackSupport ? ty - this.stageH * 0.075 : ty;
+        const aimY = ty - this.stageH * 0.045;
         this.orientFighterTowardPoint(f, tx, aimY, false);
 
+        const reachedPeekPos = Math.abs(f.dx - f.aiTargetDx) < sw * 0.032;
         if (
+          f.aiState === 'peek' &&
           !f.crouching &&
-          f.crouchAmt < 0.35 &&
+          f.crouchAmt < 0.28 &&
+          reachedPeekPos &&
           f.reloadTimer <= 0 &&
           f.fireCooldown <= 0 &&
           f.aiShotDelay <= 0 &&
@@ -1927,10 +2082,10 @@ export class AkdamarPhotoStage {
           this.fireFighter(f, false, isTitleDemo);
           f.aiBurst--;
           f.aiShotDelay = isTitleDemo
-            ? 0.48 + Math.random() * 0.55
-            : 0.25 + Math.random() * 0.28;
+            ? 0.44 + Math.random() * 0.35
+            : 0.24 + Math.random() * 0.24;
           if (f.aiBurst <= 0) {
-            f.aiShotDelay = isTitleDemo ? 1.15 : 0.75 + Math.random() * 0.65;
+            f.aiTimer = Math.min(f.aiTimer, 0.24);
           }
         }
       } else {
@@ -1941,7 +2096,7 @@ export class AkdamarPhotoStage {
     f.crouchAmt = damp(f.crouchAmt, f.crouching ? 1 : 0, 11, dt);
     f.aimAngle = damp(f.aimAngle, f.targetAimAngle, 16, dt);
 
-    const spd = Math.abs(f.vx);
+    const spd = Math.hypot(f.vx, f.vy * 1.45);
     if (spd > 12 * speedScale) {
       const prevSin = Math.sin(f.walkPhase);
       f.walkPhase += dt * (4.6 + (spd / speedScale) * 0.032);
@@ -1951,9 +2106,10 @@ export class AkdamarPhotoStage {
     }
   }
 
-  private triggerDash(f: FighterRuntime, dir: number): void {
+  private triggerDash(f: FighterRuntime, dirX: number, dirY = 0): void {
     if (f.dashCooldown > 0 || !f.alive) return;
-    f.dashDir = dir >= 0 ? 1 : -1;
+    f.dashDir = dirX;
+    f.dashDirY = dirY;
     f.dashTimer = 0.22;
     f.dashCooldown = 1.85;
     paintballAudio.playSlide();
@@ -2010,12 +2166,14 @@ export class AkdamarPhotoStage {
           : '#FDBA74';
 
     const scale = this.stageW / 1920;
+    const facingScaleX = f.facingDir;
     const [mx, my] = this.getMuzzleWorld(f);
     const isBackSupport = !isHuman && (f.spec.id === 'L1' || f.spec.id === 'R2');
-    const loftOffset = isBackSupport ? -0.065 * f.spec.facing : 0;
-    const baseAngle = (f.spec.facing > 0 ? f.aimAngle : Math.PI + f.aimAngle) + loftOffset;
+    const loftOffset = isBackSupport ? -0.07 : -0.025;
+    const elevAngle = f.aimAngle + loftOffset;
+    const baseAngle = facingScaleX > 0 ? elevAngle : Math.PI - elevAngle;
     const pellets = isHuman ? wSpec.pellets : 1;
-    const speed = (isHuman ? 1560 * (wSpec.projectileSpeed / 920) : isBackSupport ? 1360 : 1240) * scale;
+    const speed = (isHuman ? 1620 * (wSpec.projectileSpeed / 920) : isBackSupport ? 1420 : 1320) * scale;
 
     for (let i = 0; i < pellets; i++) {
       const spread = isHuman
@@ -2035,7 +2193,7 @@ export class AkdamarPhotoStage {
         damage: isHuman ? Math.max(1, Math.round(wSpec.damage)) : 1,
         color: paintColor,
         highlight: paintLight,
-        life: 1.65,
+        life: 1.9,
       });
     }
 
@@ -2062,7 +2220,7 @@ export class AkdamarPhotoStage {
   private updateProjectiles(dt: number, isTitleDemo: boolean): void {
     const sw = this.stageW;
     const sh = this.stageH;
-    const grav = 285 * (sh / 1072);
+    const grav = 225 * (sh / 1072);
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
@@ -2081,7 +2239,7 @@ export class AkdamarPhotoStage {
       const u = p.x / sw;
       const v = p.y / sh;
 
-      // 1. Check collision against foreground bunkers in the photo
+      // 1. Check collision against bunkers in the photo
       let hitBunker: PhotoOccluderSpec | null = null;
       for (const occ of OCCLUDER_SPECS) {
         if (
@@ -2090,8 +2248,17 @@ export class AkdamarPhotoStage {
           v >= occ.hitBox[1] &&
           v <= occ.hitBox[3]
         ) {
+          // Allow standing peek shots to clear immediate cover lip cleanly right after firing
           const shooter = this.fighters.find((f) => f.spec.id === p.ownerId);
-          if (shooter && shooter.spec.coverOccluderId === occ.id && p.life > 1.56) {
+          const bunkerCenterU = (occ.hitBox[0] + occ.hitBox[2]) * 0.5;
+          const shooterU = shooter ? shooter.spec.footPivot[0] + shooter.dx / sw : -1;
+          const isImmediateCover =
+            shooter &&
+            p.life > 1.72 &&
+            !shooter.crouching &&
+            shooter.crouchAmt < 0.35 &&
+            (Math.abs(shooterU - bunkerCenterU) < 0.18 || shooter.spec.coverOccluderId === occ.id);
+          if (isImmediateCover) {
             continue;
           }
           if (pointInPoly(u, v, occ.poly)) {
@@ -2150,9 +2317,11 @@ export class AkdamarPhotoStage {
     victim.flinch = 1.0;
 
     const [wx, wy] = this.getWaistWorld(victim);
+    const facingScaleX = victim.facingDir;
+    const S = this.getFighterScale(victim);
     victim.stains.push({
-      lx: clamp(proj.x - wx, -52 * scale, 52 * scale),
-      ly: clamp(proj.y - wy, -105 * scale, 90 * scale),
+      lx: clamp(((proj.x - wx) * facingScaleX) / S, -52 * scale, 52 * scale),
+      ly: clamp((proj.y - wy) / S, -105 * scale, 90 * scale),
       r: (11 + Math.random() * 9) * scale,
       color: proj.color,
       highlight: proj.highlight,
@@ -2162,6 +2331,16 @@ export class AkdamarPhotoStage {
     if (isTitleDemo || victim.spawnProtect > 0) return;
 
     victim.hp = Math.max(0, victim.hp - proj.damage);
+    // Tactical reaction: if a bot takes a hit while peeking and survives, duck right back behind cover!
+    if (victim.hp > 0 && !isHumanVictim && victim.aiState === 'peek') {
+      victim.aiState = 'cover';
+      victim.aiTimer = 2.0 + Math.random() * 0.9;
+      victim.crouching = true;
+      victim.aiTargetDx = this.clampFighterDx(
+        victim,
+        (victim.spec.spawnU - victim.spec.footPivot[0]) * this.stageW
+      );
+    }
 
     if (isHumanShooter) {
       this.playerHits++;
@@ -2276,56 +2455,100 @@ export class AkdamarPhotoStage {
   }
 
   // ============================================================================
-  // GEOMETRY QUERIES
+  // GEOMETRY QUERIES (DYNAMIC 2.5D PERSPECTIVE SCALING BY footV)
   // ============================================================================
+  private getFighterScale(f: FighterRuntime): number {
+    if (f.spec.id === this.activeBlueId || Math.abs(f.footV - f.spec.footTargetV) > 0.004) {
+      return computePerspectiveScale(f.footV);
+    }
+    return f.spec.renderScale;
+  }
+
+  private getFootWorld(f: FighterRuntime): [number, number] {
+    return [f.x, f.y];
+  }
+
   private getCrouchOffsetY(f: FighterRuntime): number {
-    return f.crouchAmt * f.spec.crouchDropFrac * this.stageH;
+    return f.crouchAmt * f.spec.crouchDropFrac * this.stageH * this.getFighterScale(f);
   }
 
   private getWaistWorld(f: FighterRuntime): [number, number] {
     const scale = this.stageW / 1920;
-    const bob = Math.abs(Math.sin(f.walkPhase)) * Math.min(1, Math.abs(f.vx) / (140 * scale)) * 5 * scale;
+    const S = this.getFighterScale(f);
+    const flipSign = f.spec.facing * f.facingDir;
+    const [footX, footY] = this.getFootWorld(f);
+    const moveSpd = Math.min(1, Math.hypot(f.vx, f.vy * 1.4) / (140 * scale));
+    const bob = Math.abs(Math.sin(f.walkPhase)) * moveSpd * 5 * scale * S;
     return [
-      f.spec.waistPivot[0] * this.stageW + f.dx,
-      f.spec.waistPivot[1] * this.stageH + this.getCrouchOffsetY(f) - bob,
+      footX + (f.spec.waistPivot[0] - f.spec.footPivot[0]) * this.stageW * S * flipSign,
+      footY + (f.spec.waistPivot[1] - f.spec.footPivot[1]) * this.stageH * S + this.getCrouchOffsetY(f) - bob,
     ];
   }
 
   private getShoulderWorld(f: FighterRuntime): [number, number] {
     const scale = this.stageW / 1920;
-    const bob = Math.abs(Math.sin(f.walkPhase)) * Math.min(1, Math.abs(f.vx) / (140 * scale)) * 5 * scale;
-    const breath = Math.sin(f.breathPhase) * 2 * scale;
+    const S = this.getFighterScale(f);
+    const flipSign = f.spec.facing * f.facingDir;
+    const [footX, footY] = this.getFootWorld(f);
+    const moveSpd = Math.min(1, Math.hypot(f.vx, f.vy * 1.4) / (140 * scale));
+    const bob = Math.abs(Math.sin(f.walkPhase)) * moveSpd * 5 * scale * S;
+    const breath = Math.sin(f.breathPhase) * 2 * scale * S;
     return [
-      f.spec.shoulderPivot[0] * this.stageW + f.dx,
-      f.spec.shoulderPivot[1] * this.stageH + this.getCrouchOffsetY(f) - bob + breath,
+      footX + (f.spec.shoulderPivot[0] - f.spec.footPivot[0]) * this.stageW * S * flipSign,
+      footY +
+        (f.spec.shoulderPivot[1] - f.spec.footPivot[1]) * this.stageH * S +
+        this.getCrouchOffsetY(f) -
+        bob +
+        breath,
     ];
+  }
+
+  private getHeadTopY(f: FighterRuntime): number {
+    const scale = this.stageW / 1920;
+    const S = this.getFighterScale(f);
+    const [, footY] = this.getFootWorld(f);
+    const moveSpd = Math.min(1, Math.hypot(f.vx, f.vy * 1.4) / (160 * scale));
+    const stepBob = Math.abs(Math.cos(f.walkPhase)) * moveSpd * 6 * scale * S;
+    return (
+      footY +
+      (f.spec.bbox[1] - f.spec.footPivot[1]) * this.stageH * S +
+      this.getCrouchOffsetY(f) -
+      stepBob
+    );
   }
 
   private getMuzzleWorld(f: FighterRuntime): [number, number] {
     const scale = this.stageW / 1920;
+    const S = this.getFighterScale(f);
+    const facingScaleX = f.facingDir;
     const [sx, sy] = this.getShoulderWorld(f);
-    const localDx = (f.spec.muzzleTip[0] - f.spec.shoulderPivot[0]) * this.stageW;
-    const localDy = (f.spec.muzzleTip[1] - f.spec.shoulderPivot[1]) * this.stageH;
+    const localDx = Math.abs(f.spec.muzzleTip[0] - f.spec.shoulderPivot[0]) * this.stageW * S;
+    const localDy = (f.spec.muzzleTip[1] - f.spec.shoulderPivot[1]) * this.stageH * S;
     const cos = Math.cos(f.aimAngle);
     const sin = Math.sin(f.aimAngle);
     const rx = localDx * cos - localDy * sin;
     const ry = localDx * sin + localDy * cos;
-    return [sx + rx - f.recoil * 10 * scale * f.spec.facing, sy + ry];
+    return [sx + (rx - f.recoil * 10 * scale * S) * facingScaleX, sy + ry];
   }
 
   private getTargetCenter(f: FighterRuntime): [number, number] {
     const [sx, sy] = this.getShoulderWorld(f);
-    return [sx, sy + 20 * (this.stageH / 1072)];
+    return [sx, sy + 14 * (this.stageH / 1072) * this.getFighterScale(f)];
   }
 
   private isPointOnFighter(sx: number, sy: number, f: FighterRuntime): boolean {
     if (!f.alive) return false;
+    const S = this.getFighterScale(f);
+    const flipSign = f.spec.facing * f.facingDir;
+    const [footX, footY] = this.getFootWorld(f);
     const dropY = this.getCrouchOffsetY(f);
-    const padX = 16 * (this.stageW / 1920);
-    const x0 = f.spec.bbox[0] * this.stageW + f.dx + padX;
-    const x1 = f.spec.bbox[2] * this.stageW + f.dx - padX;
-    const y0 = f.spec.bbox[1] * this.stageH + dropY + 6;
-    const y1 = f.spec.bbox[3] * this.stageH + dropY * 0.45 - 8;
+    const padX = 14 * (this.stageW / 1920) * S;
+    const rawX0 = footX + (f.spec.bbox[0] - f.spec.footPivot[0]) * this.stageW * S * flipSign;
+    const rawX1 = footX + (f.spec.bbox[2] - f.spec.footPivot[0]) * this.stageW * S * flipSign;
+    const x0 = Math.min(rawX0, rawX1) + padX;
+    const x1 = Math.max(rawX0, rawX1) - padX;
+    const y0 = footY + (f.spec.bbox[1] - f.spec.footPivot[1]) * this.stageH * S + dropY + 4 * S;
+    const y1 = footY + (f.spec.bbox[3] - f.spec.footPivot[1]) * this.stageH * S + dropY * 0.45 - 6 * S;
     return sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1;
   }
 
@@ -2532,33 +2755,43 @@ export class AkdamarPhotoStage {
     // 2. Soft low-cost ambient smoke circles (zero gradients, zero blur!)
     this.renderAmbientParticles(ctx, 'smoke');
 
-    // 3. Depth-sorted photorealistic fighters + tightly cropped foreground bunkers!
-    const fL1 = this.fighters[0];
-    const fL2 = this.fighters[1];
-    const fR1 = this.fighters[2];
-    const fR2 = this.fighters[3];
+    // 3. Dynamic 2.5D back-to-front depth sorting of ALL fighters & photo bunkers!
+    // Human player can freely walk behind OR in front of ANY bunker across the entire arena!
+    const drawItems: Array<
+      | { kind: 'fighter'; depthV: number; fighter: FighterRuntime }
+      | { kind: 'occluder'; depthV: number; occ: CroppedOccluder }
+    > = [];
 
-    if (fR2) this.renderArticulatedFighter(ctx, fR2);
-    if (fR1 && fR1.crouchAmt > 0.35) this.renderArticulatedFighter(ctx, fR1);
-    if (fL2 && fL2.crouchAmt > 0.42) this.renderArticulatedFighter(ctx, fL2);
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f.alive) {
+        drawItems.push({ kind: 'fighter', depthV: f.footV, fighter: f });
+      }
+    }
+    this.occluders.forEach((occ) => {
+      drawItems.push({ kind: 'occluder', depthV: occ.spec.sortV, occ });
+    });
 
-    const tallOcc = this.occluders.get('tallInflatable');
-    if (tallOcc) ctx.drawImage(tallOcc.canvas, tallOcc.x, tallOcc.y);
+    drawItems.sort((a, b) => a.depthV - b.depthV);
 
-    const bigOcc = this.occluders.get('bigInflatable');
-    if (bigOcc && fL2 && fL2.crouchAmt > 0.42) {
-      ctx.drawImage(bigOcc.canvas, bigOcc.x, bigOcc.y);
+    for (let i = 0; i < drawItems.length; i++) {
+      const item = drawItems[i];
+      if (item.kind === 'fighter') {
+        this.renderArticulatedFighter(ctx, item.fighter);
+      } else {
+        ctx.drawImage(item.occ.canvas, item.occ.x, item.occ.y);
+      }
     }
 
-    const crateOcc = this.occluders.get('oliveCrates');
-    if (crateOcc) ctx.drawImage(crateOcc.canvas, crateOcc.x, crateOcc.y);
-
-    // Bounded max-30 fading glossy paint splatters
+    // Bounded max-30 fading glossy paint splatters over bunkers
     this.renderSplatters(ctx);
 
-    if (fR1 && fR1.crouchAmt <= 0.35) this.renderArticulatedFighter(ctx, fR1);
-    if (fL1) this.renderArticulatedFighter(ctx, fL1);
-    if (fL2 && fL2.crouchAmt <= 0.42) this.renderArticulatedFighter(ctx, fL2);
+    // Minimalist HP pips & team tags (always readable above cover)
+    if (this.gameState === 'PLAYING') {
+      for (const f of this.fighters) {
+        this.renderFighterHudTag(ctx, f);
+      }
+    }
 
     // 4. High-speed paintball projectiles
     this.renderProjectiles(ctx);
@@ -2587,6 +2820,31 @@ export class AkdamarPhotoStage {
     }
 
     ctx.restore();
+
+    // 8. Live Player X / Y Coordinate Test Display (Top-Left Corner)
+    if (this.gameState === 'PLAYING') {
+      const active = this.getActiveHuman();
+      if (active) {
+        const coordText = `X: ${Math.round(active.x)}, Y: ${Math.round(active.y)}`;
+        ctx.save();
+        ctx.font = '700 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+        const tw = ctx.measureText(coordText).width;
+        const bx = 12;
+        const by = 10;
+        const bw = tw + 18;
+        const bh = 26;
+        ctx.fillStyle = 'rgba(8, 15, 22, 0.82)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#38BDF8';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(coordText, bx + 9, by + bh * 0.5);
+        ctx.restore();
+      }
+    }
   }
 
   private renderSplatters(ctx: CanvasRenderingContext2D): void {
@@ -2630,32 +2888,36 @@ export class AkdamarPhotoStage {
     const sh = this.stageH;
     const scale = sw / 1920;
     const spec = f.spec;
-    const moveSpd = Math.min(1, Math.abs(f.vx) / (160 * scale));
+    const S = this.getFighterScale(f);
+    const totalSpd = Math.hypot(f.vx, f.vy * 1.4);
+    const moveSpd = Math.min(1, totalSpd / (160 * scale));
     const stride = Math.sin(f.walkPhase) * moveSpd;
-    const stepBob = Math.abs(Math.cos(f.walkPhase)) * moveSpd * 6 * scale;
-    const breath = Math.sin(f.breathPhase) * 2 * scale;
+    const stepBob = Math.abs(Math.cos(f.walkPhase)) * moveSpd * 6 * scale * S;
+    const breath = Math.sin(f.breathPhase) * 2 * scale * S;
     const dropY = this.getCrouchOffsetY(f);
-    const leanRad =
-      clamp(f.vx / (260 * scale), -1, 1) * 0.06 +
-      f.crouchAmt * 0.07 * spec.facing -
-      f.flinch * 0.075 * spec.facing;
+    const facingScaleX = f.facingDir;
+    const flipSign = spec.facing * f.facingDir;
+    const localLeanRad =
+      clamp(f.vx / (260 * scale), -1, 1) * 0.06 * facingScaleX +
+      f.crouchAmt * 0.07 -
+      f.flinch * 0.075;
 
-    const footX = spec.footPivot[0] * sw + f.dx;
-    const footY = spec.footPivot[1] * sh;
-    const waistX = spec.waistPivot[0] * sw + f.dx;
-    const waistY = spec.waistPivot[1] * sh + dropY - stepBob;
-    const shoulderX = spec.shoulderPivot[0] * sw + f.dx;
-    const shoulderY = spec.shoulderPivot[1] * sh + dropY - stepBob + breath;
+    const [footX, footY] = this.getFootWorld(f);
+    const waistX = footX + (spec.waistPivot[0] - spec.footPivot[0]) * sw * S * flipSign;
+    const waistY = footY + (spec.waistPivot[1] - spec.footPivot[1]) * sh * S + dropY - stepBob;
+    const shoulderX = footX + (spec.shoulderPivot[0] - spec.footPivot[0]) * sw * S * flipSign;
+    const shoulderY =
+      footY + (spec.shoulderPivot[1] - spec.footPivot[1]) * sh * S + dropY - stepBob + breath;
 
-    // 1. Flat fast elliptical contact shadow (no shadowBlur!)
+    // 1. Flat fast elliptical contact shadow scaled by perspective (no shadowBlur!)
     if (spec.id !== 'R2') {
-      ctx.fillStyle = 'rgba(18, 22, 16, 0.34)';
+      ctx.fillStyle = 'rgba(18, 22, 16, 0.32)';
       ctx.beginPath();
       ctx.ellipse(
         footX,
-        footY - 3 * scale,
-        (spec.id === 'L2' ? 92 : 60) * scale * (1 + f.crouchAmt * 0.1),
-        14 * scale,
+        footY - 3 * scale * S,
+        (spec.id === 'L2' ? 92 : 60) * scale * S * (1 + f.crouchAmt * 0.1),
+        14 * scale * S,
         0,
         0,
         Math.PI * 2
@@ -2663,34 +2925,27 @@ export class AkdamarPhotoStage {
       ctx.fill();
     }
 
-    if (this.gameState === 'PLAYING' && spec.id === this.activeBlueId) {
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
-      ctx.lineWidth = 3 * scale;
-      ctx.beginPath();
-      ctx.ellipse(footX, footY - 3 * scale, (spec.id === 'L2' ? 90 : 58) * scale, 16 * scale, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // 2. Legs
+    // 2. Legs (scaled by perspective S & facingScaleX)
     ctx.save();
     ctx.translate(footX, footY);
-    ctx.transform(1 + f.crouchAmt * 0.05, 0, stride * 0.05, 1 - f.crouchAmt * 0.24, 0, -stepBob * 0.38);
-    ctx.drawImage(
-      f.legsCanvas,
-      f.originX - spec.footPivot[0] * sw,
-      f.originY - spec.footPivot[1] * sh
+    ctx.scale(facingScaleX * S, S);
+    ctx.transform(
+      1 + f.crouchAmt * 0.05,
+      0,
+      stride * 0.05 * facingScaleX,
+      1 - f.crouchAmt * 0.24,
+      0,
+      (-stepBob * 0.38) / S
     );
+    ctx.drawImage(f.legsCanvas, -f.footLocalX, -f.footLocalY);
     ctx.restore();
 
     // 3. Torso + Head + Body Paint Stains
     ctx.save();
     ctx.translate(waistX, waistY);
-    ctx.rotate(leanRad);
-    ctx.drawImage(
-      f.torsoCanvas,
-      f.originX - spec.waistPivot[0] * sw,
-      f.originY - spec.waistPivot[1] * sh
-    );
+    ctx.scale(facingScaleX * S, S);
+    ctx.rotate(localLeanRad);
+    ctx.drawImage(f.torsoCanvas, -f.waistLocalX, -f.waistLocalY);
     for (let i = 0; i < f.stains.length; i++) {
       const s = f.stains[i];
       ctx.fillStyle = s.color;
@@ -2710,21 +2965,18 @@ export class AkdamarPhotoStage {
     // 4. Arms + Paintball Marker + Hopper
     ctx.save();
     ctx.translate(
-      shoulderX - f.recoil * 10 * scale * spec.facing,
-      shoulderY - f.recoil * 2.5 * scale
+      shoulderX - f.recoil * 10 * scale * S * facingScaleX,
+      shoulderY - f.recoil * 2.5 * scale * S
     );
-    ctx.rotate(f.aimAngle + leanRad * 0.45 - f.recoil * 0.06 * spec.facing);
-    ctx.drawImage(
-      f.weaponCanvas,
-      f.originX - spec.shoulderPivot[0] * sw,
-      f.originY - spec.shoulderPivot[1] * sh
-    );
+    ctx.scale(facingScaleX * S, S);
+    ctx.rotate(f.aimAngle + localLeanRad * 0.45 - f.recoil * 0.06);
+    ctx.drawImage(f.weaponCanvas, -f.shoulderLocalX, -f.shoulderLocalY);
     ctx.restore();
 
     // 5. Fast layered muzzle flash (zero radial gradients!)
     if (f.muzzleFlash > 0.05) {
       const [mx, my] = this.getMuzzleWorld(f);
-      const r = (12 + f.muzzleFlash * 16) * scale;
+      const r = (12 + f.muzzleFlash * 16) * scale * S;
       ctx.fillStyle = 'rgba(253, 224, 71, 0.42)';
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
@@ -2734,64 +2986,77 @@ export class AkdamarPhotoStage {
       ctx.arc(mx, my, r * 0.48, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
 
-    // 6. Clean minimalist HP pips & active label
-    if (this.gameState === 'PLAYING') {
-      const headTopY = spec.bbox[1] * sh + dropY - stepBob - 20 * scale;
-      const centerX = spec.waistPivot[0] * sw + f.dx;
-      const isPlayer = spec.id === this.activeBlueId;
+  private renderFighterHudTag(ctx: CanvasRenderingContext2D, f: FighterRuntime): void {
+    if (!f.alive) return;
+    const sw = this.stageW;
+    const scale = sw / 1920;
+    const spec = f.spec;
+    const S = this.getFighterScale(f);
+    const isPlayer = spec.id === this.activeBlueId;
 
-      const pipW = 13 * scale;
-      const pipGap = 3.5 * scale;
-      const totalW = f.maxHp * pipW + (f.maxHp - 1) * pipGap;
-      const startX = centerX - totalW * 0.5;
+    // Dim enemy tags while they are fully tucked behind cover so peeking stands out clearly
+    const tagAlpha = !isPlayer && spec.team === 'red' && f.crouchAmt > 0.65 ? 0.36 : 1;
+    const [centerX] = this.getWaistWorld(f);
+    const headTopY = this.getHeadTopY(f) - 18 * scale * Math.max(0.8, S);
 
-      if (isPlayer) {
-        ctx.font = `800 ${Math.round(15 * scale)}px "Barlow Condensed", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3.5 * scale;
-        ctx.strokeStyle = 'rgba(6, 12, 18, 0.88)';
-        ctx.strokeText('MAVİ · SEN', centerX, headTopY - 10 * scale);
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillText('MAVİ · SEN', centerX, headTopY - 10 * scale);
-      } else if (spec.team === 'blue') {
-        ctx.font = `700 ${Math.round(13 * scale)}px "Barlow Condensed", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3 * scale;
-        ctx.strokeStyle = 'rgba(6, 12, 18, 0.85)';
-        ctx.strokeText('MAVİ TAKIM', centerX, headTopY - 10 * scale);
-        ctx.fillStyle = '#7DD3FC';
-        ctx.fillText('MAVİ TAKIM', centerX, headTopY - 10 * scale);
-      } else {
-        ctx.font = `700 ${Math.round(13 * scale)}px "Barlow Condensed", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3 * scale;
-        ctx.strokeStyle = 'rgba(6, 12, 18, 0.85)';
-        ctx.strokeText('KIRMIZI', centerX, headTopY - 10 * scale);
-        ctx.fillStyle = '#F87171';
-        ctx.fillText('KIRMIZI', centerX, headTopY - 10 * scale);
-      }
+    const tagScale = Math.max(0.82, S);
+    const pipW = 13 * scale * tagScale;
+    const pipGap = 3.5 * scale * tagScale;
+    const totalW = f.maxHp * pipW + (f.maxHp - 1) * pipGap;
+    const startX = centerX - totalW * 0.5;
 
-      for (let i = 0; i < f.maxHp; i++) {
-        const px = startX + i * (pipW + pipGap);
-        ctx.fillStyle = 'rgba(8, 14, 20, 0.72)';
-        ctx.fillRect(px - 1, headTopY - 1, pipW + 2, 6.5 * scale);
-        ctx.fillStyle =
-          i < f.hp
-            ? spec.team === 'blue'
-              ? '#38BDF8'
-              : '#F87171'
-            : 'rgba(255, 255, 255, 0.16)';
-        ctx.fillRect(px, headTopY, pipW, 4.5 * scale);
-      }
+    ctx.save();
+    ctx.globalAlpha = tagAlpha;
 
-      if (f.reloadTimer > 0) {
-        ctx.font = `700 ${Math.round(12 * scale)}px "Plus Jakarta Sans", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#FCD34D';
-        ctx.fillText('DOLUYOR...', centerX, headTopY - 24 * scale);
-      }
+    if (isPlayer) {
+      ctx.font = `800 ${Math.round(15 * scale)}px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3.5 * scale;
+      ctx.strokeStyle = 'rgba(6, 12, 18, 0.88)';
+      ctx.strokeText('MAVİ · SEN', centerX, headTopY - 10 * scale);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('MAVİ · SEN', centerX, headTopY - 10 * scale);
+    } else if (spec.team === 'blue') {
+      ctx.font = `700 ${Math.round(13 * scale * tagScale)}px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3 * scale;
+      ctx.strokeStyle = 'rgba(6, 12, 18, 0.85)';
+      ctx.strokeText('MAVİ TAKIM', centerX, headTopY - 9 * scale);
+      ctx.fillStyle = '#7DD3FC';
+      ctx.fillText('MAVİ TAKIM', centerX, headTopY - 9 * scale);
+    } else {
+      ctx.font = `700 ${Math.round(13 * scale * tagScale)}px "Barlow Condensed", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3 * scale;
+      ctx.strokeStyle = 'rgba(6, 12, 18, 0.85)';
+      ctx.strokeText('KIRMIZI', centerX, headTopY - 9 * scale);
+      ctx.fillStyle = '#F87171';
+      ctx.fillText('KIRMIZI', centerX, headTopY - 9 * scale);
     }
+
+    for (let i = 0; i < f.maxHp; i++) {
+      const px = startX + i * (pipW + pipGap);
+      ctx.fillStyle = 'rgba(8, 14, 20, 0.72)';
+      ctx.fillRect(px - 1, headTopY - 1, pipW + 2, 6.5 * scale * tagScale);
+      ctx.fillStyle =
+        i < f.hp
+          ? spec.team === 'blue'
+            ? '#38BDF8'
+            : '#F87171'
+          : 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(px, headTopY, pipW, 4.5 * scale * tagScale);
+    }
+
+    if (f.reloadTimer > 0) {
+      ctx.font = `700 ${Math.round(12 * scale)}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FCD34D';
+      ctx.fillText('DOLUYOR...', centerX, headTopY - 24 * scale);
+    }
+
+    ctx.restore();
   }
 
   private renderProjectiles(ctx: CanvasRenderingContext2D): void {

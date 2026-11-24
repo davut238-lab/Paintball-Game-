@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  AKDAMAR_PHOTO_SKYBOX_URL,
   START_BOX_WIDTH,
   TEAM_PALETTE,
   WALL_THICKNESS,
@@ -84,11 +85,17 @@ export function to2DY(wz: number): number {
 
 export function getBunker3DHeight(b: BunkerDef): number {
   if (b.id.startsWith('ak_')) {
-    // Low-profile waist/chest cover on Akdamar so the upper half of scene.background (Church & almond trees) stays 100% open
-    if (b.kind === 'concrete') return 1.08;
-    if (b.kind === 'shield') return 1.02;
-    if (b.kind === 'log') return 0.94;
-    if (b.kind === 'rock') return 1.0;
+    if (b.invisible) {
+      if (b.kind === 'tree') return 5.2;
+      return 2.6;
+    }
+    // Authentic human-scale outdoor paintball cover heights on Akdamar (full crouch cover + peek/lean gameplay)
+    if (b.kind === 'concrete') return 1.32;
+    if (b.kind === 'shield') return 1.56;
+    if (b.kind === 'log') return 1.18;
+    if (b.kind === 'crate') return 1.34;
+    if (b.kind === 'barrel') return 1.22;
+    if (b.kind === 'rock') return 1.25;
   }
   if (b.kind === 'church') return 12.0;
   if (b.kind === 'hut') return 3.15;
@@ -2795,6 +2802,7 @@ export function createPowerUpRig(kind: PowerUpKind): PowerUpRig {
 
 export interface ArenaEnvironmentRig {
   group: THREE.Group;
+  skyGroup?: THREE.Group;
   skyTexture?: THREE.CanvasTexture;
   update?: (elapsedTime: number) => void;
   dispose: () => void;
@@ -3637,6 +3645,7 @@ export function createArenaEnvironment(
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
+  let skyGroup: THREE.Group | undefined;
   let skyTexture: THREE.CanvasTexture | undefined;
   let arenaUpdate: ((elapsedTime: number) => void) | undefined;
 
@@ -3911,6 +3920,9 @@ export function createArenaEnvironment(
     trackGeo(createOrganicPineTierGeo(0.05, 1.45, 2.0, 7)),
   ];
 
+  // Shared reference so the world-locked y=0 photo-grass disc receives the exact rocky-grass pixels once loaded
+  let akdamarPhotoGroundMat: THREE.MeshBasicMaterial | null = null;
+
   // 0. Natural Sun-Aligned 2K Sky Dome + Two Layered Textured Alpine Mountain Ranges (outdoor arenas)
   if (!isIndoor) {
     // Horizon colors matched 1:1 with engine.ts scene.fog so distant ranges melt seamlessly into sky haze
@@ -3952,7 +3964,96 @@ export function createArenaEnvironment(
     }
 
     if (isAkdamar) {
-      // Intentionally empty: /assets/aistudio/yeni_sahne.jpg is displayed 1:1 unaltered on scene.background in engine.ts.
+      // =========================================================================
+      // AKDAMAR ADASI (VAN) — TRUE 360° EQUIRECTANGULAR SKYBOX (scene.background)
+      // The skybox itself is rendered natively via scene.background with
+      // THREE.EquirectangularReflectionMapping in engine.ts (crisp, unstretched, zero blur).
+      // Here we sample the authentic rocky-dirt & spring-grass terrain directly from
+      // the lower center of the 360° panorama and apply a wide, buttery radial alpha
+      // feather so the playable y=0 ground melts seamlessly into the 360° horizon!
+      // =========================================================================
+      const featherCanvas = document.createElement('canvas');
+      featherCanvas.width = 256;
+      featherCanvas.height = 256;
+      const fCtx = featherCanvas.getContext('2d');
+      if (fCtx) {
+        // Wide smooth cosine-like falloff: solid across core combat zone, dissolving invisibly before horizon
+        const grad = fCtx.createRadialGradient(128, 128, 42, 128, 128, 126);
+        grad.addColorStop(0.0, '#ffffff');
+        grad.addColorStop(0.38, '#ffffff');
+        grad.addColorStop(0.62, '#c8c8c8');
+        grad.addColorStop(0.82, '#5a5a5a');
+        grad.addColorStop(0.94, '#181818');
+        grad.addColorStop(1.0, '#000000');
+        fCtx.fillStyle = grad;
+        fCtx.fillRect(0, 0, 256, 256);
+      }
+      const featherAlphaTex = trackTex(new THREE.CanvasTexture(featherCanvas));
+      featherAlphaTex.needsUpdate = true;
+
+      // Match toneMapped: true with scene.background ACESFilmicToneMapping so brightness & colors align 1:1!
+      akdamarPhotoGroundMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          alphaMap: featherAlphaTex,
+          transparent: true,
+          opacity: 0,
+          depthWrite: true,
+          fog: false,
+          toneMapped: true,
+        })
+      );
+
+      const akGroundLoader = new THREE.TextureLoader();
+      trackTex(
+        akGroundLoader.load(AKDAMAR_PHOTO_SKYBOX_URL, (loadedTex) => {
+          const img = loadedTex.image as HTMLImageElement | undefined;
+          if (!img || !img.width || !img.height || !akdamarPhotoGroundMat) return;
+
+          const tileSize = 1024;
+          const half = tileSize / 2;
+          const gCanvas = document.createElement('canvas');
+          gCanvas.width = tileSize;
+          gCanvas.height = tileSize;
+          const gCtx = gCanvas.getContext('2d');
+          if (!gCtx) return;
+
+          // Sample pure sunlit rocky dirt path & spring grass from the center-lower foreground of the 360° panorama
+          const sx = Math.floor(img.width * 0.30);
+          const sy = Math.floor(img.height * 0.62);
+          const sw = Math.floor(img.width * 0.40);
+          const sh = Math.floor(img.height * 0.25);
+
+          gCtx.drawImage(img, sx, sy, sw, sh, 0, 0, half, half);
+          gCtx.save();
+          gCtx.translate(tileSize, 0);
+          gCtx.scale(-1, 1);
+          gCtx.drawImage(img, sx, sy, sw, sh, 0, 0, half, half);
+          gCtx.restore();
+          gCtx.save();
+          gCtx.translate(0, tileSize);
+          gCtx.scale(1, -1);
+          gCtx.drawImage(img, sx, sy, sw, sh, 0, 0, half, half);
+          gCtx.restore();
+          gCtx.save();
+          gCtx.translate(tileSize, tileSize);
+          gCtx.scale(-1, -1);
+          gCtx.drawImage(img, sx, sy, sw, sh, 0, 0, half, half);
+          gCtx.restore();
+
+          const photoGroundTex = trackTex(new THREE.CanvasTexture(gCanvas));
+          photoGroundTex.colorSpace = THREE.SRGBColorSpace;
+          photoGroundTex.wrapS = THREE.RepeatWrapping;
+          photoGroundTex.wrapT = THREE.RepeatWrapping;
+          photoGroundTex.repeat.set(8, 8);
+          photoGroundTex.anisotropy = anisotropy;
+          photoGroundTex.needsUpdate = true;
+
+          akdamarPhotoGroundMat.map = photoGroundTex;
+          akdamarPhotoGroundMat.opacity = 1;
+          akdamarPhotoGroundMat.needsUpdate = true;
+        })
+      );
     } else if (isSnow) {
       const photoTexSizeUniform = { value: new THREE.Vector2(681, 450) };
       const textureLoader = new THREE.TextureLoader();
@@ -4237,356 +4338,34 @@ export function createArenaEnvironment(
     group.add(outerGround);
   }
 
-  // Helper for Akdamar Island 150m-radius plateau & sloping rocky coastline height (shared by terrain, coastal rocks & outer almond trees)
-  const getAkdamarIslandHeight = (wx: number, wz: number): number => {
-    // Flat central courtyard terrace plateau inside the 4-sided stone walls (|x| <= 28.2, |z| <= 17.0)
-    const halfFlatX = innerW * 0.5 + 1.4;
-    const halfFlatZ = innerD * 0.5 + 1.4;
-    const dx = Math.max(0, Math.abs(wx) - halfFlatX);
-    const dz = Math.max(0, Math.abs(wz) - halfFlatZ);
-    const edgeDist = Math.hypot(dx, dz);
-    if (edgeDist <= 0.001) return 0;
-
-    // Natural organic Anatolian island topography sloping smoothly down into Lake Van (water level y = -2.35)
-    const ang = Math.atan2(wz, wx);
-    const coastJitter =
-      Math.sin(ang * 3 + 0.7) * 5.2 +
-      Math.cos(ang * 5 - 0.4) * 3.1 +
-      Math.sin(ang * 8 + 1.5) * 1.8;
-    const effectiveDist = Math.max(0, edgeDist + coastJitter * Math.min(1, edgeDist / 16));
-    const slopeFrac = Math.min(1, effectiveDist / 52);
-    const smoothSlope = slopeFrac * slopeFrac * (3 - 2 * slopeFrac);
-    const hillUndulation =
-      (Math.sin(wx * 0.075 + wz * 0.05) * 0.55 + Math.cos(wx * 0.11 - wz * 0.085) * 0.35) *
-      Math.min(1, edgeDist / 10) *
-      (1 - smoothSlope * 0.55);
-    const deepLakebed = Math.max(0, effectiveDist - 52) * 0.045;
-    return -smoothSlope * 4.35 + hillUndulation - deepLakebed;
-  };
-
-  // 2. Playable Floor & Grounded 150m-Radius Akdamar Island Plateau + 360° Lake Van Water
+  // 2. Playable Floor: Smooth Horizon-Feathered Photo-Ground Disc + THREE.ShadowMaterial on Akdamar
   if (isAkdamar) {
-    // A. Massive 150m-Radius (300m x 300m) Akdamar Island Plateau descending smoothly into rocky shoreline & Lake Van!
-    const islandGeo = trackGeo(new THREE.PlaneGeometry(300, 300, 96, 96));
-    islandGeo.rotateX(-Math.PI * 0.5);
-    const iPos = islandGeo.attributes.position as THREE.BufferAttribute;
-    const iCols = new Float32Array(iPos.count * 3);
-    const cEarth = new THREE.Color('#b09375');
-    const cMeadow = new THREE.Color('#6f874a');
-    const cDryGrass = new THREE.Color('#95945b');
-    const cCoastRock = new THREE.Color('#776455');
-    const cWetRock = new THREE.Color('#534b45');
-    const cLakebed = new THREE.Color('#1d4f64');
-    const vCol = new THREE.Color();
-
-    for (let i = 0; i < iPos.count; i++) {
-      const vx = iPos.getX(i);
-      const vz = iPos.getZ(i);
-      const vy = getAkdamarIslandHeight(vx, vz);
-      iPos.setY(i, vy);
-
-      const n = Math.sin(vx * 0.14 + vz * 0.11) * 0.5 + 0.5;
-      if (vy > -0.15) {
-        vCol.copy(cEarth).lerp(cDryGrass, n * 0.32);
-      } else if (vy > -1.35) {
-        const t = (-vy - 0.15) / 1.2;
-        vCol.copy(cEarth).lerp(cMeadow, Math.min(1, t * 0.9 + n * 0.25));
-        if (n > 0.62) vCol.lerp(cDryGrass, 0.35);
-      } else if (vy > -2.45) {
-        const t = (-vy - 1.35) / 1.1;
-        vCol.copy(cMeadow).lerp(cCoastRock, t * 0.88);
-      } else if (vy > -3.4) {
-        const t = (-vy - 2.45) / 0.95;
-        vCol.copy(cCoastRock).lerp(cWetRock, t);
-      } else {
-        const t = Math.min(1, (-vy - 3.4) / 2.2);
-        vCol.copy(cWetRock).lerp(cLakebed, t);
-      }
-      iCols[i * 3] = vCol.r;
-      iCols[i * 3 + 1] = vCol.g;
-      iCols[i * 3 + 2] = vCol.b;
+    if (akdamarPhotoGroundMat) {
+      const photoGroundMesh = new THREE.Mesh(
+        trackGeo(new THREE.CircleGeometry(48, 64)),
+        akdamarPhotoGroundMat
+      );
+      photoGroundMesh.rotation.x = -Math.PI * 0.5;
+      photoGroundMesh.position.set(0, -0.006, 0);
+      photoGroundMesh.renderOrder = -8;
+      group.add(photoGroundMesh);
     }
-    islandGeo.setAttribute('color', new THREE.BufferAttribute(iCols, 3));
-    islandGeo.computeVertexNormals();
-
-    const islandTerrainMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        bumpMap: floorBump,
-        bumpScale: 0.08,
-        roughness: 0.94,
-        metalness: 0.02,
-      })
-    );
-    const islandMesh = new THREE.Mesh(islandGeo, islandTerrainMat);
-    islandMesh.position.y = -0.025;
-    islandMesh.receiveShadow = true;
-    group.add(islandMesh);
-
-    // B. Vast 360° Turquoise Lake Van Water Surface seamlessly meeting the sloping rocky coast & atmospheric horizon fog
-    const lakeWaterMaps = createLakeVanWaterTexture(anisotropy);
-    trackTex(lakeWaterMaps.map);
-    trackTex(lakeWaterMaps.bumpMap);
-    lakeWaterMaps.map.repeat.set(42, 42);
-    lakeWaterMaps.bumpMap.repeat.set(42, 42);
-
-    const lakeWaterMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: lakeWaterMaps.map,
-        bumpMap: lakeWaterMaps.bumpMap,
-        bumpScale: 0.06,
-        color: 0x3b9ec2,
-        roughness: 0.24,
-        metalness: 0.14,
-        envMapIntensity: 1.15,
-      })
-    );
-    const lakeWaterMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(680, 72)), lakeWaterMat);
-    lakeWaterMesh.rotation.x = -Math.PI * 0.5;
-    lakeWaterMesh.position.y = -2.35;
-    lakeWaterMesh.receiveShadow = true;
-    group.add(lakeWaterMesh);
-
-    arenaUpdate = (elapsedTime: number) => {
-      lakeWaterMaps.map.offset.x = (elapsedTime * 0.014) % 1;
-      lakeWaterMaps.map.offset.y = (elapsedTime * 0.008) % 1;
-      lakeWaterMaps.bumpMap.offset.x = (-elapsedTime * 0.011) % 1;
-      lakeWaterMaps.bumpMap.offset.y = (elapsedTime * 0.016) % 1;
-    };
-
-    // C. Natural Volcanic Anatolian Shoreline Boulders ringing the rocky coast where the island meets Lake Van
-    const coastRockGeo = trackGeo(createOrganicGraniteGeo(1.0, 1, 13.7));
-    const coastRockMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x7c6757,
-        bumpMap: floorBump,
-        bumpScale: 0.09,
-        roughness: 0.93,
-        metalness: 0.03,
-      })
-    );
-    const coastRockSpecs: Array<[number, number, number, number, number, number, number]> = [];
-    for (let i = 0; i < 48; i++) {
-      const ang = (i / 48) * Math.PI * 2 + ((i % 3) - 1) * 0.04;
-      const rx = 56 + (i % 5) * 4.2;
-      const rz = 44 + ((i * 3) % 5) * 3.8;
-      const bx = Math.cos(ang) * rx;
-      const bz = Math.sin(ang) * rz;
-      const by = getAkdamarIslandHeight(bx, bz);
-      if (by > -3.1 && by < -0.5) {
-        const sx = 1.6 + (i % 4) * 0.65;
-        const sy = 0.85 + ((i * 2) % 3) * 0.42;
-        const sz = 1.4 + ((i * 5) % 4) * 0.55;
-        coastRockSpecs.push([bx, by - 0.15, bz, sx, sy, sz, ang + i * 0.7]);
-      }
-    }
-    if (coastRockSpecs.length > 0) {
-      const coastRocks = new THREE.InstancedMesh(coastRockGeo, coastRockMat, coastRockSpecs.length);
-      const rDummy = new THREE.Object3D();
-      for (let i = 0; i < coastRockSpecs.length; i++) {
-        const [bx, by, bz, sx, sy, sz, rotY] = coastRockSpecs[i];
-        rDummy.position.set(bx, by, bz);
-        rDummy.rotation.set(0.08 * ((i % 3) - 1), rotY, 0.06 * ((i % 2) * 2 - 1));
-        rDummy.scale.set(sx, sy, sz);
-        rDummy.updateMatrix();
-        coastRocks.setMatrixAt(i, rDummy.matrix);
-      }
-      coastRocks.instanceMatrix.needsUpdate = true;
-      coastRocks.receiveShadow = true;
-      coastRocks.castShadow = true;
-      group.add(coastRocks);
-    }
-
-    // D. Playable Stone-Paved Akdamar Courtyard Floor (exact reddish-brown & warm light earth church flagstones)
-    const courtyardMaps = createAkdamarCourtyardTexture(anisotropy);
-    trackTex(courtyardMaps.map);
-    trackTex(courtyardMaps.bumpMap);
-    courtyardMaps.map.repeat.set(9.5, 5.6);
-    courtyardMaps.bumpMap.repeat.set(9.5, 5.6);
-
-    const akdamarFloorMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: courtyardMaps.map,
-        bumpMap: courtyardMaps.bumpMap,
-        bumpScale: 0.048,
-        roughness: 0.91,
-        metalness: 0.02,
-        envMapIntensity: 0.52,
-      })
-    );
-
-    const wallThick = 0.88;
-    const halfInnerX = innerW * 0.5; // 26.88m
-    const halfInnerZ = innerD * 0.5; // 15.68m
-    const outerX = halfInnerX + wallThick;
-    const outerZ = halfInnerZ + wallThick;
-    const courtyardW = outerX * 2;
-    const courtyardD = outerZ * 2;
-
-    const akdamarStoneFloor = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(courtyardW, courtyardD)),
-      akdamarFloorMat
-    );
-    akdamarStoneFloor.rotation.x = -Math.PI * 0.5;
-    akdamarStoneFloor.position.set(0, 0, 0);
-    akdamarStoneFloor.receiveShadow = true;
-    group.add(akdamarStoneFloor);
-
-    // E. 4-Sided Enclosing Akdamar Reddish-Brown Cut-Stone Terrace Walls, Coping Stones & Rhythmic Piers
-    const parapetWallMaps = createAkdamarTuffStoneTexture(anisotropy, false);
-    trackTex(parapetWallMaps.map);
-    trackTex(parapetWallMaps.bumpMap);
-    parapetWallMaps.map.repeat.set(10, 1.3);
-    parapetWallMaps.bumpMap.repeat.set(10, 1.3);
-
-    const parapetWallMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: parapetWallMaps.map,
-        bumpMap: parapetWallMaps.bumpMap,
-        bumpScale: 0.044,
-        roughness: 0.9,
-        metalness: 0.02,
-      })
-    );
-
-    const copingMaps = createAkdamarTuffStoneTexture(anisotropy, false);
-    trackTex(copingMaps.map);
-    trackTex(copingMaps.bumpMap);
-    copingMaps.map.repeat.set(14, 0.7);
-    copingMaps.bumpMap.repeat.set(14, 0.7);
-
-    const parapetCopingMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xe6cbb2,
-        map: copingMaps.map,
-        bumpMap: copingMaps.bumpMap,
-        bumpScale: 0.03,
-        roughness: 0.86,
-        metalness: 0.02,
-      })
-    );
-
-    const wallCenterX = halfInnerX + wallThick * 0.5;
-    const wallCenterZ = halfInnerZ + wallThick * 0.5;
-    const wallH = 1.04;
-    const foundationDepth = 1.6; // Embedded deeply into the sloping island terrain (zero gap anywhere!)
-
-    const parapetBodyParts: THREE.BufferGeometry[] = [
-      // East (+X) & West (-X) Historic Stone Terrace Walls + Foundation
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick, wallH + foundationDepth, courtyardD),
-        [wallCenterX, (wallH - foundationDepth) * 0.5, 0]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick, wallH + foundationDepth, courtyardD),
-        [-wallCenterX, (wallH - foundationDepth) * 0.5, 0]
-      ),
-      // North (-Z) & South (+Z) Historic Stone Terrace Walls + Foundation
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW, wallH + foundationDepth, wallThick),
-        [0, (wallH - foundationDepth) * 0.5, -wallCenterZ]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW, wallH + foundationDepth, wallThick),
-        [0, (wallH - foundationDepth) * 0.5, wallCenterZ]
-      ),
-    ];
-
-    const parapetCopingParts: THREE.BufferGeometry[] = [
-      // Bevelled overhanging cut-stone coping stones atop all 4 terrace walls
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick + 0.2, 0.12, courtyardD + 0.16),
-        [wallCenterX, wallH + 0.06, 0]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(wallThick + 0.2, 0.12, courtyardD + 0.16),
-        [-wallCenterX, wallH + 0.06, 0]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
-        [0, wallH + 0.06, -wallCenterZ]
-      ),
-      bakeTransform(
-        new THREE.BoxGeometry(courtyardW + 0.16, 0.12, wallThick + 0.2),
-        [0, wallH + 0.06, wallCenterZ]
-      ),
-      // Inner base stone plinth curb bordering the courtyard floor
-      bakeTransform(new THREE.BoxGeometry(0.26, 0.15, innerD), [halfInnerX - 0.13, 0.075, 0]),
-      bakeTransform(new THREE.BoxGeometry(0.26, 0.15, innerD), [-(halfInnerX - 0.13), 0.075, 0]),
-      bakeTransform(new THREE.BoxGeometry(innerW, 0.15, 0.26), [0, 0.075, -(halfInnerZ - 0.13)]),
-      bakeTransform(new THREE.BoxGeometry(innerW, 0.15, 0.26), [0, 0.075, halfInnerZ - 0.13]),
-    ];
-
-    // Rhythmic stone terrace piers & carved pyramidal capstones along all 4 walls
-    const ewPiers = 9;
-    for (let i = 0; i < ewPiers; i++) {
-      const px = -wallCenterX + (i / (ewPiers - 1)) * (wallCenterX * 2);
-      for (const sz of [-wallCenterZ, wallCenterZ]) {
-        const pierH = 1.24;
-        parapetBodyParts.push(
-          bakeTransform(new THREE.BoxGeometry(1.12, pierH + 0.6, 1.12), [px, (pierH - 0.6) * 0.5, sz])
-        );
-        parapetCopingParts.push(
-          bakeTransform(new THREE.BoxGeometry(1.24, 0.1, 1.24), [px, pierH + 0.05, sz]),
-          bakeTransform(
-            new THREE.ConeGeometry(0.46, 0.16, 4),
-            [px, pierH + 0.18, sz],
-            [0, Math.PI * 0.25, 0]
-          )
-        );
-      }
-    }
-    const nsPiers = 5;
-    for (let i = 1; i < nsPiers - 1; i++) {
-      const pz = -wallCenterZ + (i / (nsPiers - 1)) * (wallCenterZ * 2);
-      for (const sx of [-wallCenterX, wallCenterX]) {
-        const pierH = 1.24;
-        parapetBodyParts.push(
-          bakeTransform(new THREE.BoxGeometry(1.12, pierH + 0.6, 1.12), [sx, (pierH - 0.6) * 0.5, pz])
-        );
-        parapetCopingParts.push(
-          bakeTransform(new THREE.BoxGeometry(1.24, 0.1, 1.24), [sx, pierH + 0.05, pz]),
-          bakeTransform(
-            new THREE.ConeGeometry(0.46, 0.16, 4),
-            [sx, pierH + 0.18, pz],
-            [0, Math.PI * 0.25, 0]
-          )
-        );
-      }
-    }
-
-    const parapetBodyMesh = new THREE.Mesh(trackGeo(mergePartGeos(parapetBodyParts)), parapetWallMat);
-    parapetBodyMesh.castShadow = true;
-    parapetBodyMesh.receiveShadow = true;
-    group.add(parapetBodyMesh);
-
-    const parapetCopingMesh = new THREE.Mesh(
-      trackGeo(mergePartGeos(parapetCopingParts)),
-      parapetCopingMat
-    );
-    parapetCopingMesh.castShadow = true;
-    parapetCopingMesh.receiveShadow = true;
-    group.add(parapetCopingMesh);
-
-    // Soft dark contact ambient occlusion shadow strips anchoring all 4 terrace walls onto the stone floor
-    const wallAoMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x160f0a,
+    const shadowFloorMat = trackMat(
+      new THREE.ShadowMaterial({
+        color: 0x161d12,
+        opacity: 0.48,
         transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
       })
     );
-    const wallAoParts: THREE.BufferGeometry[] = [
-      bakeTransform(new THREE.PlaneGeometry(0.75, innerD), [halfInnerX - 0.37, 0.015, 0], [-Math.PI * 0.5, 0, 0]),
-      bakeTransform(new THREE.PlaneGeometry(0.75, innerD), [-(halfInnerX - 0.37), 0.015, 0], [-Math.PI * 0.5, 0, 0]),
-      bakeTransform(new THREE.PlaneGeometry(innerW, 0.75), [0, 0.015, -(halfInnerZ - 0.37)], [-Math.PI * 0.5, 0, 0]),
-      bakeTransform(new THREE.PlaneGeometry(innerW, 0.75), [0, 0.015, halfInnerZ - 0.37], [-Math.PI * 0.5, 0, 0]),
-    ];
-    const wallAoMesh = new THREE.Mesh(trackGeo(mergePartGeos(wallAoParts)), wallAoMat);
-    group.add(wallAoMesh);
+    const shadowFloorMesh = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(96, 96)),
+      shadowFloorMat
+    );
+    shadowFloorMesh.rotation.x = -Math.PI * 0.5;
+    shadowFloorMesh.position.set(0, 0.003, 0);
+    shadowFloorMesh.receiveShadow = true;
+    shadowFloorMesh.renderOrder = -4;
+    group.add(shadowFloorMesh);
   } else {
     const floorTex = trackTex(
       createArenaFloorTexture(
@@ -6369,6 +6148,171 @@ export function createArenaEnvironment(
         })
       )
     : null;
+
+  // Dedicated high-detail procedural PBR materials for realistic Akdamar 3D paintball cover
+  let akInflatableMat: THREE.MeshPhysicalMaterial | null = null;
+  let akInflatableTrimMat: THREE.MeshStandardMaterial | null = null;
+  let akAmmoCrateMat: THREE.MeshStandardMaterial | null = null;
+  let akTimberBarricadeMat: THREE.MeshStandardMaterial | null = null;
+  if (isAkdamar) {
+    // 1. Matte-black heavy ripstop PVC inflatable bunker texture with heat-welded seams, dust skirt & realistic paintball splatters
+    const invCanvas = document.createElement('canvas');
+    invCanvas.width = 512;
+    invCanvas.height = 512;
+    const iCtx = invCanvas.getContext('2d');
+    if (iCtx) {
+      const bgGrad = iCtx.createLinearGradient(0, 0, 0, 512);
+      bgGrad.addColorStop(0.0, '#2a3038');
+      bgGrad.addColorStop(0.28, '#1e232a');
+      bgGrad.addColorStop(0.76, '#171b21');
+      bgGrad.addColorStop(1.0, '#302b22');
+      iCtx.fillStyle = bgGrad;
+      iCtx.fillRect(0, 0, 512, 512);
+
+      // Subtle ripstop tarpaulin weave
+      iCtx.strokeStyle = 'rgba(255,255,255,0.032)';
+      iCtx.lineWidth = 1;
+      for (let g = 0; g < 512; g += 8) {
+        iCtx.beginPath();
+        iCtx.moveTo(g, 0);
+        iCtx.lineTo(g, 512);
+        iCtx.stroke();
+        iCtx.beginPath();
+        iCtx.moveTo(0, g);
+        iCtx.lineTo(512, g);
+        iCtx.stroke();
+      }
+      // Heat-welded vertical vinyl panel seams & subtle air-pressure crease highlights
+      for (const sx of [128, 256, 384]) {
+        iCtx.fillStyle = 'rgba(0,0,0,0.42)';
+        iCtx.fillRect(sx - 3, 0, 6, 512);
+        iCtx.fillStyle = 'rgba(255,255,255,0.07)';
+        iCtx.fillRect(sx + 3, 0, 2, 512);
+      }
+      // Subtle sunlit dry Akdamar dust along the lower rubber skirt
+      const dustGrad = iCtx.createLinearGradient(0, 415, 0, 512);
+      dustGrad.addColorStop(0, 'rgba(138, 124, 92, 0)');
+      dustGrad.addColorStop(1, 'rgba(138, 124, 92, 0.44)');
+      iCtx.fillStyle = dustGrad;
+      iCtx.fillRect(0, 415, 512, 97);
+
+      // Authentic battle-worn dried neon paintball splatters & gravity drips
+      const splats: Array<[number, number, number, string]> = [
+        [118, 196, 26, 'rgba(218, 252, 42, 0.88)'],
+        [152, 238, 18, 'rgba(56, 189, 248, 0.84)'],
+        [278, 178, 28, 'rgba(236, 72, 153, 0.84)'],
+        [312, 232, 16, 'rgba(218, 252, 42, 0.82)'],
+        [406, 206, 22, 'rgba(250, 204, 21, 0.82)'],
+        [204, 292, 15, 'rgba(236, 72, 153, 0.78)'],
+      ];
+      for (const [cx, cy, rad, col] of splats) {
+        iCtx.fillStyle = col;
+        iCtx.beginPath();
+        iCtx.arc(cx, cy, rad * 0.72, 0, Math.PI * 2);
+        iCtx.fill();
+        for (let k = 0; k < 14; k++) {
+          const ang = (k / 14) * Math.PI * 2 + (cx * 0.03);
+          const dist = rad * (0.65 + ((k * 7) % 5) * 0.24);
+          const dr = 2 + ((k * 3) % 5);
+          iCtx.beginPath();
+          iCtx.arc(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist, dr, 0, Math.PI * 2);
+          iCtx.fill();
+        }
+        // Thin gravity paint drip running downward
+        iCtx.fillRect(cx - 2, cy + rad * 0.5, 4, rad * 2.1);
+        iCtx.fillRect(cx + rad * 0.3, cy + rad * 0.4, 2.5, rad * 1.4);
+      }
+    }
+    const invTex = trackTex(new THREE.CanvasTexture(invCanvas));
+    invTex.colorSpace = THREE.SRGBColorSpace;
+    invTex.anisotropy = anisotropy;
+    invTex.needsUpdate = true;
+
+    akInflatableMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        map: invTex,
+        bumpMap: vinylBump,
+        bumpScale: 0.022,
+        roughness: 0.44,
+        metalness: 0.04,
+        clearcoat: 0.26,
+        clearcoatRoughness: 0.46,
+        envMapIntensity: 0.95,
+      })
+    );
+    akInflatableTrimMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1a1d22,
+        bumpMap: rockBump,
+        bumpScale: 0.015,
+        roughness: 0.82,
+        metalness: 0.14,
+      })
+    );
+
+    // 2. Olive-drab weathered military wooden ammo crate texture with wood grain & stenciled markings
+    const amCanvas = document.createElement('canvas');
+    amCanvas.width = 512;
+    amCanvas.height = 512;
+    const aCtx = amCanvas.getContext('2d');
+    if (aCtx) {
+      aCtx.fillStyle = '#475238';
+      aCtx.fillRect(0, 0, 512, 512);
+      // 4 weathered horizontal olive-drab timber planks
+      for (let p = 0; p < 4; p++) {
+        const py = p * 128;
+        aCtx.fillStyle = p % 2 === 0 ? '#4d583d' : '#414c33';
+        aCtx.fillRect(0, py, 512, 126);
+        for (let g = 0; g < 24; g++) {
+          aCtx.fillStyle = g % 2 === 0 ? 'rgba(20, 26, 14, 0.14)' : 'rgba(130, 142, 106, 0.1)';
+          aCtx.fillRect(0, py + (g * 5.2), 512, 2);
+        }
+        aCtx.fillStyle = 'rgba(16, 20, 12, 0.72)';
+        aCtx.fillRect(0, py + 124, 512, 4);
+      }
+      // Worn edges & sunlit dirt scuffs
+      aCtx.strokeStyle = 'rgba(155, 145, 112, 0.28)';
+      aCtx.lineWidth = 10;
+      aCtx.strokeRect(6, 6, 500, 500);
+      // Stenciled military markings
+      aCtx.fillStyle = 'rgba(226, 218, 178, 0.72)';
+      aCtx.font = 'bold 34px monospace';
+      aCtx.fillText('PB-68 CAL', 54, 102);
+      aCtx.font = 'bold 26px monospace';
+      aCtx.fillText('AKDAMAR · 04', 54, 348);
+      aCtx.fillRect(54, 362, 210, 5);
+      // Subtle yellow/green dried paint smudge
+      aCtx.fillStyle = 'rgba(190, 232, 48, 0.58)';
+      aCtx.beginPath();
+      aCtx.arc(392, 210, 14, 0, Math.PI * 2);
+      aCtx.fill();
+    }
+    const amTex = trackTex(new THREE.CanvasTexture(amCanvas));
+    amTex.colorSpace = THREE.SRGBColorSpace;
+    amTex.anisotropy = anisotropy;
+    amTex.needsUpdate = true;
+
+    akAmmoCrateMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: amTex,
+        bumpMap: barkBump,
+        bumpScale: 0.038,
+        roughness: 0.86,
+        metalness: 0.06,
+      })
+    );
+
+    akTimberBarricadeMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: crateTex,
+        color: 0xbcae92,
+        bumpMap: barkBump,
+        bumpScale: 0.052,
+        roughness: 0.92,
+        metalness: 0.04,
+      })
+    );
+  }
   const contactDiscGeo = trackGeo(new THREE.PlaneGeometry(1.44, 1.44));
   contactDiscGeo.rotateX(-Math.PI * 0.5);
   const contactRectGeo = trackGeo(new THREE.PlaneGeometry(1.42, 1.42));
@@ -6625,85 +6569,7 @@ export function createArenaEnvironment(
       )
     : [];
 
-  // 360° Ring of Lush Blooming Pink-White Spring Almond Trees encircling Akdamar Island's outer hillside slopes
-  if (isAkdamar) {
-    const outerWoodParts: THREE.BufferGeometry[] = [];
-    const outerFoliageBuckets: THREE.BufferGeometry[][] = [[], [], []];
-    const treeCount = 30;
-    for (let ti = 0; ti < treeCount; ti++) {
-      const ang = (ti / treeCount) * Math.PI * 2 + ((ti % 3) - 1) * 0.05;
-      const ringTier = ti % 3;
-      const radX = 33.5 + ringTier * 9.2 + (ti % 4) * 1.4;
-      const radZ = 22.8 + ringTier * 7.8 + ((ti * 3) % 4) * 1.2;
-      const tx = Math.cos(ang) * radX;
-      const tz = Math.sin(ang) * radZ;
-      const ty = getAkdamarIslandHeight(tx, tz) - 0.18;
-      if (ty < -2.1) continue; // Keep trees strictly above Lake Van waterline
-
-      const scale = 0.88 + (ti % 4) * 0.14;
-      const trunkH = 2.65 * scale;
-      const trunkR = 0.28 * scale;
-      const leanX = ((ti % 5) - 2) * 0.04;
-      const leanZ = (((ti * 3) % 5) - 2) * 0.04;
-
-      outerWoodParts.push(
-        bakeTransform(
-          new THREE.CylinderGeometry(trunkR * 0.62, trunkR * 1.15, trunkH, 7),
-          [tx, ty + trunkH * 0.5, tz],
-          [leanX, ti * 0.7, leanZ]
-        )
-      );
-
-      const bucket = outerFoliageBuckets[ti % 3];
-      const crownY = ty + trunkH + 1.05 * scale;
-      const crownSz = 2.15 * scale;
-      bucket.push(
-        bakeTransform(new THREE.PlaneGeometry(crownSz, crownSz), [tx, crownY, tz], [0.18, ti * 0.9, 0.1]),
-        bakeTransform(new THREE.PlaneGeometry(crownSz, crownSz), [tx, crownY + 0.1, tz], [-0.2, ti * 0.9 + Math.PI * 0.5, -0.12])
-      );
-
-      for (let br = 0; br < 4; br++) {
-        const bAng = (br / 4) * Math.PI * 2 + ti * 0.85;
-        const bLen = (1.65 + (br % 2) * 0.35) * scale;
-        const bx = tx + Math.cos(bAng) * (bLen * 0.45);
-        const bz = tz + Math.sin(bAng) * (bLen * 0.45);
-        const by = ty + trunkH - 0.1 + bLen * 0.32;
-        outerWoodParts.push(
-          bakeTransform(
-            new THREE.CylinderGeometry(trunkR * 0.16, trunkR * 0.38, bLen, 5),
-            [bx, by, bz],
-            [Math.sin(bAng) * 0.68, bAng, -Math.cos(bAng) * 0.68]
-          )
-        );
-        const tipX = tx + Math.cos(bAng) * (bLen * 0.85);
-        const tipY = ty + trunkH + bLen * 0.54;
-        const tipZ = tz + Math.sin(bAng) * (bLen * 0.85);
-        const sz = 1.72 * scale;
-        bucket.push(
-          bakeTransform(new THREE.PlaneGeometry(sz, sz), [tipX, tipY, tipZ], [0.24, bAng + ti, 0.12]),
-          bakeTransform(new THREE.PlaneGeometry(sz, sz), [tipX, tipY + 0.06, tipZ], [-0.22, bAng + ti + Math.PI * 0.5, -0.1])
-        );
-      }
-    }
-
-    if (outerWoodParts.length > 0) {
-      const outerAlmondTrunks = new THREE.Mesh(trackGeo(mergePartGeos(outerWoodParts)), barkMat);
-      outerAlmondTrunks.castShadow = true;
-      outerAlmondTrunks.receiveShadow = true;
-      group.add(outerAlmondTrunks);
-    }
-    for (let bi = 0; bi < outerFoliageBuckets.length; bi++) {
-      if (outerFoliageBuckets[bi].length > 0) {
-        const canopyMesh = new THREE.Mesh(
-          trackGeo(mergePartGeos(outerFoliageBuckets[bi])),
-          akdamarBlossomMats[bi] ?? barkMat
-        );
-        canopyMesh.castShadow = true;
-        canopyMesh.receiveShadow = true;
-        group.add(canopyMesh);
-      }
-    }
-  }
+  // Akdamar Island almond trees & landscape come 100% unaltered from the 360° photo skybox.
   // Ski-Resort Orange-Black Safety Netting & Equipment Materials (Uludağ)
   const skiSafetyNetTex = isSnow ? trackTex(createSkiSafetyNetTexture(anisotropy)) : null;
   const skiSafetyNetMat = trackMat(
@@ -6901,6 +6767,8 @@ export function createArenaEnvironment(
   let bunkerIdx = 0;
   for (const b of arena.bunkers) {
     bunkerIdx++;
+    // Invisible Colliders: participate 100% in physics collision & receive live paint decals without obscuring the photo!
+    if (b.invisible) continue;
     const wx = toWorldX(b.x);
     const wz = toWorldZ(b.y);
     const bw = b.w * WORLD_SCALE;
@@ -7593,59 +7461,182 @@ export function createArenaEnvironment(
         bGroup.add(shieldGrp);
         addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
       } else if (isAkdamar) {
-        // =========================================================================
-        // AKDAMAR MODEL 2: TARİHİ TAŞ KORKULUK & TERAS PARAPETİ (Carved Stone Balustrade)
-        // Red-brown cut stone base plinth, corner stone piers with pyramidal caps, balusters & wide handrail coping
-        // =========================================================================
-        const wallParts: THREE.BufferGeometry[] = [];
-        const trimParts: THREE.BufferGeometry[] = [];
-        const baseH = bh * 0.44;
-        const railY = bh - 0.12;
-        // Solid lower cut-stone parapet plinth
-        wallParts.push(
-          bakeTransform(new THREE.BoxGeometry(span * 0.98, baseH, depth * 0.86), [0, baseH * 0.5, 0])
-        );
-        // Sturdy carved stone end piers + center pier with bevelled capstones
-        const pierXs = span > 3.2 ? [-span * 0.45, 0, span * 0.45] : [-span * 0.44, span * 0.44];
-        for (const px of pierXs) {
-          wallParts.push(
-            bakeTransform(new THREE.BoxGeometry(0.42, bh * 0.96, depth * 0.96), [px, bh * 0.48, 0])
+        const isTimberPalletBarricade = b.id.endsWith('_shield_b');
+        if (isTimberPalletBarricade) {
+          // =========================================================================
+          // AKDAMAR 3D COVER A: WEATHERED ROUGH-SAWN TIMBER PALLET PAINTBALL BARRICADE
+          // Hand-built outdoor wooden plank barricade with realistic board gaps,
+          // buried timber posts, rear diagonal kick-braces, iron brackets & sandbag weights!
+          // =========================================================================
+          const woodParts: THREE.BufferGeometry[] = [];
+          const ironParts: THREE.BufferGeometry[] = [];
+          const plankCount = 7;
+          const usableH = bh - 0.08;
+          const slotH = usableH / plankCount;
+          const plankH = slotH * 0.84;
+
+          for (let i = 0; i < plankCount; i++) {
+            const py = 0.06 + i * slotH + plankH * 0.5;
+            const lenJit = span * (0.97 + ((i * 7 + bunkerIdx) % 3) * 0.015);
+            const zJit = ((i % 2 === 0 ? 1 : -1) * 0.008);
+            woodParts.push(
+              bakeTransform(
+                new THREE.BoxGeometry(lenJit, plankH, 0.065),
+                [0, py, zJit],
+                [0, 0, ((i % 3) - 1) * 0.006]
+              )
+            );
+          }
+
+          // 3 heavy squared timber posts driven cleanly into the rocky earth + rear diagonal kick-braces
+          const postXs = [-span * 0.44, 0, span * 0.44];
+          const braceD = Math.min(depth * 0.44, 0.52);
+          for (const px of postXs) {
+            woodParts.push(
+              bakeTransform(new THREE.BoxGeometry(0.11, bh + 0.08, 0.11), [px, bh * 0.5 - 0.02, -0.06])
+            );
+            // Diagonal wooden support strut behind each post
+            const bLen = Math.hypot(bh * 0.62, braceD);
+            const bAng = Math.atan2(braceD, bh * 0.62);
+            woodParts.push(
+              bakeTransform(
+                new THREE.BoxGeometry(0.085, bLen, 0.085),
+                [px, bh * 0.31, -0.06 - braceD * 0.5],
+                [bAng, 0, 0]
+              ),
+              bakeTransform(
+                new THREE.BoxGeometry(0.11, 0.08, braceD + 0.24),
+                [px, 0.02, -braceD * 0.48]
+              )
+            );
+            // Forged iron corner straps & ground anchor stakes
+            ironParts.push(
+              bakeTransform(new THREE.BoxGeometry(0.13, 0.11, 0.15), [px, bh * 0.82, -0.03]),
+              bakeTransform(new THREE.BoxGeometry(0.13, 0.11, 0.15), [px, bh * 0.22, -0.03]),
+              bakeTransform(new THREE.CylinderGeometry(0.022, 0.018, 0.34, 6), [px, 0.11, -braceD - 0.04], [0.22, 0, 0])
+            );
+          }
+
+          const palletMesh = new THREE.Mesh(
+            trackGeo(mergePartGeos(woodParts)),
+            akTimberBarricadeMat ?? crateMat
           );
+          palletMesh.castShadow = true;
+          palletMesh.receiveShadow = true;
+          shieldGrp.add(palletMesh);
+
+          const bracketMesh = new THREE.Mesh(trackGeo(mergePartGeos(ironParts)), forgedSteelMat);
+          bracketMesh.castShadow = true;
+          bracketMesh.receiveShadow = true;
+          shieldGrp.add(bracketMesh);
+
+          // 3 woven burlap sandbags weighing down the timber feet on the ground
+          const sbInst = new THREE.InstancedMesh(unitSandbagGeo, sandbagMat, 3);
+          sbInst.castShadow = true;
+          sbInst.receiveShadow = true;
+          const sbD = new THREE.Object3D();
+          for (let s = 0; s < 3; s++) {
+            sbD.position.set(postXs[s], 0.075, -braceD * 0.55);
+            sbD.rotation.set(0, (s - 1) * 0.18, 0);
+            sbD.scale.set(1.15, 1.05, 1.15);
+            sbD.updateMatrix();
+            sbInst.setMatrixAt(s, sbD.matrix);
+          }
+          sbInst.instanceMatrix.needsUpdate = true;
+          shieldGrp.add(sbInst);
+        } else {
+          // =========================================================================
+          // AKDAMAR 3D COVER B: REALISTIC HEAVY-DUTY INFLATABLE PAINTBALL BUNKER
+          // Smooth pillowed matte-black PVC vinyl chambers, heat-welded vertical ribs,
+          // heavy rubber ground skirt, corner D-rings, steel tent stakes & taut guy-lines!
+          // =========================================================================
+          const bodyMat = akInflatableMat ?? vinylMatDefault;
+          const trimMat = akInflatableTrimMat ?? forgedSteelMat;
+          const bodyParts: THREE.BufferGeometry[] = [];
+          const trimParts: THREE.BufferGeometry[] = [];
+
+          // Sculpt smooth pillowed 3D inflatable wall using a 3-tier rounded horizontal tube stack
+          // capped by domed vertical end bolsters (zero harsh square box edges!)
+          const rTube = Math.min(depth * 0.46, bh * 0.32);
+          const coreLen = Math.max(0.35, span - rTube * 2.05);
+          const tierYs = [rTube * 0.86, bh * 0.52, bh - rTube * 0.94];
+          const tierScales: Array<[number, number]> = [
+            [1.06, 1.04],
+            [1.02, 1.0],
+            [0.95, 0.92],
+          ];
+          for (let t = 0; t < tierYs.length; t++) {
+            const cap = new THREE.CapsuleGeometry(rTube, coreLen, 8, 18);
+            cap.rotateZ(Math.PI * 0.5);
+            cap.scale(1.0, tierScales[t][1], tierScales[t][0]);
+            bodyParts.push(bakeTransform(cap, [0, tierYs[t], 0]));
+          }
+
+          // Vertical rounded end columns & center baffle pillow tying the chambers smoothly together
+          const colXs = span > 2.6 ? [-coreLen * 0.48, 0, coreLen * 0.48] : [-coreLen * 0.46, coreLen * 0.46];
+          for (const cx of colXs) {
+            const colGeo = new THREE.CapsuleGeometry(rTube * 0.88, Math.max(0.25, bh - rTube * 1.85), 7, 14);
+            colGeo.scale(0.92, 1.0, 1.02);
+            bodyParts.push(bakeTransform(colGeo, [cx, bh * 0.5, 0]));
+          }
+
+          const inflatableMesh = new THREE.Mesh(trackGeo(mergePartGeos(bodyParts)), bodyMat);
+          inflatableMesh.castShadow = true;
+          inflatableMesh.receiveShadow = true;
+          shieldGrp.add(inflatableMesh);
+
+          // Heavy vulcanized rubber ground skirt embedded -0.025m into rocky grass + side inflation valve
           trimParts.push(
-            bakeTransform(new THREE.BoxGeometry(0.48, 0.11, depth * 1.04), [px, bh + 0.01, 0]),
-            bakeTransform(new THREE.ConeGeometry(0.18, 0.18, 4), [px, bh + 0.14, 0], [0, Math.PI * 0.25, 0])
-          );
-        }
-        // Repeating carved stone balusters between the piers
-        const balCount = Math.max(4, Math.round(span / 0.42));
-        const balH = Math.max(0.28, railY - baseH);
-        for (let bi = 0; bi < balCount; bi++) {
-          const bx = -span * 0.38 + (bi / (balCount - 1)) * (span * 0.76);
-          wallParts.push(
             bakeTransform(
-              new THREE.CylinderGeometry(0.075, 0.095, balH, 8),
-              [bx, baseH + balH * 0.5, 0]
+              new THREE.BoxGeometry(span * 0.98, 0.11, depth * 0.92),
+              [0, 0.03, 0]
+            ),
+            // Air-valve cap on the right end bolster
+            bakeTransform(
+              new THREE.CylinderGeometry(0.055, 0.062, 0.06, 10),
+              [span * 0.48, 0.24, depth * 0.2],
+              [0, 0, Math.PI * 0.5]
             )
           );
+
+          // 4 corner steel D-ring anchor loops, taut guy-ropes & angled steel stakes pinned into the soil
+          const stakeOffsetZ = depth * 0.58 + 0.28;
+          for (const sx of [-span * 0.42, span * 0.42]) {
+            for (const szSign of [-1, 1]) {
+              const ringZ = szSign * (depth * 0.44);
+              const stakeZ = szSign * stakeOffsetZ;
+              // Base D-ring lug
+              trimParts.push(
+                bakeTransform(new THREE.TorusGeometry(0.038, 0.011, 5, 10), [sx, 0.08, ringZ], [0, Math.PI * 0.5, 0])
+              );
+              // Angled steel tent peg driven into dirt
+              trimParts.push(
+                bakeTransform(
+                  new THREE.CylinderGeometry(0.014, 0.01, 0.28, 6),
+                  [sx, 0.09, stakeZ],
+                  [szSign * 0.35, 0, 0]
+                )
+              );
+              // Taut guy-line connecting mid-bunker loop to ground stake
+              const dy = bh * 0.46 - 0.08;
+              const dz = stakeZ - ringZ;
+              const ropeLen = Math.hypot(dy, dz);
+              const ropeAng = Math.atan2(dz, dy);
+              trimParts.push(
+                bakeTransform(
+                  new THREE.CylinderGeometry(0.008, 0.008, ropeLen, 4),
+                  [sx, 0.08 + dy * 0.5, ringZ + dz * 0.5],
+                  [ropeAng, 0, 0]
+                )
+              );
+            }
+          }
+
+          const trimMesh = new THREE.Mesh(trackGeo(mergePartGeos(trimParts)), trimMat);
+          trimMesh.castShadow = true;
+          trimMesh.receiveShadow = true;
+          shieldGrp.add(trimMesh);
         }
-        // Wide bevelled cut-stone handrail coping atop balustrade
-        trimParts.push(
-          bakeTransform(new THREE.BoxGeometry(span * 1.0, 0.14, depth * 0.98), [0, railY + 0.04, 0]),
-          bakeTransform(new THREE.BoxGeometry(span * 1.02, 0.12, depth * 1.04), [0, 0.06, 0])
-        );
-
-        const balBody = new THREE.Mesh(trackGeo(mergePartGeos(wallParts)), akdamarStoneMat);
-        balBody.castShadow = true;
-        balBody.receiveShadow = true;
-        shieldGrp.add(balBody);
-
-        const balTrim = new THREE.Mesh(trackGeo(mergePartGeos(trimParts)), akdamarFriezeMat);
-        balTrim.castShadow = true;
-        balTrim.receiveShadow = true;
-        shieldGrp.add(balTrim);
-
-        // Vibrant multi-colored paintball splatter bursts across lower stone parapet faces
-        addAkdamarCoverPaintSplatters(shieldGrp, span * 0.98, baseH * 1.05, depth * 0.86, bunkerIdx + 17);
 
         bGroup.add(shieldGrp);
       } else {
@@ -8242,26 +8233,26 @@ export function createArenaEnvironment(
         const sandbagGrp = new THREE.Group();
         if (!alongX) sandbagGrp.rotation.y = Math.PI * 0.5;
 
-        const layers = 5;
-        const colsBase = Math.max(3, Math.round(span / 0.52));
+        const layers = 6;
+        const colsBase = Math.max(3, Math.round(span / 0.5));
         const bagPositions: Array<[number, number, number, number, number, number]> = [];
-        const bagStepY = Math.min(0.22, (bh * 0.94) / layers);
+        const bagStepY = Math.min(0.21, (bh * 0.96) / layers);
 
         for (let row = 0; row < layers; row++) {
           const isStagger = row % 2 === 1;
           const cols = Math.max(2, colsBase - (row >= layers - 1 ? 1 : 0));
-          const rowSpan = Math.max(0.6, span - 0.36 - (isStagger ? 0.22 : 0));
-          const rowY = 0.11 + row * bagStepY;
-          const depthRows = row < 2 ? [-depth * 0.22, depth * 0.22] : [0];
+          const rowSpan = Math.max(0.6, span - 0.34 - (isStagger ? 0.2 : 0));
+          const rowY = 0.072 + row * bagStepY;
+          const depthRows = row < 3 ? [-depth * 0.22, depth * 0.22] : [0];
 
           for (const rz of depthRows) {
             for (let c = 0; c < cols; c++) {
               const frac = cols === 1 ? 0.5 : c / (cols - 1);
               const bx = -rowSpan * 0.5 + frac * rowSpan;
               const curveZ = (Math.abs(frac - 0.5) * 2) * 0.14 * (row < 3 ? 1 : 0.6);
-              const yawJit = ((row * 7 + c * 13 + bunkerIdx) % 5 - 2) * 0.045;
-              const sx = 1.12 + ((row + c) % 3) * 0.05;
-              const sy = 1.05 + (row === 0 ? 0.08 : 0);
+              const yawJit = ((row * 7 + c * 13 + bunkerIdx) % 5 - 2) * 0.048;
+              const sx = 1.14 + ((row + c) % 3) * 0.05;
+              const sy = 1.06 + (row === 0 ? 0.08 : 0);
               bagPositions.push([bx, rowY, rz + curveZ, yawJit, sx, sy]);
             }
           }
@@ -8271,17 +8262,40 @@ export function createArenaEnvironment(
         bagInst.castShadow = true;
         bagInst.receiveShadow = true;
         const sbDummy = new THREE.Object3D();
+        const sbTint = new THREE.Color();
+        const bagShades = [0xffffff, 0xf2e7d2, 0xe5d8be, 0xdccfba, 0xefe3cb];
         for (let i = 0; i < bagPositions.length; i++) {
           const [bx, by, bz, ry, sx, sy] = bagPositions[i];
           sbDummy.position.set(bx, by, bz);
           sbDummy.rotation.set(0, ry, 0);
-          sbDummy.scale.set(sx, sy, 1.16);
+          sbDummy.scale.set(sx, sy, 1.18);
           sbDummy.updateMatrix();
           bagInst.setMatrixAt(i, sbDummy.matrix);
+          sbTint.setHex(bagShades[(i * 3 + bunkerIdx) % bagShades.length]);
+          bagInst.setColorAt(i, sbTint);
         }
         bagInst.instanceMatrix.needsUpdate = true;
+        if (bagInst.instanceColor) bagInst.instanceColor.needsUpdate = true;
         bagInst.computeBoundingSphere();
         sandbagGrp.add(bagInst);
+
+        // Grounded Anatolian limestone boulders wedged along the base so the fortification blends into Akdamar's rocky soil
+        const rockSkirtParts: THREE.BufferGeometry[] = [];
+        for (let rk = 0; rk < 4; rk++) {
+          const rFrac = (rk + 0.5) / 4;
+          const rx = -span * 0.44 + rFrac * span * 0.88;
+          const rz = (rk % 2 === 0 ? 1 : -1) * (depth * 0.46);
+          const rockG = createOrganicGraniteGeo(0.2 + (rk % 2) * 0.05, 1, bunkerIdx * 2.1 + rk * 1.7);
+          rockG.scale(1.25, 0.56, 0.95);
+          rockSkirtParts.push(bakeTransform(rockG, [rx, 0.06, rz], [0.1, rk * 1.3, -0.08]));
+        }
+        const rockSkirtMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(rockSkirtParts)),
+          akdamarStoneMat ?? mossyRockMat
+        );
+        rockSkirtMesh.castShadow = true;
+        rockSkirtMesh.receiveShadow = true;
+        sandbagGrp.add(rockSkirtMesh);
 
         // Weathered wooden reinforcement stakes & top plank bracing the sandbag wall
         const stakeParts: THREE.BufferGeometry[] = [];
@@ -8303,9 +8317,6 @@ export function createArenaEnvironment(
         stakeMesh.castShadow = true;
         stakeMesh.receiveShadow = true;
         sandbagGrp.add(stakeMesh);
-
-        // Vibrant paintball splatters on both sides of the sandbag fortification
-        addAkdamarCoverPaintSplatters(sandbagGrp, span * 0.92, bh * 0.92, depth * 0.88, bunkerIdx + 31);
 
         bGroup.add(sandbagGrp);
       } else {
@@ -8430,6 +8441,94 @@ export function createArenaEnvironment(
       }
       }
     } else if (b.kind === 'crate') {
+      if (isAkdamar) {
+        // =========================================================================
+        // AKDAMAR 3D COVER C: 3-TIER STACKED SOLID OLIVE-DRAB MILITARY AMMO CRATES
+        // Recessed stenciled olive wood panels, mitered timber cleats, forged steel
+        // corner guards, hinged lid latches & folded steel carry handles grounded at y = 0!
+        // =========================================================================
+        const crateCoreParts: THREE.BufferGeometry[] = [];
+        const crateCleatParts: THREE.BufferGeometry[] = [];
+        const crateMetalParts: THREE.BufferGeometry[] = [];
+
+        const tierCount = 3;
+        const tierH = bh / tierCount;
+        const tierSpecs: Array<[number, number, number, number, number]> = [
+          [0, 0, 0.0, 1.0, 1.0],
+          [0.03, -0.02, 0.055, 0.96, 0.95],
+          [-0.02, 0.02, -0.075, 0.92, 0.9],
+        ];
+
+        for (let t = 0; t < tierCount; t++) {
+          const [ox, oz, ry, sw, sd] = tierSpecs[t];
+          const cw = bw * sw;
+          const cd = bd * sd;
+          const ch = tierH * 0.96;
+          const cy = (t + 0.5) * tierH - 0.018;
+
+          const cosR = Math.cos(ry);
+          const sinR = Math.sin(ry);
+          const place = (g: THREE.BufferGeometry, lx: number, ly: number, lz: number) =>
+            bakeTransform(
+              g,
+              [ox + lx * cosR - lz * sinR, cy + ly, oz + lx * sinR + lz * cosR],
+              [0, ry, 0]
+            );
+
+          // Main olive-drab stenciled wood body
+          crateCoreParts.push(place(new THREE.BoxGeometry(cw * 0.94, ch * 0.88, cd * 0.94), 0, 0, 0));
+
+          // Raised overhanging lid & bottom cleats (authentic military crate silhouette!)
+          crateCleatParts.push(
+            place(new THREE.BoxGeometry(cw, 0.048, cd), 0, ch * 0.45, 0),
+            place(new THREE.BoxGeometry(cw * 0.98, 0.045, cd * 0.98), 0, -ch * 0.45, 0),
+            // Raised vertical end battens
+            place(new THREE.BoxGeometry(0.065, ch * 0.92, cd * 0.98), -cw * 0.46, 0, 0),
+            place(new THREE.BoxGeometry(0.065, ch * 0.92, cd * 0.98), cw * 0.46, 0, 0)
+          );
+
+          // Forged steel corner reinforcement plates, front hinged lid clasps & side carry handles
+          for (const sx of [-cw * 0.48, cw * 0.48]) {
+            for (const sz of [-cd * 0.48, cd * 0.48]) {
+              crateMetalParts.push(
+                place(new THREE.BoxGeometry(0.075, 0.07, 0.075), sx, ch * 0.45, sz),
+                place(new THREE.BoxGeometry(0.075, 0.07, 0.075), sx, -ch * 0.45, sz)
+              );
+            }
+            // Side carry handle bar
+            crateMetalParts.push(
+              place(new THREE.BoxGeometry(0.04, 0.032, cd * 0.34), sx * 1.03, 0.02, 0)
+            );
+          }
+          // Front & back steel lid latch clasps
+          for (const sz of [-cd * 0.49, cd * 0.49]) {
+            for (const lx of [-cw * 0.24, cw * 0.24]) {
+              crateMetalParts.push(place(new THREE.BoxGeometry(0.055, 0.11, 0.035), lx, ch * 0.3, sz));
+            }
+          }
+        }
+
+        const coreMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(crateCoreParts)),
+          akAmmoCrateMat ?? crateMat
+        );
+        coreMesh.castShadow = true;
+        coreMesh.receiveShadow = true;
+        bGroup.add(coreMesh);
+
+        const cleatMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(crateCleatParts)),
+          akAmmoCrateMat ?? crateMat
+        );
+        cleatMesh.castShadow = true;
+        cleatMesh.receiveShadow = true;
+        bGroup.add(cleatMesh);
+
+        const metalMesh = new THREE.Mesh(trackGeo(mergePartGeos(crateMetalParts)), forgedSteelMat);
+        metalMesh.castShadow = true;
+        metalMesh.receiveShadow = true;
+        bGroup.add(metalMesh);
+      } else {
       // =========================================================================
       // ULUDAĞ MODEL 2B (when isSnow): ÜST ÜSTE YIĞILMIŞ AHŞAP KAYAK SANDIKLARI
       // Stacked alpine wooden ski-equipment crates with icy roughness, neon paint splatters, strapped skis & snow caps
@@ -8610,6 +8709,7 @@ export function createArenaEnvironment(
       }
       bGroup.add(crateGrp);
       if (isSnow) addSnowBaseDrift(bGroup, bw, bd, false, bunkerIdx);
+      }
     } else if (b.kind === 'barrel') {
       // =========================================================================
       // ULUDAĞ MODEL 4A (when isSnow): DAĞ EKİPMAN VARİLLERİ (DONMUŞ KARLI METAL YAKIT VARİLLERİ)
@@ -8618,7 +8718,7 @@ export function createArenaEnvironment(
       const clusterR = bw * 0.5;
       const drumR = Math.min(0.45, clusterR * 0.46);
       const offsetDist = Math.min(clusterR - drumR * 1.02, drumR * 1.06);
-      const embedY = isSnow ? 0.13 : 0;
+      const embedY = isSnow ? 0.13 : isAkdamar ? 0.035 : 0;
       const drumOffsets: Array<[number, number, number, number]> = [
         [-offsetDist * 0.86, -offsetDist * 0.52, 1.0, 0],
         [offsetDist * 0.86, -offsetDist * 0.48, 0.96, 1],
@@ -8709,6 +8809,31 @@ export function createArenaEnvironment(
         bGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(icicleParts)), icicleMat));
       }
       if (isSnow) addSnowBaseDrift(bGroup, bw, bd, true, bunkerIdx);
+      if (isAkdamar) {
+        // Leaning weathered wooden shipping pallet resting cleanly against the outdoor steel oil drums
+        const leanPalletParts: THREE.BufferGeometry[] = [];
+        const pW = Math.min(1.12, bw * 0.72);
+        const pH = bh * 0.88;
+        const pZ = clusterR * 0.72;
+        for (let sl = 0; sl < 5; sl++) {
+          const sy = 0.09 + sl * ((pH - 0.14) / 4);
+          leanPalletParts.push(
+            bakeTransform(new THREE.BoxGeometry(pW, 0.11, 0.032), [0, sy, pZ - sy * 0.24], [-0.24, 0, 0])
+          );
+        }
+        for (const sx of [-pW * 0.42, 0, pW * 0.42]) {
+          leanPalletParts.push(
+            bakeTransform(new THREE.BoxGeometry(0.065, pH, 0.055), [sx, pH * 0.48, pZ - pH * 0.12 - 0.035], [-0.24, 0, 0])
+          );
+        }
+        const leanPalletMesh = new THREE.Mesh(
+          trackGeo(mergePartGeos(leanPalletParts)),
+          akTimberBarricadeMat ?? crateMat
+        );
+        leanPalletMesh.castShadow = true;
+        leanPalletMesh.receiveShadow = true;
+        bGroup.add(leanPalletMesh);
+      }
     } else if (b.kind === 'concrete') {
       if (isAkdamar) {
         // =========================================================================
@@ -8879,6 +9004,7 @@ export function createArenaEnvironment(
 
   return {
     group,
+    skyGroup,
     skyTexture,
     update: arenaUpdate,
     dispose: () => {

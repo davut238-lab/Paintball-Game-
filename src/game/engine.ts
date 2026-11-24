@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
+  AKDAMAR_PHOTO_SKYBOX_URL,
   ARENAS,
   BASE_HOPPER_SIZE,
   BLUE_NAMES,
@@ -21,7 +22,6 @@ import {
   getUpgradedMoveSpeedMult,
 } from './arenas';
 import { AkdamarBoatIntro } from './akdamarBoatIntro';
-import { AKDAMAR_PHOTO_URL } from './akdamarPhotoStage';
 import { paintballAudio } from './audio';
 import {
   clampToField,
@@ -49,7 +49,6 @@ import {
   toWorldZ,
 } from './threeModels';
 import {
-  createAkdamarEquirectangularPanorama,
   createSoftPuffTexture,
   createSplatterTextures,
 } from './threeTextures';
@@ -430,17 +429,17 @@ function getArenaAtmosphere(arena: ArenaDef): {
     };
   }
   if (arena.id === 'akdamar_van') {
-    // Bright Anatolian Spring Sun + light lakeside atmospheric haze so Akdamar Island stays crisp even from Gevaş Pier
+    // Photo-matched Anatolian spring sunlight from upper-front-right (matching church roof & rock shadows in the photo)
     return {
-      skyColor: 0x5aa0e0,
+      skyColor: 0xa8cbe7,
       fogColor: 0xc2ddf2,
-      fogDensity: 0.0022,
-      sunColor: 0xfff6e6,
-      sunIntensity: 2.32,
-      sunPos: [24, 38, 22],
-      hemiSky: 0xc8e4ff,
-      hemiGround: 0xa48d6f,
-      hemiIntensity: 1.34,
+      fogDensity: 0,
+      sunColor: 0xfff5e4,
+      sunIntensity: 2.45,
+      sunPos: [22, 42, 34],
+      hemiSky: 0xb8dcf5,
+      hemiGround: 0x9c8e6b,
+      hemiIntensity: 1.28,
     };
   }
   if (arena.id === 'cqb_hangar') {
@@ -583,6 +582,8 @@ export class PaintballEngine {
       aimBraceBlend: number;
       aiLean: number;
       aiLeanTarget: number;
+      claimedBunkerId: string | null;
+      coverRelocateTimer: number;
     }
   >();
   private fpWeaponRig: FirstPersonWeaponRig | null = null;
@@ -746,8 +747,8 @@ export class PaintballEngine {
     this.isCompactDevice =
       typeof window !== 'undefined' &&
       (window.innerWidth <= 900 || 'ontouchstart' in window);
-    // Strict 30-decal cap across all devices so old splatters fade smoothly & FPS stays locked at 60
-    this.maxDecals = 30;
+    // Generous decal pool so colored paintball splatters stay permanent across bunkers & photo surfaces while keeping 60 FPS
+    this.maxDecals = this.isCompactDevice ? 48 : 76;
 
     // Balanced HiDPI WebGL renderer tuned for silky 60 FPS on both mobile/tablet & desktop
     this.renderer = new THREE.WebGLRenderer({
@@ -763,7 +764,7 @@ export class PaintballEngine {
       this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.15 : 1.65
     );
     this.renderer.setPixelRatio(initialDpr);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !this.isCompactDevice;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -1215,23 +1216,52 @@ export class PaintballEngine {
     paintballAudio.setAcousticSpace(isIndoor);
 
     const atmo = getArenaAtmosphere(this.arena);
+    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     if (isAkdamar) {
-      // Preserve the real Akdamar Adası & snow-capped Artos Dağı photo as a seamless 360° equirectangular panorama!
-      const panoTex = createAkdamarEquirectangularPanorama(AKDAMAR_PHOTO_URL, (loadedTex) => {
-        if (this.akdamarBgTex !== loadedTex || this.arena.id !== 'akdamar_van') return;
-        if (this.envRenderTarget) {
-          this.envRenderTarget.dispose();
-          this.envRenderTarget = null;
+      // Load the true 360° equirectangular Akdamar panorama directly into scene.background
+      // with THREE.EquirectangularReflectionMapping (crisp, zero stretching, zero blur!)
+      this.scene.background = new THREE.Color(atmo.skyColor);
+      this.scene.backgroundBlurriness = 0;
+      this.scene.backgroundIntensity = 1.0;
+      this.scene.backgroundRotation.set(0, 0, 0);
+      this.scene.fog = null;
+
+      const eqLoader = new THREE.TextureLoader();
+      const eqTex = eqLoader.load(AKDAMAR_PHOTO_SKYBOX_URL, (loadedTex) => {
+        if (this.akdamarBgTex !== loadedTex || this.arena.id !== 'akdamar_van') {
+          loadedTex.dispose();
+          return;
         }
+        loadedTex.mapping = THREE.EquirectangularReflectionMapping;
+        loadedTex.colorSpace = THREE.SRGBColorSpace;
+        loadedTex.anisotropy = anisotropy;
+        loadedTex.generateMipmaps = false;
+        loadedTex.minFilter = THREE.LinearFilter;
+        loadedTex.magFilter = THREE.LinearFilter;
+        loadedTex.needsUpdate = true;
+
+        this.scene.background = loadedTex;
+        this.scene.backgroundBlurriness = 0;
+        this.scene.backgroundIntensity = 1.0;
+
+        // Also update scene IBL reflections from the real 360° Akdamar panorama
+        const prevEnv = this.envRenderTarget;
         this.envRenderTarget = this.pmremGenerator.fromEquirectangular(loadedTex);
         this.scene.environment = this.envRenderTarget.texture;
-        this.scene.environmentIntensity = 0.96;
+        this.scene.environmentIntensity = 0.92;
+        if (prevEnv) prevEnv.dispose();
       });
-      this.akdamarBgTex = panoTex;
-      this.scene.background = panoTex;
-      this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
+      eqTex.mapping = THREE.EquirectangularReflectionMapping;
+      eqTex.colorSpace = THREE.SRGBColorSpace;
+      eqTex.generateMipmaps = false;
+      eqTex.minFilter = THREE.LinearFilter;
+      eqTex.magFilter = THREE.LinearFilter;
+      this.akdamarBgTex = eqTex;
     } else {
       this.scene.background = new THREE.Color(atmo.skyColor);
+      this.scene.backgroundBlurriness = 0;
+      this.scene.backgroundIntensity = 1.0;
+      this.scene.backgroundRotation.set(0, 0, 0);
       this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
     }
     this.renderer.toneMappingExposure = isSnow ? 0.95 : 1.0;
@@ -1247,6 +1277,9 @@ export class PaintballEngine {
     this.hemiLight.color.setHex(atmo.hemiSky);
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
+    this.fillLight.color.setHex(isAkdamar ? 0xc8e4f8 : 0xd6e6f6);
+    this.fillLight.intensity = isAkdamar ? 0.62 : 0.78;
+    this.fillLight.position.set(isAkdamar ? -24 : 24, 18, isAkdamar ? -22 : 16);
 
     // Switch between dedicated GPU alpine snowfall (Uludağ), spring almond petals (Akdamar), and sunlit motes
     if (this.snowPoints) {
@@ -1274,26 +1307,21 @@ export class PaintballEngine {
       }
     }
 
-    // Keep UnrealBloomPass crisp & glare-free
+    // Keep UnrealBloomPass crisp & glare-free (zero blur on Akdamar 360° panorama clouds)
     if (this.bloomPass) {
-      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.15 : isIndoor ? 0.9 : 1.02;
-      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.07 : isIndoor ? 0.2 : 0.11;
-      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.24 : isIndoor ? 0.42 : 0.3;
+      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.3 : isIndoor ? 0.9 : 1.02;
+      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.035 : isIndoor ? 0.2 : 0.11;
+      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.18 : isIndoor ? 0.42 : 0.3;
     }
 
-    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.arenaRig = createArenaEnvironment(this.arena, anisotropy, atmo.sunPos);
     this.scene.add(this.arenaRig.group);
 
-    // Generate authentic outdoor sky-matched PMREM IBL (360° Akdamar panorama for Akdamar, sky dome for others)
-    if (isAkdamar && this.akdamarBgTex) {
-      this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.akdamarBgTex);
-      this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.96;
-    } else if (this.arenaRig.skyTexture) {
+    // Generate authentic outdoor sky-matched PMREM IBL for realistic reflections on weapon, bots & bunkers
+    if (this.arenaRig.skyTexture) {
       this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.arenaRig.skyTexture);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.92;
+      this.scene.environmentIntensity = isAkdamar ? 0.94 : 0.92;
     } else {
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
@@ -1471,28 +1499,6 @@ export class PaintballEngine {
     this.visorWipeDelay = 0;
     this.visorWipeProgress = 0;
     this.setupMatchEntities(true);
-
-    // Akdamar Adası opens with the First-Person Gevaş İskelesi boarding & Lake Van boat voyage!
-    if (this.arena.id === 'akdamar_van') {
-      this.gameState = 'BOAT_INTRO';
-      this.bannerText = null;
-      this.bannerSubtext = null;
-      this.bannerTimer = 0;
-      const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-      this.boatIntro = new AkdamarBoatIntro(anisotropy);
-      this.boatIntro.reset();
-      this.scene.add(this.boatIntro.group);
-      this.boatIntroProgress = 0;
-      this.boatIntroTitle = 'GEVAŞ İSKELESİ';
-      this.boatIntroSubtitle = 'Tekneye biniliyor · Akdamar Adası seferi başlıyor';
-      if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
-      paintballAudio.stopActionMusic();
-      paintballAudio.startNatureAmbience();
-      paintballAudio.startBoatAmbience();
-      this.boatIntro.update(0.001, this.camera, this.elapsedTime);
-      this.emitHud(true);
-      return;
-    }
 
     this.gameState = 'PLAYING';
     this.bannerText = this.arena.name;
@@ -1780,17 +1786,18 @@ export class PaintballEngine {
 
     this.players = [];
 
+    // Rule 1: Opposite-end team spawns with wide separation across the arena & 7.4m (186u) even teammate spacing
     const blueSpawns = [
-      { x: 128, y: WORLD_HEIGHT * 0.5 },
-      { x: 128, y: WORLD_HEIGHT * 0.2 },
-      { x: 128, y: WORLD_HEIGHT * 0.8 },
-      { x: 128, y: WORLD_HEIGHT * 0.35 },
+      { x: 92, y: 140 },
+      { x: 92, y: 326 },
+      { x: 92, y: 514 },
+      { x: 92, y: 700 },
     ];
     const redSpawns = [
-      { x: WORLD_WIDTH - 128, y: WORLD_HEIGHT * 0.5 },
-      { x: WORLD_WIDTH - 128, y: WORLD_HEIGHT * 0.2 },
-      { x: WORLD_WIDTH - 128, y: WORLD_HEIGHT * 0.8 },
-      { x: WORLD_WIDTH - 128, y: WORLD_HEIGHT * 0.65 },
+      { x: WORLD_WIDTH - 92, y: 700 },
+      { x: WORLD_WIDTH - 92, y: 514 },
+      { x: WORLD_WIDTH - 92, y: 326 },
+      { x: WORLD_WIDTH - 92, y: 140 },
     ];
 
     const roles: BotRole[] = ['rusher', 'flanker', 'support', 'flanker'];
@@ -1865,6 +1872,13 @@ export class PaintballEngine {
       this.characterRigs.set(p.id, rig);
     }
 
+    // Rule 3: Immediately assign each bot its own nearest unclaimed cover bunker at match start
+    for (const p of this.players) {
+      if (!p.isHuman) {
+        this.assignInitialCover(p);
+      }
+    }
+
     // Power-ups in mid-field
     const kinds: PowerUpKind[] = ['ammo', 'speed', 'rapid'];
     this.powerUps = this.arena.powerUpSpawns.map((pt, idx) => {
@@ -1931,6 +1945,11 @@ export class PaintballEngine {
       this.fpWeaponRig.root.visible = isLiveMatch;
     }
 
+    // Start Akdamar Adası 100% clean so the original photo stays pristine and only live paintballs leave permanent decals!
+    if (this.arena.id === 'akdamar_van') {
+      return;
+    }
+
     // Pre-seed vibrant neon paintball splatters (Uludağ) & authentic team splatters onto cover faces & floor
     const isUludag = this.arena.id === 'bursa_uludag';
     const seedColors = isUludag
@@ -1971,14 +1990,11 @@ export class PaintballEngine {
         b.kind === 'crate' ||
         b.kind === 'concrete' ||
         b.kind === 'tires' ||
-        (b.kind === 'log' && this.arena.id !== 'akdamar_van')
+        b.kind === 'log'
       ) {
         const col = seedColors[seedIdx % seedColors.length];
-        const isAkdamarBalustrade = this.arena.id === 'akdamar_van' && b.kind === 'shield';
-        const splatY = isAkdamarBalustrade
-          ? Math.min(bh * 0.3, 0.28)
-          : Math.min(bh * 0.64, 0.52 + (seedIdx % 3) * 0.16);
-        const splatSize = isAkdamarBalustrade ? 0.36 : 0.52 + (seedIdx % 3) * 0.12;
+        const splatY = Math.min(bh * 0.64, 0.52 + (seedIdx % 3) * 0.16);
+        const splatSize = 0.52 + (seedIdx % 3) * 0.12;
         // Pick the broad face of the rectangular bunker so splatters land cleanly on the main barrier surface
         const broadAlongX = bw >= bd;
         if (broadAlongX) {
@@ -2713,7 +2729,7 @@ export class PaintballEngine {
       this.updatePlayer(p, dt);
     }
 
-    // Separate overlapping players
+    // Rule 4: Enforce personal-space separation between teammates & standoff between opposing bots
     for (let i = 0; i < this.players.length; i++) {
       const a = this.players[i];
       if (!a.alive) continue;
@@ -2723,15 +2739,31 @@ export class PaintballEngine {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
-        const minDist = a.radius + b.radius + 4;
+        const bothBotsOpposite = !a.isHuman && !b.isHuman && a.team !== b.team;
+        const minDist = bothBotsOpposite
+          ? 240
+          : a.team === b.team
+            ? a.radius + b.radius + 18
+            : a.radius + b.radius + 10;
         if (dist > 0.001 && dist < minDist) {
-          const push = (minDist - dist) * 0.5;
+          const pushFactor = bothBotsOpposite ? 0.12 : 0.5;
+          const push = (minDist - dist) * pushFactor;
           const nx = dx / dist;
           const ny = dy / dist;
-          a.x -= nx * push;
-          a.y -= ny * push;
-          b.x += nx * push;
-          b.y += ny * push;
+          const nextAx = a.x - nx * push;
+          const nextAy = a.y - ny * push;
+          const nextBx = b.x + nx * push;
+          const nextBy = b.y + ny * push;
+          if (!pointHitsAnyBunker(nextAx, nextAy, a.radius, this.arena.bunkers)) {
+            const cA = clampToField(nextAx, nextAy, a.radius);
+            a.x = cA.x;
+            a.y = cA.y;
+          }
+          if (!pointHitsAnyBunker(nextBx, nextBy, b.radius, this.arena.bunkers)) {
+            const cB = clampToField(nextBx, nextBy, b.radius);
+            b.x = cB.x;
+            b.y = cB.y;
+          }
         }
       }
     }
@@ -2920,6 +2952,8 @@ export class PaintballEngine {
         aimBraceBlend: 0,
         aiLean: 0,
         aiLeanTarget: 0,
+        claimedBunkerId: null,
+        coverRelocateTimer: 5.5 + Math.random() * 3.0,
       };
       this.locoStates.set(p.id, state);
     }
@@ -2933,6 +2967,54 @@ export class PaintballEngine {
       out.push({ x: other.aiTargetX || other.x, y: other.aiTargetY || other.y });
     }
     return out;
+  }
+
+  private collectClaimedBunkerIds(p: PlayerEntity): Set<string> {
+    const claimed = new Set<string>();
+    for (const other of this.players) {
+      if (other === p || !other.alive || other.isHuman) continue;
+      const otherLoco = this.locoStates.get(other.id);
+      if (otherLoco?.claimedBunkerId) {
+        claimed.add(otherLoco.claimedBunkerId);
+      }
+    }
+    return claimed;
+  }
+
+  private assignInitialCover(p: PlayerEntity): void {
+    const loco = this.getLocoState(p);
+    const threatX = p.team === 'blue' ? WORLD_WIDTH - 92 : 92;
+    const threatY = WORLD_HEIGHT * 0.5;
+    const occupied = this.collectTeammateCoverPositions(p);
+    const claimedBunkerIds = this.collectClaimedBunkerIds(p);
+    const aggression = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.54 : 0.36;
+    const cover = findCoverPosition(
+      p.x,
+      p.y,
+      threatX,
+      threatY,
+      this.arena.bunkers,
+      p.team,
+      aggression,
+      {
+        urgentUnderFire: false,
+        occupiedPositions: occupied,
+        claimedBunkerIds,
+        minEnemyDist: 375,
+      }
+    );
+    p.aiState = 'cover';
+    p.aiTargetX = cover.x;
+    p.aiTargetY = cover.y;
+    p.aiStateTimer = 3.2 + Math.random() * 1.8;
+    p.aiPeekCount = 0;
+    p.crouching = false;
+    loco.claimedBunkerId = cover.bunkerId;
+    loco.urgentSprint = true;
+    loco.coverIsLow = !cover.isTallCover;
+    loco.coverCyclePhase = 'duck';
+    loco.coverCycleTimer = 0.65 + Math.random() * 0.5;
+    loco.coverRelocateTimer = 5.5 + Math.random() * 3.0;
   }
 
   /**
@@ -3183,10 +3265,14 @@ export class PaintballEngine {
       return;
     }
 
+    const MIN_ENEMY_STANDOFF_2D = 145; // ~5.8m tactical CQB spacing so bots freely push & flank across the whole field
+    const TEAMMATE_SEPARATION_2D = 110; // ~4.4m personal space separation from teammates
+
     const loco = this.getLocoState(p);
     loco.underFireTimer = Math.max(0, loco.underFireTimer - dt);
     loco.evadeCrouchTimer = Math.max(0, loco.evadeCrouchTimer - dt);
     loco.strafeSwitchTimer -= dt;
+    loco.coverRelocateTimer -= dt;
 
     const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
     const dxToTarget = p.aiTargetX - p.x;
@@ -3203,53 +3289,84 @@ export class PaintballEngine {
       loco.threatY = enemy.y;
     }
 
-    // 1. UNDER-FIRE COVER REFLEX: Immediately sprint to nearest wooden hut or tire stack when taking fire in the open!
+    // 1. UNDER-FIRE OR TOO-CLOSE (<15m) COVER REFLEX: Immediately sprint to nearest empty cover bunker!
+    const tooCloseToEnemy = enemyDist < MIN_ENEMY_STANDOFF_2D && p.aiDodgeCooldown <= 0;
     const exposedUnderFire =
       loco.underFireTimer > 0.35 &&
       fullLos &&
       (p.aiState !== 'cover' || distToTarget > 32) &&
       p.aiDodgeCooldown <= 0;
 
-    if (exposedUnderFire) {
+    if (exposedUnderFire || tooCloseToEnemy) {
       const occupied = this.collectTeammateCoverPositions(p);
+      const claimedBunkerIds = this.collectClaimedBunkerIds(p);
       const safeCover = findCoverPosition(
         p.x,
         p.y,
-        loco.threatX || enemy.x,
-        loco.threatY || enemy.y,
+        tooCloseToEnemy ? enemy.x : loco.threatX || enemy.x,
+        tooCloseToEnemy ? enemy.y : loco.threatY || enemy.y,
         this.arena.bunkers,
         p.team,
-        0.25,
-        { urgentUnderFire: true, occupiedPositions: occupied }
+        tooCloseToEnemy ? 0.15 : 0.25,
+        {
+          urgentUnderFire: true,
+          occupiedPositions: occupied,
+          claimedBunkerIds,
+          avoidBunkerId: tooCloseToEnemy ? loco.claimedBunkerId : null,
+          minEnemyDist: tooCloseToEnemy ? 175 : MIN_ENEMY_STANDOFF_2D,
+        }
       );
       p.aiState = 'cover';
       p.aiTargetX = safeCover.x;
       p.aiTargetY = safeCover.y;
       p.aiStateTimer = 2.6 + Math.random() * 1.4;
-      p.aiDodgeCooldown = 1.9;
+      p.aiDodgeCooldown = 1.8;
       p.aiPeekCount = 0;
+      loco.claimedBunkerId = safeCover.bunkerId;
       loco.urgentSprint = true;
       loco.coverIsLow = !safeCover.isTallCover;
       loco.coverCyclePhase = 'duck';
       loco.coverCycleTimer = 0.75 + Math.random() * 0.55;
+      loco.coverRelocateTimer = 5.0 + Math.random() * 3.0;
       p.crouching = false;
     }
 
-    // 2. HIGH-LEVEL TACTICAL STATE TRANSITIONS
+    // 2. HIGH-LEVEL TACTICAL STATE TRANSITIONS (COVER-TO-COVER RELOCATION + CONTROLLED PEEKING)
     p.aiStateTimer -= dt;
-    if (p.aiStateTimer <= 0) {
+    const shouldRelocateCover =
+      loco.coverRelocateTimer <= 0 &&
+      p.aiState === 'cover' &&
+      distToTarget <= 30 &&
+      p.reloadTimer <= 0;
+
+    if (p.aiStateTimer <= 0 || shouldRelocateCover) {
       const nearbyPu = this.powerUps.find(
-        (pu) => pu.active && Math.hypot(pu.x - p.x, pu.y - p.y) < 195
+        (pu) =>
+          pu.active &&
+          Math.hypot(pu.x - p.x, pu.y - p.y) < 185 &&
+          Math.hypot(pu.x - enemy.x, pu.y - enemy.y) >= MIN_ENEMY_STANDOFF_2D
       );
-      if (nearbyPu && loco.underFireTimer <= 0 && (p.ammo < 12 || Math.random() < 0.2)) {
+      if (
+        !shouldRelocateCover &&
+        nearbyPu &&
+        loco.underFireTimer <= 0 &&
+        (p.ammo < 12 || Math.random() < 0.18)
+      ) {
         p.aiState = 'powerup';
         p.aiTargetX = nearbyPu.x;
         p.aiTargetY = nearbyPu.y;
-        p.aiStateTimer = 2.4;
+        p.aiStateTimer = 2.2;
         loco.urgentSprint = false;
         p.crouching = false;
-      } else if (p.aiState === 'cover' && p.aiPeekCount < 2 && p.reloadTimer <= 0) {
-        // Side-step out past a tall wooden hut / barricade OR engage with lateral strafe maneuvers
+      } else if (
+        !shouldRelocateCover &&
+        p.aiState === 'cover' &&
+        distToTarget <= 30 &&
+        p.aiPeekCount < 2 &&
+        p.reloadTimer <= 0 &&
+        enemyDist >= MIN_ENEMY_STANDOFF_2D
+      ) {
+        // Side-step slightly past bunker edge to fire a controlled burst, then return behind cover
         p.aiState = 'peek';
         p.aiPeekCount += 1;
         p.aiPeekSign = p.aiPeekCount === 1 ? (Math.random() > 0.5 ? 1 : -1) : -p.aiPeekSign;
@@ -3261,12 +3378,8 @@ export class PaintballEngine {
         const perpX = -Math.sin(toEnemyAngle);
         const perpY = Math.cos(toEnemyAngle);
         const peekDist = 48;
-        const halfClampX = (rawX: number) =>
-          p.team === 'blue'
-            ? Math.min(rawX, WORLD_WIDTH * 0.47)
-            : Math.max(rawX, WORLD_WIDTH * 0.53);
         let peekPos = clampToField(
-          halfClampX(p.x + perpX * p.aiPeekSign * peekDist),
+          p.x + perpX * p.aiPeekSign * peekDist,
           p.y + perpY * p.aiPeekSign * peekDist,
           p.radius + 3
         );
@@ -3274,19 +3387,20 @@ export class PaintballEngine {
           p.aiPeekSign = -p.aiPeekSign;
           loco.strafeDir = p.aiPeekSign;
           peekPos = clampToField(
-            halfClampX(p.x + perpX * p.aiPeekSign * peekDist),
+            p.x + perpX * p.aiPeekSign * peekDist,
             p.y + perpY * p.aiPeekSign * peekDist,
             p.radius + 3
           );
         }
         p.aiTargetX = peekPos.x;
         p.aiTargetY = peekPos.y;
-        p.aiStateTimer = 1.7 + Math.random() * 0.9;
+        p.aiStateTimer = 1.45 + Math.random() * 0.75;
         p.crouching = false;
       } else {
-        // Reposition cleanly from cover to cover (wooden huts, tire stacks, barricades, spools)
-        const aggression = p.role === 'rusher' ? 0.78 : p.role === 'flanker' ? 0.62 : 0.42;
+        // Tactical cover-to-cover repositioning to an unclaimed bunker (preferring a new bunker on relocate!)
+        const aggression = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.55 : 0.38;
         const occupied = this.collectTeammateCoverPositions(p);
+        const claimedBunkerIds = this.collectClaimedBunkerIds(p);
         const cover = findCoverPosition(
           p.x,
           p.y,
@@ -3295,17 +3409,25 @@ export class PaintballEngine {
           this.arena.bunkers,
           p.team,
           aggression,
-          { urgentUnderFire: loco.underFireTimer > 0.2, occupiedPositions: occupied }
+          {
+            urgentUnderFire: loco.underFireTimer > 0.2,
+            occupiedPositions: occupied,
+            claimedBunkerIds,
+            avoidBunkerId: shouldRelocateCover ? loco.claimedBunkerId : null,
+            minEnemyDist: MIN_ENEMY_STANDOFF_2D,
+          }
         );
         p.aiState = 'cover';
         p.aiTargetX = cover.x;
         p.aiTargetY = cover.y;
-        p.aiStateTimer = 2.6 + Math.random() * 1.6;
+        p.aiStateTimer = 2.8 + Math.random() * 1.6;
         p.aiPeekCount = 0;
-        loco.urgentSprint = loco.underFireTimer > 0.2;
+        loco.claimedBunkerId = cover.bunkerId;
+        loco.urgentSprint = shouldRelocateCover || loco.underFireTimer > 0.2;
         loco.coverIsLow = !cover.isTallCover;
         loco.coverCyclePhase = 'duck';
         loco.coverCycleTimer = 0.7 + Math.random() * 0.55;
+        loco.coverRelocateTimer = 5.5 + Math.random() * 3.0;
       }
     }
 
@@ -3407,27 +3529,17 @@ export class PaintballEngine {
         strafeProbeX > WORLD_WIDTH - WALL_THICKNESS - 24 ||
         strafeProbeY < WALL_THICKNESS + 24 ||
         strafeProbeY > WORLD_HEIGHT - WALL_THICKNESS - 24;
-      const crossedMid =
-        (p.team === 'blue' && strafeProbeX > WORLD_WIDTH * 0.47) ||
-        (p.team === 'red' && strafeProbeX < WORLD_WIDTH * 0.53);
       if (
         outOfBounds ||
-        crossedMid ||
         pointHitsAnyBunker(strafeProbeX, strafeProbeY, p.radius + 4, this.arena.bunkers)
       ) {
         loco.strafeDir = -loco.strafeDir;
         loco.strafeSwitchTimer = 0.7 + Math.random() * 0.5;
       }
 
-      // Blend perpendicular strafe with gentle combat distance maintenance (pulling back if near midfield)
-      const idealRange = p.role === 'rusher' ? 300 : p.role === 'flanker' ? 355 : 415;
-      let rangeBias = THREE.MathUtils.clamp((enemyDist - idealRange) / 260, -0.35, 0.35);
-      if (
-        (p.team === 'blue' && p.x > WORLD_WIDTH * 0.45) ||
-        (p.team === 'red' && p.x < WORLD_WIDTH * 0.55)
-      ) {
-        rangeBias = Math.min(rangeBias, -0.28);
-      }
+      // Blend perpendicular strafe with natural combat distance maintenance across the full arena
+      const idealRange = p.role === 'rusher' ? 235 : p.role === 'flanker' ? 290 : 355;
+      const rangeBias = THREE.MathUtils.clamp((enemyDist - idealRange) / 260, -0.35, 0.35);
       let moveX = perpEnemyX * loco.strafeDir * 0.94 + fwdEnemyX * rangeBias;
       let moveY = perpEnemyY * loco.strafeDir * 0.94 + fwdEnemyY * rangeBias;
       const mLen = Math.hypot(moveX, moveY) || 1;
@@ -3533,6 +3645,33 @@ export class PaintballEngine {
       p.vy *= brake;
     }
 
+    // Rule 4: Smooth personal-space separation (5m teammates) & 15m opposing-team standoff steering
+    let sepVx = 0;
+    let sepVy = 0;
+    for (const other of this.players) {
+      if (other === p || !other.alive) continue;
+      const sx = p.x - other.x;
+      const sy = p.y - other.y;
+      const d = Math.hypot(sx, sy);
+      if (d < 0.001) continue;
+      if (other.team === p.team) {
+        if (d < TEAMMATE_SEPARATION_2D) {
+          const strength = ((TEAMMATE_SEPARATION_2D - d) / TEAMMATE_SEPARATION_2D) * speed * 0.85;
+          sepVx += (sx / d) * strength;
+          sepVy += (sy / d) * strength;
+        }
+      } else if (d < MIN_ENEMY_STANDOFF_2D) {
+        const strength = ((MIN_ENEMY_STANDOFF_2D - d) / MIN_ENEMY_STANDOFF_2D) * speed * 1.25;
+        sepVx += (sx / d) * strength;
+        sepVy += (sy / d) * strength;
+      }
+    }
+    if (sepVx !== 0 || sepVy !== 0) {
+      const sepBlend = 1 - Math.exp(-9 * dt);
+      p.vx += sepVx * sepBlend;
+      p.vy += sepVy * sepBlend;
+    }
+
     // Smooth human aim tracking toward enemy (never instant robotic snapping)
     const desiredAngle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
     let diff = desiredAngle - p.aimAngle;
@@ -3541,9 +3680,11 @@ export class PaintballEngine {
     p.aimAngle += diff * Math.min(1, dt * 5.6);
     p.aimPitch = 0;
 
-    // Fire deliberate bursts when standing with clear shot over low cover OR full LOS in open/peek (never shoot into own cover while ducked!)
+    // Rule 3: Reach cover first instead of standing in the open shooting; fire bursts when at cover/peeking!
+    const runningToCover = p.aiState === 'cover' && dist > 28;
     const canShootTarget =
       !loco.urgentSprint &&
+      !runningToCover &&
       enemyDist < weapon.range * 1.06 &&
       Math.abs(diff) < 0.36 &&
       (fullLos || (!p.crouching && standingLos));
@@ -3862,24 +4003,19 @@ export class PaintballEngine {
         p.data.x = px2D;
         p.data.y = py2D;
 
-        // 1. Floor impact (vibrant wet paint splatter + 3D droplets + snow powder splash on Uludağ)
+        // 1. Floor impact (permanent colored wet paint decal directly onto ground / Akdamar photo surface!)
         if (p.wy <= 0.06) {
-          const isAkdamarArena = this.arena.id === 'akdamar_van';
-          const onAkdamarCourtyard =
-            !isAkdamarArena ||
-            (p.wx >= -33.5 && p.wx <= maxX + 0.1 && p.wz >= minZ - 0.1 && p.wz <= maxZ + 0.1);
-          if (onAkdamarCourtyard) {
-            const isSnowArena = this.arena.theme.surfaceType === 'snow';
-            this.spawnDecal3D(p.wx, 0.025, p.wz, 0, 1, 0, p.data.color, 0.6);
-            this.spawnDropletBurst(p.wx, 0.1, p.wz, 0, 1, 0, p.data.color, 8, isSnowArena);
-          }
+          const isSnowArena = this.arena.theme.surfaceType === 'snow';
+          this.spawnDecal3D(p.wx, 0.025, p.wz, 0, 1, 0, p.data.color, 0.62);
+          this.spawnDropletBurst(p.wx, 0.1, p.wz, 0, 1, 0, p.data.color, 8, isSnowArena);
           hit = true;
           break;
         }
 
-        // 2. Perimeter walls / terrace parapet impact (shots above the 4-sided Akdamar stone terrace parapet vanish cleanly into Lake Van sky!)
+        // 2. Perimeter walls / Akdamar photo backdrop surface impacts (leaves permanent colored paint splatters!)
         if (p.wx <= minX || p.wx >= maxX || p.wz <= minZ || p.wz >= maxZ) {
-          if (this.arena.id === 'akdamar_van' && p.wy > 1.06) {
+          const isAkdamarPerimeter = this.arena.id === 'akdamar_van';
+          if (isAkdamarPerimeter && p.wy > 3.8) {
             hit = true;
             break;
           }
@@ -3890,21 +4026,20 @@ export class PaintballEngine {
           else if (p.wz <= minZ) nz = 1;
           else nz = -1;
 
-          const isAkdamarParapet = this.arena.id === 'akdamar_van';
-          if (isAkdamarParapet || p.wy < 1.6 || this.arena.id === 'cqb_hangar') {
+          if (isAkdamarPerimeter || p.wy < 1.6 || this.arena.id === 'cqb_hangar') {
             this.spawnDecal3D(
               Math.max(minX + 0.03, Math.min(maxX - 0.03, p.wx)),
-              isAkdamarParapet ? Math.max(0.22, Math.min(0.86, p.wy)) : Math.max(0.25, p.wy),
+              isAkdamarPerimeter ? Math.max(0.22, Math.min(3.5, p.wy)) : Math.max(0.25, p.wy),
               Math.max(minZ + 0.03, Math.min(maxZ - 0.03, p.wz)),
               nx,
               0,
               nz,
               p.data.color,
-              isAkdamarParapet ? 0.54 : 0.62
+              isAkdamarPerimeter ? 0.62 : 0.62
             );
           }
           this.spawnDropletBurst(p.wx, p.wy, p.wz, nx, 0.2, nz, p.data.color, 8);
-          this.playSpatialImpact(isAkdamarParapet ? 'concrete' : 'wall', p.wx, p.wy, p.wz);
+          this.playSpatialImpact(isAkdamarPerimeter ? 'concrete' : 'wall', p.wx, p.wy, p.wz);
           hit = true;
           break;
         }
@@ -3941,29 +4076,19 @@ export class PaintballEngine {
               break;
             }
 
-            const isAkdamarArena = this.arena.id === 'akdamar_van';
-            // On Akdamar, only place decals onto solid stone walls/ruins and lower solid balustrade plinths
-            // (never floating in front of thin slatted wooden fences or open balustrade air gaps!)
-            const allowBunkerDecal =
-              !isAkdamarArena ||
-              (bunker.kind !== 'log' && (bunker.kind !== 'shield' || p.wy <= bH * 0.48));
-            if (allowBunkerDecal) {
-              const decalY =
-                isAkdamarArena && bunker.kind === 'shield'
-                  ? Math.max(0.18, Math.min(bH * 0.36, p.wy))
-                  : Math.max(0.22, Math.min(bH - 0.15, p.wy));
-              const decalSize = isAkdamarArena ? (bunker.kind === 'shield' ? 0.44 : 0.56) : 0.68;
-              this.spawnDecal3D(
-                impactX,
-                decalY,
-                impactZ,
-                col.nx,
-                0,
-                col.ny,
-                p.data.color,
-                decalSize
-              );
-            }
+            // Leave vibrant permanent colored paintball decals on ALL 3D bunkers AND invisible photo colliders!
+            const decalY = Math.max(0.2, Math.min(bH - 0.12, p.wy));
+            const decalSize = bunker.invisible ? 0.66 : 0.58;
+            this.spawnDecal3D(
+              impactX,
+              decalY,
+              impactZ,
+              col.nx,
+              0,
+              col.ny,
+              p.data.color,
+              decalSize
+            );
             this.spawnDropletBurst(
               impactX,
               p.wy,
@@ -4172,6 +4297,7 @@ export class PaintballEngine {
 
         if (target.aiDodgeCooldown <= 0) {
           const occupied = this.collectTeammateCoverPositions(target);
+          const claimedBunkerIds = this.collectClaimedBunkerIds(target);
           const newCover = findCoverPosition(
             target.x,
             target.y,
@@ -4180,7 +4306,12 @@ export class PaintballEngine {
             this.arena.bunkers,
             target.team,
             0.25,
-            { urgentUnderFire: true, occupiedPositions: occupied }
+            {
+              urgentUnderFire: true,
+              occupiedPositions: occupied,
+              claimedBunkerIds,
+              minEnemyDist: 375,
+            }
           );
           target.aiState = 'cover';
           target.aiTargetX = newCover.x;
@@ -4189,6 +4320,7 @@ export class PaintballEngine {
           target.aiDodgeCooldown = 2.0;
           target.aiPeekCount = 0;
           target.crouching = false;
+          targetLoco.claimedBunkerId = newCover.bunkerId;
           targetLoco.urgentSprint = true;
           targetLoco.coverIsLow = !newCover.isTallCover;
           targetLoco.coverCyclePhase = 'duck';
@@ -4205,6 +4337,10 @@ export class PaintballEngine {
     victim.vx = 0;
     victim.vy = 0;
     victim.crouching = false;
+    const victimLoco = this.locoStates.get(victim.id);
+    if (victimLoco) {
+      victimLoco.claimedBunkerId = null;
+    }
 
     const rig = this.characterRigs.get(victim.id);
     if (rig) {
@@ -4309,6 +4445,9 @@ export class PaintballEngine {
       this.playerHpaPsi = this.playerMaxHpaPsi;
       paintballAudio.playRespawn();
       this.emitHud(true);
+    } else {
+      // Immediately send respawned bot to its nearest unclaimed cover bunker
+      this.assignInitialCover(p);
     }
   }
 
@@ -4664,7 +4803,8 @@ export class PaintballEngine {
     const isVert = Math.abs(ny) < 0.5;
     slot.active = true;
     slot.createdAt = this.elapsedTime;
-    slot.maxAge = this.isCompactDevice ? 22 : 34;
+    // Permanent throughout match on Akdamar photo arena; smooth fade cycle on other arenas
+    slot.maxAge = this.arena.id === 'akdamar_van' ? 600 : this.isCompactDevice ? 22 : 34;
     slot.baseY = wy + ny * 0.018;
     slot.baseScaleX = size;
     slot.baseScaleY = size * (0.95 + Math.random() * 0.26);
@@ -5170,17 +5310,16 @@ export class PaintballEngine {
     if (this.gameState === 'TITLE_MENU') {
       this.titleOrbitAngle += dt * 0.14;
       if (this.arena.id === 'akdamar_van') {
-        // Cinematic 360° orbit showcasing the centerpiece 3D Akdamar Church, blooming almond trees, stone terrace & Lake Van!
-        const radX = 24.5;
-        const radZ = 17.5;
-        this.camera.fov = 56;
+        // Ground-level hero vista framing the grounded rocky-grass battlefield + unaltered Akdamar Church, Lake Van & Artos Dağı!
+        const swayZ = Math.sin(this.titleOrbitAngle * 0.65) * 2.2;
+        const swayY = 1.68 + Math.sin(this.titleOrbitAngle * 1.1) * 0.1;
+        this.camera.fov = 62;
         this.camera.updateProjectionMatrix();
-        this.camera.position.set(
-          Math.cos(this.titleOrbitAngle) * radX,
-          6.8 + Math.sin(this.titleOrbitAngle * 1.4) * 1.1,
-          Math.sin(this.titleOrbitAngle) * radZ
-        );
-        this.camera.lookAt(0, 3.6, 0);
+        this.camera.position.set(-18.5, swayY, swayZ);
+        this.camera.lookAt(16, 0.85, swayZ * 0.22);
+        if (this.arenaRig?.skyGroup) {
+          this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+        }
         if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
         return;
       }
@@ -5221,6 +5360,9 @@ export class PaintballEngine {
       this.camera.position.lerp(_vecA, 1 - Math.exp(-5 * dt));
       _vecB.set(hx, 0.9, hz);
       this.camera.lookAt(_vecB);
+      if (this.arenaRig?.skyGroup) {
+        this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+      }
       return;
     }
 
@@ -5264,18 +5406,18 @@ export class PaintballEngine {
     const targetBobY =
       bobWeight > 0
         ? Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-          (this.isSprinting ? 0.022 : human.crouching ? 0.007 : 0.0125) *
+          (this.isSprinting ? 0.028 : human.crouching ? 0.009 : 0.0185) *
           bobWeight
         : isSliding
           ? -0.055 * slideFrac
           : 0;
     const targetBobX =
       bobWeight > 0
-        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.013 : 0.0068) * bobWeight
+        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.016 : 0.0105) * bobWeight
         : 0;
     const targetBobRoll =
       bobWeight > 0
-        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0085 : 0.0038) * bobWeight
+        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0105 : 0.0052) * bobWeight
         : 0;
     this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 11, dt);
     this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 11, dt);
@@ -5353,6 +5495,11 @@ export class PaintballEngine {
       rollTilt,
       'YXZ'
     );
+
+    // Keep Akdamar 360° photo skybox locked seamlessly around camera XZ so the horizon stays fixed at y = 0!
+    if (this.arenaRig?.skyGroup) {
+      this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+    }
 
     // Sync Web Audio 3D Spatial AudioListener with exact camera world position & forward/up vectors!
     this.camera.getWorldDirection(_vecA);

@@ -690,13 +690,16 @@ const BURSA_ULUDAG: ArenaDef = {
   ],
 };
 
+export const AKDAMAR_PHOTO_SKYBOX_URL =
+  '/assets/aistudio/360_derece_8fd8c6be.jpeg';
+
 const AKDAMAR_VAN: ArenaDef = {
   id: 'akdamar_van',
   levelNumber: 2,
   name: '2. Akdamar Adası (Bahar)',
   difficultyLabel: 'Orta',
-  subtitle: 'Gevaş İskelesi & Van Gölü tekne yolculuğu · 360° Akdamar panoraması · 3D kum torbaları, boya varilleri, taş duvarlar ve badem ağaçları',
-  previewImage: '/assets/aistudio/Gemini_Generated_Image_u5kehku5kehku5ke_4793cca5.jpeg',
+  subtitle: 'Van Gölü · Orijinal Akdamar Adası fotoğrafı üzerine 360° 3D FPS paintball arenası',
+  previewImage: AKDAMAR_PHOTO_SKYBOX_URL,
   targetScore: 25,
   matchDurationSec: 300,
   winGoldBonus: 185,
@@ -708,53 +711,49 @@ const AKDAMAR_VAN: ArenaDef = {
   worldWidth: WORLD_WIDTH,
   worldHeight: WORLD_HEIGHT,
   theme: {
-    floorPrimary: '#A38E72',
-    floorStripe: '#C4B69D',
-    wallColor: '#9A634A',
-    wallTop: '#BC8466',
-    wallBorder: '#5E3A2B',
-    chalkLine: 'rgba(246, 236, 218, 0.22)',
-    bunkerFill: '#A86649',
-    bunkerTop: '#C98F6F',
-    bunkerStroke: '#5A3424',
+    floorPrimary: '#A59573',
+    floorStripe: '#8F8464',
+    wallColor: '#8B7960',
+    wallTop: '#B8A88A',
+    wallBorder: '#574A3A',
+    chalkLine: 'rgba(246, 236, 218, 0.16)',
+    bunkerFill: '#8E8468',
+    bunkerTop: '#B5AA8A',
+    bunkerStroke: '#4D4737',
     bunkerAccent: '#38BDF8',
-    ambientShadow: 'rgba(42, 32, 22, 0.34)',
+    ambientShadow: 'rgba(28, 34, 24, 0.38)',
     surfaceType: 'turf',
   },
   bunkers: [
-    // Center Battlefield: 3D Stacked Sandbag Fortifications (log -> sandbag bunker on Akdamar!), Paint Barrels & Stone Balustrades
-    // Keeps upper sightline wide open so the 360° Akdamar Church & snow-capped Artos Dağı photo panorama shines!
-    { id: 'ak_csand', kind: 'log', x: 700, y: 420, w: 38, h: 112, rotation: 0, heightFactor: 22, tall: false },
-    { id: 'ak_c1', kind: 'shield', x: 700, y: 205, w: 108, h: 28, rotation: 0, heightFactor: 22, tall: false },
-    { id: 'ak_c2', kind: 'shield', x: 700, y: 635, w: 108, h: 28, rotation: 0, heightFactor: 22, tall: false },
-    { id: 'ak_cb1', kind: 'barrel', x: 645, y: 315, w: 48, h: 48, heightFactor: 21, tall: false },
-    { id: 'ak_cb2', kind: 'barrel', x: 755, y: 525, w: 48, h: 48, heightFactor: 21, tall: false },
+    // =========================================================================
+    // REALISTIC 3D OUTDOOR PAINTBALL BUNKERS (Full Open Arena — Zero Invisible Walls!)
+    // Inflatable PVC Bunkers, Weathered Timber Pallet Barricades, Stacked Olive
+    // Military Ammo Crates, Woven-Burlap Sandbag Fortifications & Steel Paintball Drums
+    // =========================================================================
+    // Center tactical lane
+    { id: 'ak_c_shield', kind: 'shield', x: 700, y: 420, w: 46, h: 112, rotation: 0, heightFactor: 26, tall: false },
+    { id: 'ak_c_sand_t', kind: 'log', x: 700, y: 215, w: 102, h: 36, rotation: 0.08, heightFactor: 20, tall: false },
+    { id: 'ak_c_sand_b', kind: 'log', x: 700, y: 625, w: 102, h: 36, rotation: -0.08, heightFactor: 20, tall: false },
 
-    // Left (Blue) Courtyard Wing: 3D sandbags, paint barrels, cut-stone walls, wooden crates & blooming almond trees
-    { id: 'ak_l1', kind: 'log', x: 310, y: 420, w: 36, h: 104, rotation: 0.06, heightFactor: 22, tall: false },
-    { id: 'ak_l2', kind: 'barrel', x: 430, y: 295, w: 50, h: 50, heightFactor: 21, tall: false },
-    { id: 'ak_l3', kind: 'concrete', x: 455, y: 550, w: 32, h: 92, rotation: 0.2, heightFactor: 24, tall: false },
-    { id: 'ak_l4', kind: 'tree', x: 340, y: 175, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_l5', kind: 'shield', x: 365, y: 670, w: 88, h: 28, rotation: 0.16, heightFactor: 22, tall: false },
-    { id: 'ak_l6', kind: 'concrete', x: 545, y: 185, w: 86, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_l7', kind: 'tree', x: 545, y: 655, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_l8', kind: 'crate', x: 515, y: 420, w: 56, h: 52, rotation: -0.14, heightFactor: 22, tall: false },
+    // Left (Blue) open plateau tactical cover
+    { id: 'ak_l_sand_c', kind: 'log', x: 315, y: 420, w: 38, h: 104, rotation: 0.05, heightFactor: 20, tall: false },
+    { id: 'ak_l_shield_t', kind: 'shield', x: 455, y: 255, w: 44, h: 94, rotation: -0.18, heightFactor: 26, tall: false },
+    { id: 'ak_l_shield_b', kind: 'shield', x: 455, y: 585, w: 34, h: 92, rotation: 0.18, heightFactor: 25, tall: false },
+    { id: 'ak_l_crate', kind: 'crate', x: 560, y: 420, w: 62, h: 54, rotation: -0.14, heightFactor: 22, tall: false },
+    { id: 'ak_l_barrel', kind: 'barrel', x: 375, y: 655, w: 48, h: 48, heightFactor: 21, tall: false },
 
-    // Right (Red) Courtyard Wing: exact opposing tactical mirror
-    { id: 'ak_r1', kind: 'log', x: 1090, y: 420, w: 36, h: 104, rotation: -0.06, heightFactor: 22, tall: false },
-    { id: 'ak_r2', kind: 'barrel', x: 970, y: 545, w: 50, h: 50, heightFactor: 21, tall: false },
-    { id: 'ak_r3', kind: 'concrete', x: 945, y: 290, w: 32, h: 92, rotation: 0.2, heightFactor: 24, tall: false },
-    { id: 'ak_r4', kind: 'tree', x: 1060, y: 665, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_r5', kind: 'shield', x: 1035, y: 170, w: 88, h: 28, rotation: 0.16, heightFactor: 22, tall: false },
-    { id: 'ak_r6', kind: 'concrete', x: 855, y: 655, w: 86, h: 28, rotation: 0.22, heightFactor: 23, tall: false },
-    { id: 'ak_r7', kind: 'tree', x: 855, y: 185, w: 46, h: 46, heightFactor: 40, tall: true },
-    { id: 'ak_r8', kind: 'crate', x: 885, y: 420, w: 56, h: 52, rotation: 0.14, heightFactor: 22, tall: false },
+    // Right (Red) open plateau tactical cover (balanced mirror)
+    { id: 'ak_r_sand_c', kind: 'log', x: 1085, y: 420, w: 38, h: 104, rotation: -0.05, heightFactor: 20, tall: false },
+    { id: 'ak_r_shield_t', kind: 'shield', x: 945, y: 585, w: 44, h: 94, rotation: -0.18, heightFactor: 26, tall: false },
+    { id: 'ak_r_shield_b', kind: 'shield', x: 945, y: 255, w: 34, h: 92, rotation: 0.18, heightFactor: 25, tall: false },
+    { id: 'ak_r_crate', kind: 'crate', x: 840, y: 420, w: 62, h: 54, rotation: 0.14, heightFactor: 22, tall: false },
+    { id: 'ak_r_barrel', kind: 'barrel', x: 1025, y: 185, w: 48, h: 48, heightFactor: 21, tall: false },
   ],
   powerUpSpawns: [
     { x: 700, y: 135 },
     { x: 700, y: 705 },
-    { x: 465, y: 220 },
-    { x: 935, y: 620 },
+    { x: 515, y: 310 },
+    { x: 885, y: 530 },
   ],
 };
 

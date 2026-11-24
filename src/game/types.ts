@@ -89,6 +89,8 @@ export interface BunkerDef {
   heightFactor: number;
   tall: boolean;
   accentColor?: string;
+  invisible?: boolean;
+  translucent?: boolean;
 }
 
 export interface ArenaTheme {
