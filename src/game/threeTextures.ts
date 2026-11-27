@@ -2600,10 +2600,10 @@ export function createHeadwrapTexture(
 }
 
 /**
- * Procedural Realistic Military Camouflage Tactical BDU Combat Shirt Texture (1024x512 HD):
- * Authentic Woodland / Multicam ripstop camo fabric (olive drab, sage, coyote tan, pine dark brown)
- * with stitched combat-shirt seams, ripstop crosshatch grain, natural fabric creases,
- * AND high-visibility tactical Blue/Red team identification bands for crisp 4v4 combat clarity.
+ * Procedural Cinematic Pro-Tournament Paintball Jersey Texture (1024x512 HD):
+ * Deep charcoal-black athletic micro-mesh base layered with bold distressed team-color
+ * camo-splash graphics (cobalt/electric blue or crimson/scarlet red), carbon rib panels,
+ * flatlock athletic seam piping, natural cloth creases, and battle-worn dried paint splatters.
  */
 export function createPaintballJerseyTexture(
   team: 'blue' | 'red',
@@ -2618,93 +2618,145 @@ export function createPaintballJerseyTexture(
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom((team === 'blue' ? 401 : 809) + variantIndex * 97);
 
-  // Base Woodland / Multicam ripstop combat uniform fabric
-  ctx.fillStyle = team === 'blue' ? '#49543F' : '#524B3B';
+  // Deep charcoal-black athletic base fabric
+  ctx.fillStyle = team === 'blue' ? '#10141C' : '#171113';
   ctx.fillRect(0, 0, w, h);
 
-  // Organic multi-layer military camouflage blotches (Woodland & Multicam palette)
-  const camoPalette =
+  // High-contrast distressed team splash & speedball camo graphics
+  const primaryPalette =
     team === 'blue'
-      ? ['#2F3A2A', '#6B7254', '#8B8263', '#232B20', '#404D39', '#36454A']
-      : ['#3A3426', '#6F6347', '#8E7B5B', '#28231C', '#4D4532', '#52382C'];
+      ? ['#0C2A5A', '#1754B8', '#1F73E8', '#2F95FF', '#0A1C3A', '#153F82']
+      : ['#540E14', '#9E1B20', '#D92626', '#EF4444', '#330A0E', '#78141A'];
 
-  const drawCamoBlob = (cx: number, cy: number, rx: number, ry: number, col: string) => {
+  const drawSplashStreak = (cx: number, cy: number, rx: number, ry: number, col: string, alpha: number) => {
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(cx, cy);
-    ctx.rotate(rand() * Math.PI * 2);
+    ctx.rotate(-0.42 + (rand() - 0.5) * 0.9);
     ctx.fillStyle = col;
     ctx.beginPath();
-    const pts = 8;
+    const pts = 9;
     for (let p = 0; p < pts; p++) {
       const a = (p / pts) * Math.PI * 2;
-      const rr = 0.66 + rand() * 0.56;
+      const rr = 0.52 + rand() * 0.72;
       const px = Math.cos(a) * rx * rr;
       const py = Math.sin(a) * ry * rr;
       if (p === 0) ctx.moveTo(px, py);
-      else ctx.quadraticCurveTo(px * 1.12, py * 0.92, px, py);
+      else ctx.quadraticCurveTo(px * 1.15, py * 0.88, px, py);
     }
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   };
 
-  for (let i = 0; i < 165; i++) {
+  // Bold diagonal sublimated team graphic streaks across torso & sleeves
+  for (let i = 0; i < 155; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const rx = 24 + rand() * 68;
-    const ry = 16 + rand() * 44;
-    drawCamoBlob(cx, cy, rx, ry, camoPalette[i % camoPalette.length]);
+    const rx = 28 + rand() * 88;
+    const ry = 10 + rand() * 34;
+    drawSplashStreak(cx, cy, rx, ry, primaryPalette[i % primaryPalette.length], 0.72 + rand() * 0.25);
   }
-  // Fine secondary disruptive camo twigs/specks
-  for (let i = 0; i < 110; i++) {
-    drawCamoBlob(
+
+  // Sharp charcoal/obsidian fracture cutouts over team graphics for gritty speedball look
+  for (let i = 0; i < 85; i++) {
+    drawSplashStreak(
       rand() * w,
       rand() * h,
-      8 + rand() * 20,
-      5 + rand() * 14,
-      i % 2 === 0 ? '#1C221A' : '#9E9372'
+      16 + rand() * 48,
+      6 + rand() * 20,
+      '#0C0F14',
+      0.78
     );
   }
 
-  // Crisp tactical team-identification armband & shoulder-velcro tape band (instant Blue vs Red readability!)
-  const teamBand = team === 'blue' ? 'rgba(14, 165, 233, 0.88)' : 'rgba(220, 38, 38, 0.9)';
-  const teamTrim = team === 'blue' ? 'rgba(186, 230, 253, 0.65)' : 'rgba(254, 202, 202, 0.65)';
-  ctx.fillStyle = teamBand;
-  ctx.fillRect(0, h * 0.34, w, h * 0.115);
-  ctx.fillStyle = teamTrim;
-  ctx.fillRect(0, h * 0.34, w, 4);
-  ctx.fillRect(0, h * 0.455 - 4, w, 4);
-
-  // Ripstop military cotton crosshatch weave
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-  for (let y = 0; y < h; y += 6) {
-    ctx.fillRect(0, y, w, 1);
-  }
-  for (let x = 0; x < w; x += 6) {
-    ctx.fillRect(x, 0, 1, h);
+  // Crisp bright accent micro-stripes & weathered white/ice distressed brush flecks
+  const accentHighlight = team === 'blue' ? '#7DD3FC' : '#FCA5A5';
+  for (let i = 0; i < 60; i++) {
+    drawSplashStreak(
+      rand() * w,
+      rand() * h,
+      10 + rand() * 26,
+      3 + rand() * 8,
+      accentHighlight,
+      0.42 + rand() * 0.28
+    );
   }
 
-  // Stitched combat shirt seam lines & natural cloth folds
-  ctx.strokeStyle = 'rgba(18, 22, 16, 0.42)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([7, 4]);
+  // Athletic reinforced dark side-rib & underarm breathable mesh panels
+  ctx.fillStyle = 'rgba(12, 15, 20, 0.76)';
+  ctx.fillRect(w * 0.21, 0, w * 0.08, h);
+  ctx.fillRect(w * 0.71, 0, w * 0.08, h);
+
+  // Subtle geometric athletic chest V-piping & collar yoke seams
+  ctx.strokeStyle = team === 'blue' ? 'rgba(56, 189, 248, 0.55)' : 'rgba(248, 113, 113, 0.55)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(w * 0.25, 0);
-  ctx.lineTo(w * 0.25, h);
-  ctx.moveTo(w * 0.75, 0);
-  ctx.lineTo(w * 0.75, h);
+  ctx.moveTo(0, h * 0.22);
+  ctx.lineTo(w * 0.25, h * 0.28);
+  ctx.lineTo(w * 0.5, h * 0.22);
+  ctx.lineTo(w * 0.75, h * 0.28);
+  ctx.lineTo(w, h * 0.22);
+  ctx.stroke();
+
+  // Micro-perforated pro sports jersey honeycomb mesh weave
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  for (let y = 0; y < h; y += 5) {
+    const offset = (y / 5) % 2 === 0 ? 0 : 2.5;
+    for (let x = offset; x < w; x += 5) {
+      ctx.fillRect(x, y, 1.5, 1.5);
+    }
+  }
+
+  // Realistic battle-worn paintball splatters & dried paint mist from intense matches
+  const splatColors =
+    team === 'blue'
+      ? ['rgba(245, 158, 11, 0.58)', 'rgba(234, 88, 12, 0.5)', 'rgba(250, 204, 21, 0.42)']
+      : ['rgba(56, 189, 248, 0.52)', 'rgba(250, 204, 21, 0.45)', 'rgba(163, 230, 53, 0.42)'];
+  for (let s = 0; s < 14; s++) {
+    const sx = rand() * w;
+    const sy = rand() * h;
+    const col = splatColors[s % splatColors.length];
+    ctx.fillStyle = col;
+    const baseR = 4 + rand() * 8;
+    ctx.beginPath();
+    ctx.arc(sx, sy, baseR, 0, Math.PI * 2);
+    ctx.fill();
+    for (let d = 0; d < 7; d++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = baseR + 3 + rand() * 18;
+      ctx.beginPath();
+      ctx.arc(sx + Math.cos(ang) * dist, sy + Math.sin(ang) * dist, 1.2 + rand() * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Flatlock double-stitched seam lines
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(w * 0.21, 0);
+  ctx.lineTo(w * 0.21, h);
+  ctx.moveTo(w * 0.29, 0);
+  ctx.lineTo(w * 0.29, h);
+  ctx.moveTo(w * 0.71, 0);
+  ctx.lineTo(w * 0.71, h);
+  ctx.moveTo(w * 0.79, 0);
+  ctx.lineTo(w * 0.79, h);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  for (let i = 0; i < 34; i++) {
+  // Soft natural dynamic cloth folds & tension creases
+  for (let i = 0; i < 38; i++) {
     const fx = rand() * w;
     const fy = rand() * h;
-    const fw = 34 + rand() * 82;
-    const fh = 64 + rand() * 165;
-    const g = ctx.createLinearGradient(fx, fy, fx + fw, fy + 28);
+    const fw = 30 + rand() * 76;
+    const fh = 58 + rand() * 155;
+    const g = ctx.createLinearGradient(fx, fy, fx + fw, fy + 26);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.45, 'rgba(0,0,0,0.32)');
-    g.addColorStop(0.75, 'rgba(255,255,255,0.07)');
+    g.addColorStop(0.45, 'rgba(0,0,0,0.38)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.08)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(fx, fy, fw, fh);
@@ -2766,9 +2818,9 @@ export function createPaintballArmPadTexture(anisotropy: number): THREE.CanvasTe
 }
 
 /**
- * Procedural Military Camouflage Tactical Combat Trousers Texture (512x512 HD):
- * Woodland / Multicam ripstop combat pants with cargo-pocket seams, subtle team leg-strap tape,
- * fabric knee creases, and natural pine-forest dirt dusting around boot cuffs.
+ * Procedural Cinematic Matte-Black & Charcoal Athletic Paintball Slider Pants Texture (512x512 HD):
+ * Heavy ballistic nylon charcoal fabric with quilted hip/thigh flex zones, subtle team side-stripe
+ * trim, knee-slide scuffs, arena earth dusting near ankle cuffs, and faint battle paint specks.
  */
 export function createPaintballPantsTexture(
   team: 'blue' | 'red',
@@ -2781,69 +2833,211 @@ export function createPaintballPantsTexture(
   const ctx = canvas.getContext('2d')!;
   const rand = makeSeededRandom(team === 'blue' ? 9127 : 9643);
 
-  ctx.fillStyle = team === 'blue' ? '#46513C' : '#4E4738';
+  // Sleek matte charcoal-black athletic paintball pants base
+  ctx.fillStyle = '#15181F';
   ctx.fillRect(0, 0, size, size);
 
-  const camoPalette =
-    team === 'blue'
-      ? ['#2D3728', '#686F52', '#867E60', '#21291E', '#3E4B38']
-      : ['#373124', '#6C6045', '#887658', '#26211A', '#4B4330'];
-
-  for (let i = 0; i < 120; i++) {
+  // Subtle tonal ballistic nylon panels
+  const panelColors = ['#1B2029', '#11141A', '#222833', '#171B22'];
+  for (let i = 0; i < 45; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
-    const rx = 18 + rand() * 44;
-    const ry = 14 + rand() * 34;
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(rand() * Math.PI * 2);
-    ctx.fillStyle = camoPalette[i % camoPalette.length];
+    const rx = 24 + rand() * 54;
+    const ry = 18 + rand() * 44;
+    ctx.fillStyle = panelColors[i % panelColors.length];
+    ctx.globalAlpha = 0.55;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
+  ctx.globalAlpha = 1;
 
-  // Cargo pocket outlines on outer thigh
-  ctx.strokeStyle = 'rgba(18, 22, 16, 0.48)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(size * 0.14, size * 0.22, size * 0.22, size * 0.26);
-  ctx.strokeRect(size * 0.64, size * 0.22, size * 0.22, size * 0.26);
-  ctx.fillStyle = 'rgba(14, 18, 12, 0.24)';
-  ctx.fillRect(size * 0.14, size * 0.22, size * 0.22, size * 0.05);
-  ctx.fillRect(size * 0.64, size * 0.22, size * 0.22, size * 0.05);
+  // Quilted Kevlar/cordura slide reinforcement panels & zippered thigh swab pocket
+  ctx.fillStyle = '#1F252F';
+  ctx.fillRect(size * 0.12, size * 0.2, size * 0.25, size * 0.34);
+  ctx.fillRect(size * 0.63, size * 0.2, size * 0.25, size * 0.34);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(size * 0.12, size * 0.2, size * 0.25, size * 0.34);
+  ctx.strokeRect(size * 0.63, size * 0.2, size * 0.25, size * 0.34);
 
-  // Subtle tactical team leg-tape band near upper thigh for clear silhouette recognition
-  ctx.fillStyle = team === 'blue' ? 'rgba(14, 165, 233, 0.72)' : 'rgba(220, 38, 38, 0.74)';
-  ctx.fillRect(0, size * 0.14, size, size * 0.045);
+  // Crisp subtle team-color athletic vertical side stripe & diagonal slash
+  const teamStripe = team === 'blue' ? 'rgba(37, 140, 245, 0.78)' : 'rgba(225, 38, 38, 0.8)';
+  ctx.fillStyle = teamStripe;
+  ctx.fillRect(size * 0.04, 0, size * 0.026, size);
+  ctx.fillRect(size * 0.934, 0, size * 0.026, size);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+  ctx.fillRect(size * 0.068, 0, size * 0.008, size);
+  ctx.fillRect(size * 0.924, 0, size * 0.008, size);
 
-  // Ripstop grid weave
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-  for (let p = 0; p < size; p += 6) {
+  // Ballistic ripstop micro-weave
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  for (let p = 0; p < size; p += 5) {
     ctx.fillRect(0, p, size, 1);
     ctx.fillRect(p, 0, 1, size);
   }
 
-  for (let i = 0; i < 32; i++) {
+  // Natural cloth creases & athletic slide folds
+  for (let i = 0; i < 34; i++) {
     const y = rand() * size;
-    const h = 18 + rand() * 34;
+    const h = 16 + rand() * 34;
     const g = ctx.createLinearGradient(0, y, 0, y + h);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(0.5, 'rgba(0,0,0,0.32)');
+    g.addColorStop(0.5, 'rgba(0,0,0,0.4)');
     g.addColorStop(0.8, 'rgba(255,255,255,0.06)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, y, size, h);
   }
 
-  // Authentic outdoor pine-forest dirt & dust near ankles/boots
-  const dust = ctx.createLinearGradient(0, size * 0.74, 0, size);
-  dust.addColorStop(0, 'rgba(112, 88, 62, 0)');
-  dust.addColorStop(1, 'rgba(112, 88, 62, 0.56)');
+  // Faint dried paint specks & battle dust near knees and ankles
+  for (let s = 0; s < 10; s++) {
+    ctx.fillStyle = s % 2 === 0 ? 'rgba(245, 158, 11, 0.36)' : 'rgba(203, 213, 225, 0.22)';
+    ctx.beginPath();
+    ctx.arc(rand() * size, size * (0.35 + rand() * 0.55), 2 + rand() * 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const dust = ctx.createLinearGradient(0, size * 0.72, 0, size);
+  dust.addColorStop(0, 'rgba(116, 98, 76, 0)');
+  dust.addColorStop(1, 'rgba(116, 98, 76, 0.52)');
   ctx.fillStyle = dust;
-  ctx.fillRect(0, size * 0.74, size, size * 0.26);
+  ctx.fillRect(0, size * 0.72, size, size * 0.28);
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural Wide Graphic Elastic Paintball Goggle Strap Texture (512x128 HD):
+ * Woven matte-black elastic strap with crisp white/silver graphic stripes, chevrons & team trim.
+ */
+export function createGoggleStrapTexture(
+  team: 'blue' | 'red',
+  anisotropy: number
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#12151B';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle woven elastic rib lines
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  for (let y = 0; y < h; y += 4) {
+    ctx.fillRect(0, y, w, 1.5);
+  }
+
+  // Top & bottom trim piping
+  const trimCol = team === 'blue' ? '#38BDF8' : '#F87171';
+  ctx.fillStyle = trimCol;
+  ctx.fillRect(0, 8, w, 6);
+  ctx.fillRect(0, h - 14, w, 6);
+
+  // Bold white/silver pro goggle strap graphic stripes & geometric blocks
+  ctx.fillStyle = '#E2E8F0';
+  for (let x = 24; x < w; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 30);
+    ctx.lineTo(x + 28, 30);
+    ctx.lineTo(x + 16, h - 30);
+    ctx.lineTo(x - 12, h - 30);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillRect(x + 34, 42, 16, h - 84);
+    ctx.fillStyle = '#E2E8F0';
+  }
+
+  // Subtle grime & wear overlay
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(0,0,0,0.28)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.04)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.34)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  return finalizeTexture(canvas, anisotropy, 1, 1, true);
+}
+
+/**
+ * Procedural Tileable Galvanized Steel Diamond Chain-Link Wire Fence Texture (256x256 RGBA):
+ * Crisp alpha-cutout metallic wire diamonds with specular top-edge sheen, underside shadow,
+ * and twisted wire knuckles so outdoor panoramas remain crystal-clear through the mesh.
+ */
+export function createChainLinkFenceTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const cells = 4; // 4x4 diamonds per tile for crisp detail without moire
+  const step = size / cells;
+
+  const drawWireLine = (x1: number, y1: number, x2: number, y2: number) => {
+    // Dark underside shadow for metallic 3D cylindrical wire depth
+    ctx.strokeStyle = 'rgba(42, 50, 58, 0.96)';
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(x1 + 1.2, y1 + 1.4);
+    ctx.lineTo(x2 + 1.2, y2 + 1.4);
+    ctx.stroke();
+
+    // Galvanized zinc mid-steel wire core
+    ctx.strokeStyle = 'rgba(154, 168, 180, 0.98)';
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    // Sunlit silver-galvanized specular wire highlight
+    ctx.strokeStyle = 'rgba(232, 240, 246, 0.96)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x1 - 0.8, y1 - 0.8);
+    ctx.lineTo(x2 - 0.8, y2 - 0.8);
+    ctx.stroke();
+  };
+
+  // Draw seamless repeating diagonal diamond grid (covers wrap boundaries)
+  for (let i = -cells; i <= cells * 2; i++) {
+    const startX = i * step;
+    drawWireLine(startX, 0, startX + size, size);
+    drawWireLine(startX, 0, startX - size, size);
+  }
+
+  // Twisted metallic wire knuckles at every diamond crossing
+  for (let gy = 0; gy <= cells * 2; gy++) {
+    for (let gx = 0; gx <= cells * 2; gx++) {
+      if ((gx + gy) % 2 !== 0) continue;
+      const kx = gx * (step * 0.5);
+      const ky = gy * (step * 0.5);
+      ctx.fillStyle = '#38434E';
+      ctx.beginPath();
+      ctx.arc(kx + 0.8, ky + 0.8, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#DCE5EE';
+      ctx.beginPath();
+      ctx.arc(kx - 0.5, ky - 0.5, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.max(anisotropy, 8);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
