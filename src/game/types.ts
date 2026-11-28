@@ -5,6 +5,7 @@ export type GameState = 'TITLE_MENU' | 'BOAT_INTRO' | 'PLAYING' | 'PAUSED' | 'GA
 export type ArenaId =
   | 'bursa_uludag'
   | 'akdamar_van'
+  | 'uludag_glb'
   | 'training_yard'
   | 'pro_speedball'
   | 'woodland_fort'
@@ -357,6 +358,7 @@ export interface HudSnapshot {
   boatIntroProgress?: number; // 0..1 while gameState === 'BOAT_INTRO'
   boatIntroTitle?: string | null;
   boatIntroSubtitle?: string | null;
+  glbStatus?: 'idle' | 'loading' | 'ready' | 'missing';
   killFeed: KillFeedItem[];
   matchSummary: MatchSummary | null;
 }

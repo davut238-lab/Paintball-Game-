@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Check, Coins, Map, ShoppingBag, Volume2, VolumeX } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ArrowLeft, Check, Coins, Map, ShoppingBag, Upload, Volume2, VolumeX } from 'lucide-react';
 import {
   ARENA_LIST,
   MAX_UPGRADE_LEVEL,
@@ -16,10 +16,12 @@ export type MenuView = 'main' | 'levels' | 'shop';
 interface TitleOverlayProps {
   initialView: MenuView;
   arenaId: ArenaId;
+  glbStatus?: 'idle' | 'loading' | 'ready' | 'missing';
   profile: PlayerProfile;
   muted: boolean;
   onSelectArena: (id: ArenaId) => void;
   onStartMatch: (id?: ArenaId) => void;
+  onLoadGlbFile: (file: File) => void;
   onBuyUpgrade: (key: keyof UpgradeLevels) => void;
   onSelectOrBuySkin: (id: PaintSkinId) => void;
   onSelectOrBuyWeapon: (id: WeaponId) => void;
@@ -29,10 +31,12 @@ interface TitleOverlayProps {
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   initialView,
   arenaId,
+  glbStatus = 'idle',
   profile,
   muted,
   onSelectArena,
   onStartMatch,
+  onLoadGlbFile,
   onBuyUpgrade,
   onSelectOrBuySkin,
   onSelectOrBuyWeapon,
@@ -40,6 +44,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 }) => {
   const [view, setView] = useState<MenuView>(initialView);
   const [shopTab, setShopTab] = useState<'upgrades' | 'skins' | 'weapons'>('upgrades');
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeArena = ARENA_LIST.find((a) => a.id === arenaId) ?? ARENA_LIST[0];
   const equippedWeapon = WEAPONS[profile.equippedWeapon] ?? WEAPONS.standard;
@@ -139,8 +144,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             </svg>
           </div>
 
-          {/* Featured Seasonal Arena Selector: Uludağ (Kış) vs Akdamar Adası (Bahar) */}
-          <div className="mb-4 w-full max-w-xl">
+          {/* Featured Arena Selector: Uludağ (Kış), Akdamar Adası (Bahar) & Uludağ 3D (GLB) */}
+          <div className="mb-4 w-full max-w-2xl">
             <div className="mb-2 flex items-center justify-between px-0.5 text-xs text-slate-300">
               <span className="font-semibold text-white">Arena Seçimi</span>
               <span className="text-slate-400">
@@ -148,22 +153,29 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
               {(
                 [
                   {
                     id: 'bursa_uludag' as ArenaId,
                     title: 'Uludağ (Kış)',
-                    meta: 'Kayak Merkezi · Kar Siperleri & Kütükler',
+                    meta: 'Kayak Merkezi · Kar Siperleri',
                     image: '/assets/aistudio/uludag_sahne.jpg',
                     fallbackBg: 'from-sky-900 via-slate-800 to-slate-900',
                   },
                   {
                     id: 'akdamar_van' as ArenaId,
-                    title: 'Akdamar Adası (Bahar)',
-                    meta: 'Orijinal Fotoğraf Sahası · Canlı Oyuncular',
+                    title: 'Akdamar Adası',
+                    meta: '360° Panorama · Van Gölü',
                     image: '/assets/aistudio/Gemini_Generated_Image_gyiqifgyiqifgyiq_697d3f39.jpeg',
                     fallbackBg: 'from-cyan-900 via-stone-800 to-rose-950',
+                  },
+                  {
+                    id: 'uludag_glb' as ArenaId,
+                    title: 'Uludağ 3D (GLB)',
+                    meta: 'mesh.glb · Tam Yüzey Çarpışma',
+                    image: '/assets/aistudio/uludag_sahne.jpg',
+                    fallbackBg: 'from-indigo-950 via-sky-900 to-slate-900',
                   },
                 ] as const
               ).map((card) => {
@@ -174,7 +186,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                     type="button"
                     onClick={() => onSelectArena(card.id)}
                     aria-pressed={isSelected}
-                    className={`group relative flex h-28 sm:h-32 w-full flex-col justify-end overflow-hidden rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+                    className={`group relative flex h-24 sm:h-30 w-full flex-col justify-end overflow-hidden rounded-xl border text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
                       isSelected
                         ? 'border-sky-400 ring-1 ring-sky-400/60 bg-slate-900'
                         : 'border-white/15 bg-slate-900/90 hover:border-white/35'
@@ -194,9 +206,9 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                       className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/15"
                       aria-hidden="true"
                     />
-                    <div className="relative z-10 flex items-end justify-between gap-2 p-3">
+                    <div className="relative z-10 flex items-end justify-between gap-2 p-2.5">
                       <div className="min-w-0">
-                        <div className="font-display text-xl sm:text-2xl font-extrabold tracking-wide text-white leading-tight truncate">
+                        <div className="font-display text-lg sm:text-xl font-extrabold tracking-wide text-white leading-tight truncate">
                           {card.title}
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-200/90 truncate">
@@ -204,8 +216,8 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                         </div>
                       </div>
                       {isSelected && (
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-400 text-slate-950">
-                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-400 text-slate-950">
+                          <Check className="h-3 w-3 stroke-[3]" />
                         </span>
                       )}
                     </div>
@@ -214,7 +226,42 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               })}
             </div>
 
-            {arenaId !== 'bursa_uludag' && arenaId !== 'akdamar_van' && (
+            {arenaId === 'uludag_glb' && glbStatus === 'loading' && (
+              <div className="mt-2 rounded-lg border border-sky-400/30 bg-sky-950/50 px-3 py-2 text-xs text-sky-200">
+                mesh.glb yükleniyor ve tüm yüzeylere fiziksel çarpışma ekleniyor...
+              </div>
+            )}
+
+            {arenaId === 'uludag_glb' && glbStatus === 'missing' && (
+              <div className="mt-2 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-lg border border-amber-400/35 bg-amber-950/45 px-3 py-2 text-left text-xs text-amber-100">
+                <span>
+                  <span className="font-semibold text-amber-300">mesh.glb</span> klasörde bulunamadı.{' '}
+                  <code className="text-[11px] text-amber-200/90">public/assets/aistudio/mesh.glb</code>{' '}
+                  ekleyebilir veya buradan seçebilirsiniz.
+                </span>
+                <input
+                  ref={glbInputRef}
+                  type="file"
+                  accept=".glb,.gltf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onLoadGlbFile(f);
+                    e.currentTarget.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => glbInputRef.current?.click()}
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>mesh.glb Seç</span>
+                </button>
+              </div>
+            )}
+
+            {arenaId !== 'bursa_uludag' && arenaId !== 'akdamar_van' && arenaId !== 'uludag_glb' && (
               <div className="mt-2 text-xs text-sky-300">
                 Seçili Harita: <span className="font-semibold text-white">{activeArena.name}</span> · {activeArena.difficultyLabel}
               </div>

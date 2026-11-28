@@ -150,6 +150,11 @@ export default function App() {
     engineRef.current?.setArena(id);
   }, []);
 
+  const handleLoadGlbFile = useCallback((file: File) => {
+    setSelectedArenaId('uludag_glb');
+    engineRef.current?.loadCustomGlbFile(file);
+  }, []);
+
   const handleStartMatch = useCallback(
     (id?: ArenaId) => {
       paintballAudio.unlock();
@@ -313,10 +318,12 @@ export default function App() {
           key={menuInitialView}
           initialView={menuInitialView}
           arenaId={selectedArenaId}
+          glbStatus={hud.glbStatus}
           profile={profile}
           muted={muted}
           onSelectArena={handleSelectArena}
           onStartMatch={handleStartMatch}
+          onLoadGlbFile={handleLoadGlbFile}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuySkin={handleSelectOrBuySkin}
           onSelectOrBuyWeapon={handleSelectOrBuyWeapon}

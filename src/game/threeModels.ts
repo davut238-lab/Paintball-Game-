@@ -18,6 +18,7 @@ import {
   HUT_WINDOW_TOP_M,
 } from './physics';
 import {
+  createAlpineHotelFacadeTexture,
   createArenaFloorTexture,
   createBirchBarkTexture,
   createBrushwoodCamoTexture,
@@ -53,12 +54,15 @@ import {
   createSkiSafetyNetTexture,
   createSnowplowHazardBarrierTexture,
   createSnowSparklePBRMaps,
+  createSnowyMountainTexture,
   createSnowyPineBoughTexture,
   createSoftContactShadowTexture,
   createSunbeamTexture,
   createTerrainDetailTexture,
   createTreeBarkBumpMap,
   createTreeBarkTexture,
+  createUludagPhotoBackdropTexture,
+  createUludagSignTexture,
   createVinylBunkerTexture,
   createWhitewashedPineBarkTexture,
   createWoodCrateTexture,
@@ -3787,22 +3791,73 @@ export function createArenaEnvironment(
   const isSunset = arena.id === 'champions_dome';
   const isSnow = arena.id === 'bursa_uludag';
   const isAkdamar = arena.id === 'akdamar_van';
-  const isPhotoBackdrop = isSnow || isAkdamar;
   const phaseSeed = arena.levelNumber * 1.73;
 
+  // Dedicated standalone GLB arena: render ONLY a clean alpine sky dome (zero procedural terrain/bunkers)
+  // so the user's mesh.glb renders completely unmodified with its original geometry and textures.
+  if (arena.id === 'uludag_glb') {
+    const glbSkyTex = trackTex(
+      createNaturalSkyTexture('#3A72C0', '#7AB0E6', '#DCEAF8', '#D0E2F5', '#FFFFFF', sunPos)
+    );
+    skyTexture = glbSkyTex;
+    const glbSkyMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: glbSkyTex,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    const glbSkyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(290, 44, 26)), glbSkyMat);
+    group.add(glbSkyDome);
+
+    return {
+      group,
+      skyGroup,
+      skyTexture,
+      update: arenaUpdate,
+      dispose: () => {
+        for (const g of geometries) g.dispose();
+        for (const m of materials) m.dispose();
+        for (const t of textures) t.dispose();
+        group.clear();
+      },
+    };
+  }
+
   // Realistic asymmetric mountain-valley terrain height function:
-  // Keeps playable field + outer paintball park staging apron (~9m) flat and grounded,
-  // then rolls naturally into asymmetric multi-octave forested hills & rocky ridges (zero artificial bowl!)
+  // Keeps playable field + outer paintball park staging apron (~8.5m) flat and grounded,
+  // then rolls naturally into asymmetric multi-octave forested hills & alpine ski slopes!
   const apronHalfX = fieldW * 0.5 + 8.5;
   const apronHalfZ = fieldD * 0.5 + 8.5;
   const getValleyHeight = (x: number, z: number): number => {
-    // Keep photo-backed Uludağ & island-terraced Akdamar flat here (Akdamar island shore is sculpted separately below)
-    if (isPhotoBackdrop || isAkdamar) return 0;
+    // Keep Akdamar 360° photo ground completely flat at y = 0
+    if (isAkdamar) return 0;
 
     const ox = Math.max(0, Math.abs(x) - apronHalfX);
     const oz = Math.max(0, Math.abs(z) - apronHalfZ);
     const edgeDist = Math.hypot(ox, oz);
     if (edgeDist <= 0.01) return 0;
+
+    if (isSnow) {
+      // Uludağ ski-resort topography: broad flat piste apron, smooth climbing ski slope to the north (-Z)
+      // supporting Oteller Bölgesi & ski-lift pylons, and rolling snow-blanketed alpine ridges on flanks
+      const northClimb = Math.max(0, -z - (fieldD * 0.5 + 10));
+      const northSlope =
+        northClimb > 0
+          ? Math.pow(northClimb / 78, 1.18) * 23.5 +
+            Math.sin(x * 0.042 + 0.6) * Math.min(1, northClimb / 28) * 1.4
+          : 0;
+      const flankT = Math.min(1, edgeDist / 84);
+      const flankSmooth = flankT * flankT * (3 - 2 * flankT);
+      const ridgeA = 1 - Math.abs(Math.sin(x * 0.025 + z * 0.02 + 1.1));
+      const ridgeB = 1 - Math.abs(Math.cos(x * 0.045 - z * 0.032 + 2.4));
+      const southDamp = z > apronHalfZ ? 0.52 : 1.0;
+      const sideLift = flankSmooth * (9.5 + ridgeA * 8.5 + ridgeB * 4.2) * southDamp;
+      const micro =
+        Math.sin(x * 0.14 + z * 0.11) * Math.cos(z * 0.16 - x * 0.09) * Math.min(1, edgeDist / 18) * 0.42;
+      return Math.max(0, Math.max(northSlope, sideLift * 0.85) + northSlope * 0.18 + micro);
+    }
 
     // Smooth S-curve transition out of the graded paintball park staging pad
     const t = Math.min(1, edgeDist / 78);
@@ -4163,116 +4218,109 @@ export function createArenaEnvironment(
         })
       );
     } else if (isSnow) {
-      const photoTexSizeUniform = { value: new THREE.Vector2(681, 450) };
-      const textureLoader = new THREE.TextureLoader();
-      const originalSceneTex = trackTex(
-        textureLoader.load('/assets/aistudio/uludag_sahne.jpg', (loadedTex) => {
-          const img = loadedTex.image as HTMLImageElement | undefined;
-          if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
-            photoTexSizeUniform.value.set(img.naturalWidth, img.naturalHeight);
+      // =========================================================================
+      // BURSA / ULUDAĞ — 360° 3D SNOW-BLANKETED ALPINE MOUNTAIN RANGES
+      // + FEATHERED CURVED ULUDAĞ MASSIF PHOTO BACKDROP (NO 4x REPEATING WALL!)
+      // =========================================================================
+      const snowyMountainTex = trackTex(createSnowyMountainTexture(anisotropy));
+      const buildSnowMountainRange = (
+        innerRad: number,
+        outerRad: number,
+        maxHeight: number,
+        seedOffset: number,
+        tintHex: number,
+        baseYOffset: number,
+        dipNorthView: boolean
+      ) => {
+        const segs = 96;
+        const geo = trackGeo(new THREE.CylinderGeometry(innerRad, outerRad, maxHeight, segs, 6, true));
+        const rPos = geo.attributes.position as THREE.BufferAttribute;
+        const rColors = new Float32Array(rPos.count * 3);
+        const baseTint = new THREE.Color(tintHex);
+        const lowTint = baseTint.clone().multiplyScalar(0.84);
+        const peakTint = new THREE.Color(0xf8fbff);
+        const tmpRCol = new THREE.Color();
+
+        for (let i = 0; i < rPos.count; i++) {
+          const vx = rPos.getX(i);
+          const vy = rPos.getY(i);
+          const vz = rPos.getZ(i);
+          const ang = Math.atan2(vz, vx);
+          const hNorm = Math.max(0, Math.min(1, (vy + maxHeight * 0.5) / maxHeight));
+
+          const r1 = 1 - Math.abs(Math.sin(ang * 3 + 0.9 + seedOffset));
+          const r2 = 1 - Math.abs(Math.cos(ang * 6 - 0.6 + seedOffset * 1.4));
+          const r3 = 1 - Math.abs(Math.sin(ang * 11 + 1.4 - seedOffset));
+          const r4 = Math.sin(ang * 19 + seedOffset * 2.1) * 0.5 + 0.5;
+          let peakProfile = 0.28 + r1 * 0.34 + r2 * 0.22 + r3 * 0.1 + r4 * 0.06;
+
+          // Gently dip the near mountain ring directly north (-Z) so the hero Uludağ snow massif backdrop shines cleanly!
+          if (dipNorthView) {
+            const northAlign = Math.max(0, -vz / Math.max(1, Math.hypot(vx, vz)));
+            const dip = Math.pow(northAlign, 3.0) * 0.55;
+            peakProfile *= 1 - dip;
           }
-        })
-      );
-      originalSceneTex.colorSpace = THREE.SRGBColorSpace;
-      originalSceneTex.wrapS = THREE.MirroredRepeatWrapping;
-      originalSceneTex.wrapT = THREE.ClampToEdgeWrapping;
-      originalSceneTex.generateMipmaps = false;
-      originalSceneTex.minFilter = THREE.LinearFilter;
-      originalSceneTex.magFilter = THREE.LinearFilter;
-      originalSceneTex.anisotropy = Math.min(16, Math.max(1, anisotropy));
 
-      const rx = 40;
-      const rz = 29;
-      const segs = 128;
-      const cumArc = new Float64Array(segs + 1);
-      let prevEx = 0;
-      let prevEz = rz;
-      for (let j = 1; j <= segs; j++) {
-        const th = (j / segs) * Math.PI * 2;
-        const ex = Math.sin(th) * rx;
-        const ez = Math.cos(th) * rz;
-        cumArc[j] = cumArc[j - 1] + Math.hypot(ex - prevEx, ez - prevEz);
-        prevEx = ex;
-        prevEz = ez;
-      }
-      const totalPerimeter = cumArc[segs];
-      const cylH = 49.0;
-      const photoCylGeo = trackGeo(new THREE.CylinderGeometry(1, 1, cylH, segs, 1, true));
-      const pPos = photoCylGeo.attributes.position as THREE.BufferAttribute;
-      const uvAttr = photoCylGeo.attributes.uv as THREE.BufferAttribute;
-      for (let i = 0; i < pPos.count; i++) {
-        pPos.setX(i, pPos.getX(i) * rx);
-        pPos.setZ(i, pPos.getZ(i) * rz);
-        const uOrig = uvAttr.getX(i);
-        const segIdx = Math.min(segs, Math.max(0, Math.round(uOrig * segs)));
-        const sNorm = cumArc[segIdx] / totalPerimeter;
-        uvAttr.setX(i, (0.625 - sNorm) * 4);
-      }
-      pPos.needsUpdate = true;
-      uvAttr.needsUpdate = true;
-      photoCylGeo.computeVertexNormals();
+          const worldY =
+            hNorm <= 0.02
+              ? baseYOffset - 8
+              : baseYOffset + Math.pow(Math.max(0, hNorm), 1.04) * peakProfile * maxHeight;
+          const radJitter = 1 + Math.sin(ang * 5 + hNorm * 2.2 + seedOffset) * 0.045;
+          rPos.setXYZ(i, vx * radJitter, worldY, vz * radJitter);
 
-      const photoCylMat = trackMat(
-        new THREE.MeshBasicMaterial({
-          map: originalSceneTex,
-          side: THREE.BackSide,
-          toneMapped: false,
-          fog: false,
-        })
-      );
+          tmpRCol.copy(lowTint).lerp(peakTint, Math.pow(hNorm, 0.85));
+          rColors[i * 3] = tmpRCol.r;
+          rColors[i * 3 + 1] = tmpRCol.g;
+          rColors[i * 3 + 2] = tmpRCol.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(rColors, 3));
+        geo.computeVertexNormals();
 
-      photoCylMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uPhotoTexSize = photoTexSizeUniform;
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
-            '#include <common>',
-            /* glsl */ `
-            #include <common>
-            uniform vec2 uPhotoTexSize;
-            `
-          )
-          .replace(
-            '#include <map_fragment>',
-            /* glsl */ `
-            #ifdef USE_MAP
-              vec2 invSize = 1.0 / max(uPhotoTexSize, vec2(1.0));
-              vec4 centerSample = texture2D(map, vMapUv);
-
-              float structureBand = smoothstep(0.18, 0.34, vMapUv.y) * (1.0 - smoothstep(0.68, 0.86, vMapUv.y));
-
-              vec2 dFine = invSize * 0.85;
-              vec3 cP = centerSample.rgb;
-              vec3 nP = texture2D(map, vMapUv + vec2(0.0, dFine.y)).rgb;
-              vec3 sP = texture2D(map, vMapUv - vec2(0.0, dFine.y)).rgb;
-              vec3 eP = texture2D(map, vMapUv + vec2(dFine.x, 0.0)).rgb;
-              vec3 wP = texture2D(map, vMapUv - vec2(dFine.x, 0.0)).rgb;
-
-              vec3 minP = min(cP, min(min(nP, sP), min(eP, wP)));
-              vec3 maxP = max(cP, max(max(nP, sP), max(eP, wP)));
-              vec3 avgP = (nP + sP + eP + wP) * 0.25;
-              vec3 detail = cP - avgP;
-
-              float localContrast = length(maxP - minP);
-              float edgeGate = smoothstep(0.018, 0.09, localContrast);
-              float gain = mix(0.2, 0.74, structureBand) * mix(0.28, 1.0, edgeGate);
-
-              float haloMargin = mix(0.015, 0.045, structureBand);
-              vec3 enhanced = clamp(cP + detail * gain, max(vec3(0.0), minP - haloMargin), min(vec3(1.0), maxP + haloMargin));
-
-              float luma = dot(enhanced, vec3(0.299, 0.587, 0.114));
-              enhanced = mix(vec3(luma), enhanced, 0.95);
-              enhanced = mix(vec3(0.54, 0.58, 0.63), enhanced, 0.89);
-
-              diffuseColor *= vec4(clamp(enhanced, 0.0, 1.0), centerSample.a);
-            #endif
-            `
-          );
+        const mat = trackMat(
+          new THREE.MeshStandardMaterial({
+            map: snowyMountainTex,
+            vertexColors: true,
+            roughness: 0.92,
+            metalness: 0.02,
+            side: THREE.BackSide,
+          })
+        );
+        const mesh = new THREE.Mesh(geo, mat);
+        group.add(mesh);
       };
-      photoCylMat.customProgramCacheKey = () => 'uludag-fast-cas-clarity-v4';
 
-      const photoCylMesh = new THREE.Mesh(photoCylGeo, photoCylMat);
-      photoCylMesh.position.y = 9.8;
-      group.add(photoCylMesh);
+      // Near snowy alpine foothills ring & far majestic Uludağ summit range
+      buildSnowMountainRange(132, 152, 36, 0.5, 0xd8e6f6, -1.0, true);
+      buildSnowMountainRange(190, 214, 72, 2.2, 0xe8f1fb, -2.0, false);
+
+      // Sweeping feathered curved northern Uludağ massif & winter sky backdrop (crops upper 54% of uludag_sahne.jpg)
+      const uludagMassifTex = trackTex(
+        createUludagPhotoBackdropTexture('/assets/aistudio/uludag_sahne.jpg', anisotropy)
+      );
+      const massifArc = Math.PI * 0.64; // ~115° wide panoramic northern massif
+      const massifGeo = trackGeo(
+        new THREE.CylinderGeometry(122, 122, 62, 64, 1, true, Math.PI - massifArc * 0.5, massifArc)
+      );
+      // Flip U so left-to-right of the Uludağ photo matches left-to-right when viewed from inside (BackSide)
+      const mUv = massifGeo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < mUv.count; i++) {
+        mUv.setX(i, 1 - mUv.getX(i));
+      }
+      mUv.needsUpdate = true;
+
+      const massifMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: uludagMassifTex,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.BackSide,
+          fog: true,
+          toneMapped: true,
+        })
+      );
+      const massifMesh = new THREE.Mesh(massifGeo, massifMat);
+      massifMesh.position.set(0, 26.5, -2);
+      group.add(massifMesh);
     } else {
       const mountainTex = trackTex(createMountainSlopeTexture(isSunset, anisotropy));
       const buildMountainRange = (
@@ -4720,26 +4768,28 @@ export function createArenaEnvironment(
     }
   } else if (isSnow) {
     // =========================================================================
-    // BURSA / ULUDAĞ — UNOBSTRUCTED SNOW PISTE FRAMING THE ORIGINAL /assets/aistudio/yeni_sahne.jpg PHOTO!
-    // Zero artificial outer buildings/pylons/trees blocking the original TextureLoader photograph;
-    // only subtle natural snowbanks and slender alpine piste slalom poles mark the playable arena perimeter.
+    // BURSA / ULUDAĞ — FULL 3D ALPINE SKI RESORT ENVIRONMENT
+    // Snow-banked piste perimeter, slalom poles, Oteller Bölgesi 3D alpine hotels,
+    // 'ULUDAĞ · TELESKİ & KAFE' station pavilion, twin yellow T-bar ski-lift lines
+    // with live animated overhead hangers (arenaUpdate), and dense snow-laden spruce groves!
     // =========================================================================
     const dummy = new THREE.Object3D();
     const skiBlueMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x0284c7,
-        roughness: 0.52,
-        metalness: 0.1,
+        roughness: 0.48,
+        metalness: 0.12,
       })
     );
     const skiRedMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xdc2626,
-        roughness: 0.52,
-        metalness: 0.1,
+        roughness: 0.48,
+        metalness: 0.12,
       })
     );
 
+    // 1. Playable Ski-Piste Natural Snowbanks & Blue/Red Slalom Boundary Poles
     const snowBermLongGeo = trackGeo(new THREE.CapsuleGeometry(0.42, innerW + 0.8, 5, 10));
     snowBermLongGeo.rotateZ(Math.PI * 0.5);
     const snowBermShortGeo = trackGeo(new THREE.CapsuleGeometry(0.42, innerD + 0.8, 5, 10));
@@ -4787,6 +4837,581 @@ export function createArenaEnvironment(
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
       group.add(inst);
+    }
+
+    // 2. Shared Uludağ Ski-Resort Architectural & Mechanical PBR Materials
+    const roofSlateMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.78,
+        metalness: 0.14,
+      })
+    );
+    const roofRustMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6b3a2e,
+        roughness: 0.76,
+        metalness: 0.12,
+      })
+    );
+    const alpinePlinthMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x5c6674,
+        roughness: 0.92,
+        metalness: 0.04,
+      })
+    );
+    const alpineTimberMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x5d422c,
+        map: barkTex,
+        roughness: 0.88,
+        metalness: 0.03,
+      })
+    );
+    const liftYellowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        roughness: 0.38,
+        metalness: 0.42,
+        envMapIntensity: 1.05,
+      })
+    );
+    const liftDarkSteelMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1e2530,
+        roughness: 0.45,
+        metalness: 0.68,
+      })
+    );
+    const cableMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x181e27,
+        roughness: 0.4,
+        metalness: 0.75,
+      })
+    );
+    const snowTrunkMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: barkTex,
+        bumpMap: barkBump,
+        bumpScale: 0.06,
+        color: 0xbac6d4,
+        roughness: 0.92,
+        metalness: 0.02,
+      })
+    );
+
+    // 3. 3D Uludağ Oteller Bölgesi Alpine Hotels (grounded cleanly into snow slope via getValleyHeight)
+    const cedarFacadeTex = trackTex(createAlpineHotelFacadeTexture('#A97B55', '#5C402A', anisotropy, true));
+    const slateFacadeTex = trackTex(createAlpineHotelFacadeTexture('#7F8A96', '#45505E', anisotropy, false));
+    const creamFacadeTex = trackTex(createAlpineHotelFacadeTexture('#DAD2C4', '#69523D', anisotropy, false));
+    const ochreFacadeTex = trackTex(createAlpineHotelFacadeTexture('#B98E68', '#543C2A', anisotropy, false));
+
+    const cedarHotelMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: cedarFacadeTex, roughness: 0.84, metalness: 0.04 })
+    );
+    const slateHotelMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: slateFacadeTex, roughness: 0.82, metalness: 0.06 })
+    );
+    const creamHotelMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: creamFacadeTex, roughness: 0.85, metalness: 0.04 })
+    );
+    const ochreHotelMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: ochreFacadeTex, roughness: 0.84, metalness: 0.04 })
+    );
+
+    const addAlpineHotel = (opts: {
+      x: number;
+      z: number;
+      w: number;
+      h: number;
+      d: number;
+      rotY: number;
+      wallMat: THREE.Material;
+      roofMat: THREE.Material;
+      wing?: { dx: number; dz: number; w: number; h: number; d: number };
+    }) => {
+      const hGroup = new THREE.Group();
+      const baseY = getValleyHeight(opts.x, opts.z);
+      // Embed stone plinth 1.8m into the hillside so sloped snow never exposes a gap under the hotel
+      hGroup.position.set(opts.x, baseY - 0.5, opts.z);
+      hGroup.rotation.y = opts.rotY;
+
+      const plinth = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(opts.w + 0.6, 2.8, opts.d + 0.6)),
+        alpinePlinthMat
+      );
+      plinth.position.y = -0.35;
+      plinth.receiveShadow = true;
+      hGroup.add(plinth);
+
+      const body = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(opts.w, opts.h, opts.d)),
+        opts.wallMat
+      );
+      body.position.y = opts.h * 0.5 + 0.9;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      hGroup.add(body);
+
+      // Pitched chalet gable roof + thick snow blanket
+      const roofH = Math.max(2.6, Math.min(4.8, opts.d * 0.34));
+      const roofGeo = trackGeo(new THREE.CylinderGeometry(0.08, Math.SQRT1_2, 1, 4, 1));
+      roofGeo.rotateY(Math.PI * 0.25);
+      const roof = new THREE.Mesh(roofGeo, opts.roofMat);
+      roof.scale.set(opts.w + 1.1, roofH, opts.d + 1.1);
+      roof.position.y = opts.h + 0.9 + roofH * 0.5 - 0.06;
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      hGroup.add(roof);
+
+      const snowRoof = new THREE.Mesh(roofGeo, snowCapMat);
+      snowRoof.scale.set(opts.w + 1.24, roofH * 0.92, opts.d + 1.24);
+      snowRoof.position.y = opts.h + 0.9 + roofH * 0.5 + 0.28;
+      snowRoof.receiveShadow = true;
+      hGroup.add(snowRoof);
+
+      // Alpine stone chimney + snow crown
+      const chim = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.95, roofH * 0.95, 0.95)),
+        alpinePlinthMat
+      );
+      chim.position.set(opts.w * 0.26, opts.h + 0.9 + roofH * 0.62, -opts.d * 0.14);
+      hGroup.add(chim);
+
+      // Optional architectural hotel side wing
+      if (opts.wing) {
+        const wSpec = opts.wing;
+        const wingBody = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(wSpec.w, wSpec.h, wSpec.d)),
+          opts.wallMat
+        );
+        wingBody.position.set(wSpec.dx, wSpec.h * 0.5 + 0.8, wSpec.dz);
+        wingBody.castShadow = true;
+        wingBody.receiveShadow = true;
+        hGroup.add(wingBody);
+
+        const wRoofH = Math.max(2.1, wSpec.d * 0.32);
+        const wRoof = new THREE.Mesh(roofGeo, opts.roofMat);
+        wRoof.scale.set(wSpec.w + 0.9, wRoofH, wSpec.d + 0.9);
+        wRoof.position.set(wSpec.dx, wSpec.h + 0.8 + wRoofH * 0.5 - 0.05, wSpec.dz);
+        hGroup.add(wRoof);
+
+        const wSnow = new THREE.Mesh(roofGeo, snowCapMat);
+        wSnow.scale.set(wSpec.w + 1.02, wRoofH * 0.92, wSpec.d + 1.02);
+        wSnow.position.set(wSpec.dx, wSpec.h + 0.8 + wRoofH * 0.5 + 0.24, wSpec.dz);
+        hGroup.add(wSnow);
+      }
+
+      group.add(hGroup);
+    };
+
+    // Iconic Uludağ Oteller Bölgesi skyline arrangement along the northern & flank ski slopes
+    // Left Cedar Grand Hotel (matching the warm vertical-clad left hotel in uludag_sahne.jpg)
+    addAlpineHotel({
+      x: -31,
+      z: -36,
+      w: 16.5,
+      h: 9.8,
+      d: 10.5,
+      rotY: 0.28,
+      wallMat: cedarHotelMat,
+      roofMat: roofSlateMat,
+      wing: { dx: -7.5, dz: 3.4, w: 9.2, h: 7.4, d: 8.6 },
+    });
+    // Upper-Center Cream Alpine Lodge
+    addAlpineHotel({
+      x: -2,
+      z: -48,
+      w: 13.5,
+      h: 8.8,
+      d: 9.2,
+      rotY: 0.06,
+      wallMat: creamHotelMat,
+      roofMat: roofRustMat,
+    });
+    // Center-Right Classic Slate Stone Uludağ Resort Hotel
+    addAlpineHotel({
+      x: 15,
+      z: -44,
+      w: 15.8,
+      h: 10.6,
+      d: 10.0,
+      rotY: -0.1,
+      wallMat: slateHotelMat,
+      roofMat: roofSlateMat,
+      wing: { dx: 8.6, dz: -2.2, w: 8.8, h: 7.8, d: 8.0 },
+    });
+    // Far-Right Ochre & Timber Chalet Hotel
+    addAlpineHotel({
+      x: 34,
+      z: -42,
+      w: 12.2,
+      h: 8.4,
+      d: 8.8,
+      rotY: -0.26,
+      wallMat: ochreHotelMat,
+      roofMat: roofRustMat,
+    });
+    // Eastern & Western Valley Flanking Chalets
+    addAlpineHotel({
+      x: 47,
+      z: -24,
+      w: 11.4,
+      h: 7.4,
+      d: 8.4,
+      rotY: -0.92,
+      wallMat: creamHotelMat,
+      roofMat: roofSlateMat,
+    });
+    addAlpineHotel({
+      x: -47,
+      z: -19,
+      w: 11.0,
+      h: 7.2,
+      d: 8.2,
+      rotY: 0.96,
+      wallMat: cedarHotelMat,
+      roofMat: roofRustMat,
+    });
+
+    // 4. Iconic 'ULUDAĞ · TELESKİ & KAFE' Ski-Lift Base Station & Café Pavilion
+    const stationX = -11.5;
+    const stationZ = -30.5;
+    const stationBaseY = getValleyHeight(stationX, stationZ);
+    const stationGrp = new THREE.Group();
+    stationGrp.position.set(stationX, stationBaseY, stationZ);
+    stationGrp.rotation.y = 0.08;
+
+    const stDeck = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(11.6, 1.4, 7.6)),
+      alpinePlinthMat
+    );
+    stDeck.position.y = -0.15;
+    stDeck.receiveShadow = true;
+    stationGrp.add(stDeck);
+
+    const stBody = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(10.2, 4.1, 6.2)),
+      alpineTimberMat
+    );
+    stBody.position.y = 2.45;
+    stBody.castShadow = true;
+    stBody.receiveShadow = true;
+    stationGrp.add(stBody);
+
+    // Warm sunlit alpine café panoramic windows along front facade
+    const cafeGlassMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4d63,
+        emissive: 0xd99b4e,
+        emissiveIntensity: 0.34,
+        roughness: 0.22,
+        metalness: 0.55,
+      })
+    );
+    const cafeWindow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.8, 1.75, 0.14)), cafeGlassMat);
+    cafeWindow.position.set(0, 2.2, 3.12);
+    stationGrp.add(cafeWindow);
+
+    // Overhanging chalet roof + thick snowpack
+    const stRoofGeo = trackGeo(new THREE.CylinderGeometry(0.08, Math.SQRT1_2, 1, 4, 1));
+    stRoofGeo.rotateY(Math.PI * 0.25);
+    const stRoof = new THREE.Mesh(stRoofGeo, roofRustMat);
+    stRoof.scale.set(11.8, 2.5, 8.0);
+    stRoof.position.y = 5.65;
+    stRoof.castShadow = true;
+    stationGrp.add(stRoof);
+
+    const stSnow = new THREE.Mesh(stRoofGeo, snowCapMat);
+    stSnow.scale.set(12.0, 2.35, 8.2);
+    stSnow.position.y = 5.92;
+    stSnow.receiveShadow = true;
+    stationGrp.add(stSnow);
+
+    // Crisp Red/White/Yellow 'ULUDAĞ · TELESKİ & KAFE' Signboard mounted on front fascia
+    const uludagSignTex = trackTex(createUludagSignTexture(anisotropy));
+    const uludagSignMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: uludagSignTex,
+        roughness: 0.42,
+        metalness: 0.08,
+      })
+    );
+    const signBoard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 1.55, 0.16)), uludagSignMat);
+    signBoard.position.set(0, 4.18, 3.24);
+    stationGrp.add(signBoard);
+
+    group.add(stationGrp);
+
+    // 5. Twin Iconic Yellow T-Bar Ski-Lift Lines + Animated Overhead Hangers (arenaUpdate)
+    interface SkiLiftHangerSpec {
+      cablePts: THREE.Vector3[];
+      phase: number;
+      speed: number;
+      dir: 1 | -1;
+      swaySeed: number;
+    }
+    const liftHangers: SkiLiftHangerSpec[] = [];
+
+    const buildSkiLiftLine = (
+      startX: number,
+      startZ: number,
+      endX: number,
+      endZ: number,
+      pylonCount: number,
+      cableHeight: number,
+      hangerPairs: number,
+      speed: number
+    ) => {
+      const dx = endX - startX;
+      const dz = endZ - startZ;
+      const horizLen = Math.hypot(dx, dz);
+      const yaw = Math.atan2(dx, dz);
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
+      const halfGauge = 1.65;
+
+      const cablePtsL: THREE.Vector3[] = [];
+      const cablePtsR: THREE.Vector3[] = [];
+
+      const pylonLegGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.21, 1, 8));
+      const crossArmGeo = trackGeo(new THREE.BoxGeometry(halfGauge * 2 + 1.2, 0.24, 0.26));
+      const sheaveGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.14, 12));
+      sheaveGeo.rotateZ(Math.PI * 0.5);
+
+      for (let i = 0; i < pylonCount; i++) {
+        const frac = i / (pylonCount - 1);
+        const px = startX + dx * frac;
+        const pz = startZ + dz * frac;
+        const groundY = getValleyHeight(px, pz);
+        const h = cableHeight + (i === 0 ? -0.6 : Math.sin(frac * Math.PI) * 1.1);
+        const topY = groundY + h;
+
+        const pylonGrp = new THREE.Group();
+        pylonGrp.position.set(px, groundY - 0.5, pz);
+        pylonGrp.rotation.y = yaw;
+
+        // Concrete snow footing
+        const footing = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(i === 0 ? 4.4 : 1.7, 1.3, 1.5)),
+          alpinePlinthMat
+        );
+        footing.position.y = 0.4;
+        pylonGrp.add(footing);
+
+        if (i === 0) {
+          // Iconic yellow A-frame ski-lift base portal & horizontal drive bullwheel
+          for (const side of [-1, 1]) {
+            const leg = new THREE.Mesh(pylonLegGeo, liftYellowMat);
+            leg.scale.set(1.25, h + 0.6, 1.25);
+            leg.position.set(side * halfGauge, (h + 0.6) * 0.5, 0);
+            leg.rotation.z = side * 0.08;
+            leg.castShadow = true;
+            pylonGrp.add(leg);
+          }
+          const topBeam = new THREE.Mesh(
+            trackGeo(new THREE.BoxGeometry(halfGauge * 2 + 0.9, 0.36, 0.42)),
+            liftYellowMat
+          );
+          topBeam.position.set(0, h + 0.45, 0);
+          pylonGrp.add(topBeam);
+
+          const bullwheel = new THREE.Mesh(
+            trackGeo(new THREE.TorusGeometry(halfGauge * 0.94, 0.13, 8, 20)),
+            liftDarkSteelMat
+          );
+          bullwheel.rotation.x = Math.PI * 0.5;
+          bullwheel.position.set(0, h + 0.15, 0);
+          pylonGrp.add(bullwheel);
+        } else {
+          // Tall yellow alpine ski-lift pylon mast + crossarm + sheave wheels
+          const mast = new THREE.Mesh(pylonLegGeo, liftYellowMat);
+          mast.scale.set(1.15, h + 0.6, 1.15);
+          mast.position.set(0, (h + 0.6) * 0.5, 0);
+          mast.castShadow = i <= 3;
+          pylonGrp.add(mast);
+
+          const cross = new THREE.Mesh(crossArmGeo, liftDarkSteelMat);
+          cross.position.set(0, h + 0.35, 0);
+          pylonGrp.add(cross);
+
+          for (const side of [-1, 1]) {
+            const sheave = new THREE.Mesh(sheaveGeo, liftDarkSteelMat);
+            sheave.position.set(side * halfGauge, h + 0.25, 0);
+            pylonGrp.add(sheave);
+          }
+        }
+        group.add(pylonGrp);
+
+        cablePtsL.push(new THREE.Vector3(px - rightX * halfGauge, topY - 0.12, pz - rightZ * halfGauge));
+        cablePtsR.push(new THREE.Vector3(px + rightX * halfGauge, topY - 0.12, pz + rightZ * halfGauge));
+      }
+
+      // Continuous overhead steel haul cables spanning pylon-to-pylon
+      const addCableRun = (pts: THREE.Vector3[]) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const segLen = a.distanceTo(b);
+          const segGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, segLen, 5));
+          const segMesh = new THREE.Mesh(segGeo, cableMat);
+          segMesh.position.copy(a).add(b).multiplyScalar(0.5);
+          segMesh.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            b.clone().sub(a).normalize()
+          );
+          group.add(segMesh);
+        }
+      };
+      addCableRun(cablePtsL);
+      addCableRun(cablePtsR);
+
+      // Register moving T-bar hangers locked 1:1 onto the exact uphill (right) & downhill (left) haul cables
+      const normSpeed = speed / Math.max(10, horizLen);
+      for (let hIdx = 0; hIdx < hangerPairs; hIdx++) {
+        const phase = hIdx / hangerPairs;
+        liftHangers.push({
+          cablePts: cablePtsR,
+          phase,
+          speed: normSpeed,
+          dir: 1,
+          swaySeed: hIdx * 1.7 + startX * 0.1,
+        });
+        liftHangers.push({
+          cablePts: cablePtsL,
+          phase: (phase + 0.5 / hangerPairs) % 1,
+          speed: normSpeed,
+          dir: -1,
+          swaySeed: hIdx * 2.3 + endZ * 0.1,
+        });
+      }
+    };
+
+    // Hero Center-Left Yellow Ski-Lift climbing from near 'ULUDAĞ · TELESKİ & KAFE' up the northern snow slope
+    buildSkiLiftLine(-4.2, -25.5, 16.5, -104, 6, 7.4, 7, 3.8);
+    // Secondary Right-Slope Yellow Ski-Lift framing the eastern slope (matching uludag_sahne.jpg right pylons)
+    buildSkiLiftLine(24.5, -26.5, 40.0, -86, 4, 6.6, 4, 3.4);
+
+    // Instanced Animated T-Bar Hanger Mesh (vertical steel stem + horizontal T-bar + cable clamp)
+    if (liftHangers.length > 0) {
+      const tBarParts: THREE.BufferGeometry[] = [
+        bakeTransform(new THREE.CylinderGeometry(0.09, 0.09, 0.24, 7), [0, -0.06, 0]),
+        bakeTransform(new THREE.CylinderGeometry(0.028, 0.028, 2.35, 6), [0, -1.24, 0]),
+        bakeTransform(new THREE.CylinderGeometry(0.048, 0.048, 1.18, 7), [0, -2.4, 0], [0, 0, Math.PI * 0.5]),
+      ];
+      const tBarGeo = trackGeo(mergePartGeos(tBarParts));
+      const tBarInst = new THREE.InstancedMesh(tBarGeo, liftDarkSteelMat, liftHangers.length);
+      tBarInst.frustumCulled = false;
+      group.add(tBarInst);
+
+      const liftDummy = new THREE.Object3D();
+      const liftPos = new THREE.Vector3();
+      const updateSkiLiftHangers = (elapsedTime: number) => {
+        for (let i = 0; i < liftHangers.length; i++) {
+          const sp = liftHangers[i];
+          const raw = (sp.phase + elapsedTime * sp.speed * sp.dir) % 1;
+          const u = raw < 0 ? raw + 1 : raw;
+          const segCount = sp.cablePts.length - 1;
+          const scaled = u * segCount;
+          const segIdx = Math.min(segCount - 1, Math.floor(scaled));
+          const segT = scaled - segIdx;
+          liftPos.lerpVectors(sp.cablePts[segIdx], sp.cablePts[segIdx + 1], segT);
+
+          liftDummy.position.copy(liftPos);
+          liftDummy.rotation.set(
+            Math.sin(elapsedTime * 1.45 + sp.swaySeed) * 0.045,
+            0.18,
+            Math.cos(elapsedTime * 1.85 + sp.swaySeed) * 0.07
+          );
+          liftDummy.scale.setScalar(1);
+          liftDummy.updateMatrix();
+          tBarInst.setMatrixAt(i, liftDummy.matrix);
+        }
+        tBarInst.instanceMatrix.needsUpdate = true;
+      };
+      updateSkiLiftHangers(0);
+      arenaUpdate = updateSkiLiftHangers;
+    }
+
+    // 6. Dense 3D Snow-Laden Uludağ Alpine Fir & Spruce Forest Groves (InstancedMesh)
+    // Placed naturally along the left, right, southern & upper northern mountain slopes while
+    // keeping the central vista toward Oteller Bölgesi, ski lift & massif completely open!
+    const pineSpecs: Array<{ x: number; z: number; scale: number; rotY: number; tint: number }> = [
+      // Signature foreground left snow-laden spruce framing the cedar Grand Hotel (exact match to uludag_sahne.jpg!)
+      { x: -34.5, z: -20.5, scale: 1.38, rotY: 0.4, tint: 0.96 },
+      { x: -37.2, z: -24.0, scale: 1.18, rotY: 1.7, tint: 0.92 },
+      { x: -23.5, z: -27.5, scale: 0.92, rotY: 2.3, tint: 1.0 },
+      { x: 5.5, z: -32.0, scale: 0.88, rotY: 0.9, tint: 0.98 },
+      { x: 35.5, z: -21.5, scale: 1.24, rotY: 1.2, tint: 0.95 },
+    ];
+
+    // Procedural outer alpine spruce ring & upper hillside pine belts
+    for (let i = 0; i < 135; i++) {
+      const ang = (i / 135) * Math.PI * 2 + (rand() - 0.5) * 0.09;
+      const dist = 36 + rand() * 58;
+      const px = Math.cos(ang) * dist * 1.18;
+      const pz = Math.sin(ang) * dist * 0.94;
+
+      // Stay well outside the playable snow piste + staging apron
+      if (Math.abs(px) < fieldW * 0.5 + 6.5 && Math.abs(pz) < fieldD * 0.5 + 6.5) continue;
+      // Keep the northern hotel & ski-lift foreground corridor open (allow dense pine belts further up behind hotels)
+      if (pz < -17 && pz > -54 && px > -38 && px < 42) continue;
+      // Avoid clipping directly onto the hero ski-lift line
+      if (pz < -24 && Math.abs(px - (-4.2 + ((-pz - 25.5) / 78.5) * 20.7)) < 6.5) continue;
+
+      pineSpecs.push({
+        x: px,
+        z: pz,
+        scale: 0.82 + rand() * 0.68,
+        rotY: rand() * Math.PI * 2,
+        tint: 0.88 + rand() * 0.16,
+      });
+    }
+
+    if (pineSpecs.length > 0) {
+      const snowPineTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.34, 8.8, 7));
+      const trunkInst = new THREE.InstancedMesh(snowPineTrunkGeo, snowTrunkMat, pineSpecs.length);
+      trunkInst.castShadow = false;
+      trunkInst.receiveShadow = true;
+
+      const tierYOffsets = [3.1, 4.7, 6.2, 7.6];
+      const tierInsts = tierYOffsets.map((_, k) => {
+        const im = new THREE.InstancedMesh(sharedPineTierGeos[k + 1], pineFoliageMat, pineSpecs.length);
+        im.receiveShadow = true;
+        return im;
+      });
+      const tmpPineCol = new THREE.Color();
+
+      for (let i = 0; i < pineSpecs.length; i++) {
+        const p = pineSpecs[i];
+        const gy = getValleyHeight(p.x, p.z);
+        dummy.position.set(p.x, gy + 4.0 * p.scale - 0.55, p.z);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(p.scale, p.scale, p.scale);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
+
+        tmpPineCol.setRGB(p.tint, p.tint * 1.01, p.tint * 1.03);
+        for (let k = 0; k < tierInsts.length; k++) {
+          dummy.position.set(p.x, gy + tierYOffsets[k] * p.scale - 0.45, p.z);
+          dummy.rotation.set(0, p.rotY + k * 0.85, 0);
+          dummy.scale.set(p.scale * 1.08, p.scale * 0.96, p.scale * 1.08);
+          dummy.updateMatrix();
+          tierInsts[k].setMatrixAt(i, dummy.matrix);
+          tierInsts[k].setColorAt(i, tmpPineCol);
+        }
+      }
+      trunkInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      group.add(trunkInst);
+      for (const ti of tierInsts) {
+        ti.instanceMatrix.needsUpdate = true;
+        if (ti.instanceColor) ti.instanceColor.needsUpdate = true;
+        ti.computeBoundingSphere();
+        group.add(ti);
+      }
     }
   } else if (isAkdamar) {
     // =========================================================================
