@@ -62,6 +62,26 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 select-none overflow-hidden">
+      {hud.arenaId === 'uludag_glb' && (hud.spzStatus === 'loading' || hud.glbStatus === 'loading') && (
+        <div className="absolute left-1/2 top-16 z-30 w-[min(320px,88vw)] -translate-x-1/2 rounded-xl border border-sky-400/40 bg-slate-950/90 px-3.5 py-2.5 text-left shadow-lg">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-sky-100 truncate">
+              {hud.uludagLoadLabel || 'Uludağ 3D indiriliyor...'}
+            </span>
+            <span className="font-mono-num shrink-0 font-bold text-sky-300">
+              %{Math.max(0, Math.min(100, Math.round(hud.uludagLoadProgress ?? 0)))}
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-sky-400 transition-[width] duration-150 ease-out"
+              style={{
+                width: `${Math.max(3, Math.min(100, Math.round(hud.uludagLoadProgress ?? 0)))}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
       {/* Ultra-Clean Perimeter Helmet Rim Only (hidden on Akdamar Live Photo-Stage so photo stays 100% crisp) */}
       {!isPhotoStage && (
         <>

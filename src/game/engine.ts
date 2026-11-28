@@ -1,3 +1,4 @@
+import { SparkRenderer } from '@sparkjsdev/spark';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -13,7 +14,6 @@ import {
   PAINT_SKINS,
   RED_NAMES,
   TEAM_PALETTE,
-  ULUDAG_GLB_URL,
   WALL_THICKNESS,
   WEAPONS,
   WORLD_HEIGHT,
@@ -24,7 +24,23 @@ import {
 } from './arenas';
 import { AkdamarBoatIntro } from './akdamarBoatIntro';
 import { paintballAudio } from './audio';
-import { GlbArenaLoadResult, GlbSpatialCollider, loadGlbArena } from './glbArenaCollider';
+import {
+  GlbArenaLoadResult,
+  GlbSpatialCollider,
+  loadGlbArenaFromBytes,
+} from './glbArenaCollider';
+import {
+  SpzArenaLoadResult,
+  createSpzArenaVisual,
+  mergeLocalSpzFiles,
+} from './spzArenaLoader';
+import {
+  CACHE_KEY_GLB,
+  CACHE_KEY_SPZ,
+  loadCachedOrFetchGlbBytes,
+  loadCachedOrFetchSpzBytes,
+  writeCachedAssetBytes,
+} from './uludagAssetCache';
 import {
   clampToField,
   findCoverPosition,
@@ -568,7 +584,18 @@ export class PaintballEngine {
   private glbCollider: GlbSpatialCollider | null = null;
   private glbStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
   private glbLoadToken = 0;
-  private glbCustomObjectUrl: string | null = null;
+  private glbCustomBytes: Uint8Array | null = null;
+  private sparkRenderer: SparkRenderer | null = null;
+  private spzArenaResult: SpzArenaLoadResult | null = null;
+  private spzStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
+  private spzLoadToken = 0;
+  private spzCustomBytes: Uint8Array | null = null;
+  private spzLoadPct = 0;
+  private glbLoadPct = 0;
+  private uludagLoadLabel: string | null = null;
+  private lastEmittedLoadPct = -1;
+  private lastEmittedLoadLabel: string | null = null;
+  private uludagAbortController: AbortController | null = null;
   private locoStates = new Map<
     string,
     {
@@ -1220,6 +1247,11 @@ export class PaintballEngine {
 
   private clearGlbArena(): void {
     this.glbLoadToken++;
+    this.spzLoadToken++;
+    if (this.uludagAbortController) {
+      this.uludagAbortController.abort();
+      this.uludagAbortController = null;
+    }
     if (this.glbArenaResult) {
       this.scene.remove(this.glbArenaResult.model);
       this.glbArenaResult.dispose();
@@ -1227,27 +1259,221 @@ export class PaintballEngine {
     }
     this.glbCollider = null;
     this.glbStatus = 'idle';
+
+    if (this.spzArenaResult) {
+      this.scene.remove(this.spzArenaResult.rootGroup);
+      this.spzArenaResult.dispose();
+      this.spzArenaResult = null;
+    }
+    if (this.sparkRenderer) {
+      this.scene.remove(this.sparkRenderer);
+      this.sparkRenderer.dispose();
+      this.sparkRenderer = null;
+    }
+    this.spzStatus = 'idle';
+    this.spzLoadPct = 0;
+    this.glbLoadPct = 0;
+    this.uludagLoadLabel = null;
+    this.lastEmittedLoadPct = -1;
+    this.lastEmittedLoadLabel = null;
+  }
+
+  private getCombinedUludagProgress(): number {
+    return Math.max(0, Math.min(100, Math.round(this.spzLoadPct * 0.7 + this.glbLoadPct * 0.3)));
+  }
+
+  private updateUludagProgress(layer: 'spz' | 'glb', pct: number, label: string): void {
+    if (layer === 'spz') {
+      this.spzLoadPct = Math.max(0, Math.min(100, pct));
+    } else {
+      this.glbLoadPct = Math.max(0, Math.min(100, pct));
+    }
+    this.uludagLoadLabel = label;
+    const combined = this.getCombinedUludagProgress();
+    if (combined !== this.lastEmittedLoadPct || label !== this.lastEmittedLoadLabel) {
+      this.lastEmittedLoadPct = combined;
+      this.lastEmittedLoadLabel = label;
+      this.emitHud(true);
+    }
   }
 
   public loadCustomGlbFile(file: File): void {
-    if (this.glbCustomObjectUrl) {
-      URL.revokeObjectURL(this.glbCustomObjectUrl);
+    const prevArenaId = this.arena.id;
+    this.glbStatus = 'loading';
+    this.updateUludagProgress('glb', 10, 'Seçilen mesh.glb okunuyor...');
+
+    file
+      .arrayBuffer()
+      .then(async (buf) => {
+        if (this.destroyed) return;
+        const bytes = new Uint8Array(buf);
+        this.glbCustomBytes = bytes;
+        this.updateUludagProgress('glb', 70, 'mesh.glb önbelleğe kaydediliyor...');
+        await writeCachedAssetBytes(CACHE_KEY_GLB, bytes);
+        if (this.destroyed) return;
+        if (prevArenaId !== 'uludag_glb') {
+          this.arena = ARENAS.uludag_glb;
+          this.buildArenaScene();
+          this.setupMatchEntities(this.gameState === 'PLAYING');
+          this.emitHud(true);
+        } else {
+          this.loadGlbCollisionOnly(this.renderer.capabilities.getMaxAnisotropy());
+        }
+      })
+      .catch(() => {
+        if (this.destroyed) return;
+        this.glbStatus = 'missing';
+        this.emitHud(true);
+      });
+  }
+
+  public loadCustomSpzFiles(files: File[]): void {
+    if (!files || files.length === 0) return;
+    const prevArenaId = this.arena.id;
+    this.spzStatus = 'loading';
+    this.updateUludagProgress('spz', 15, 'Seçilen .spz parçaları birleştiriliyor...');
+
+    mergeLocalSpzFiles(files)
+      .then(async (merged) => {
+        if (this.destroyed) return;
+        this.spzCustomBytes = merged;
+        this.updateUludagProgress('spz', 75, 'SPZ önbelleğe kaydediliyor...');
+        await writeCachedAssetBytes(CACHE_KEY_SPZ, merged);
+        if (this.destroyed) return;
+        if (prevArenaId !== 'uludag_glb') {
+          this.arena = ARENAS.uludag_glb;
+          this.buildArenaScene();
+          this.setupMatchEntities(this.gameState === 'PLAYING');
+          this.emitHud(true);
+        } else {
+          this.loadSpzForCurrentArena();
+        }
+      })
+      .catch(() => {
+        if (this.destroyed) return;
+        this.spzStatus = 'missing';
+        this.emitHud(true);
+      });
+  }
+
+  private loadSpzForCurrentArena(): void {
+    const token = ++this.spzLoadToken;
+    this.spzStatus = 'loading';
+    const signal = this.uludagAbortController?.signal;
+    this.updateUludagProgress('spz', 3, 'SPZ görsel katmanı hazırlanıyor...');
+
+    if (this.spzArenaResult) {
+      this.scene.remove(this.spzArenaResult.rootGroup);
+      this.spzArenaResult.dispose();
+      this.spzArenaResult = null;
     }
-    this.glbCustomObjectUrl = URL.createObjectURL(file);
-    this.arena = ARENAS.uludag_glb;
-    this.buildArenaScene();
-    this.setupMatchEntities(this.gameState === 'PLAYING');
-    this.emitHud(true);
+
+    const bytesPromise = this.spzCustomBytes
+      ? Promise.resolve(this.spzCustomBytes)
+      : loadCachedOrFetchSpzBytes((pct, label) => {
+          if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') return;
+          this.updateUludagProgress('spz', Math.min(92, pct), label);
+        }, signal);
+
+    bytesPromise
+      .then(async (mergedBytes) => {
+        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
+          return;
+        }
+        this.updateUludagProgress('spz', 95, 'Spark.js 3D kar sahnesi işleniyor...');
+        if (!this.sparkRenderer) {
+          this.sparkRenderer = new SparkRenderer({
+            renderer: this.renderer,
+            focalAdjustment: 1.0,
+            falloff: 1.0,
+            sortRadial: true,
+            preBlurAmount: 0.0,
+            blurAmount: 0.0,
+          });
+          this.scene.add(this.sparkRenderer);
+        }
+
+        const spzRes = await createSpzArenaVisual(
+          mergedBytes,
+          this.glbArenaResult?.alignedTransform ?? null
+        );
+        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
+          spzRes.dispose();
+          return;
+        }
+
+        this.spzArenaResult = spzRes;
+        this.spzStatus = 'ready';
+        this.scene.add(spzRes.rootGroup);
+        spzRes.rootGroup.updateMatrixWorld(true);
+
+        // Lock SPZ visual layer to exact mesh.glb transform and keep mesh.glb invisible (visible = false) as solid collision layer
+        if (this.glbArenaResult) {
+          spzRes.syncTransform(this.glbArenaResult.alignedTransform);
+          this.glbArenaResult.setMeshVisibility(false);
+        }
+
+        this.updateUludagProgress('spz', 100, 'Uludağ 3D SPZ sahnesi hazır');
+        this.emitHud(true);
+      })
+      .catch(() => {
+        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
+          return;
+        }
+        this.spzStatus = 'missing';
+        // If SPZ parts are unavailable, keep mesh.glb visible as fallback until user selects .spz parts
+        if (this.glbArenaResult) {
+          this.glbArenaResult.setMeshVisibility(true);
+        }
+        this.emitHud(true);
+      });
   }
 
   private loadGlbForCurrentArena(anisotropy: number): void {
+    if (this.uludagAbortController) {
+      this.uludagAbortController.abort();
+    }
+    this.uludagAbortController = new AbortController();
+    this.spzLoadPct = 0;
+    this.glbLoadPct = 0;
+    this.lastEmittedLoadPct = -1;
+    this.lastEmittedLoadLabel = null;
+
+    // Load crystal-clear 3-part SPZ visual layer via Spark.js concurrently with mesh.glb physical collision layer
+    this.loadSpzForCurrentArena();
+    this.loadGlbCollisionOnly(anisotropy);
+  }
+
+  private loadGlbCollisionOnly(anisotropy: number): void {
     const token = ++this.glbLoadToken;
     this.glbStatus = 'loading';
-    this.emitHud(true);
+    const signal = this.uludagAbortController?.signal;
+    this.updateUludagProgress('glb', 4, 'mesh.glb çarpışma katmanı hazırlanıyor...');
 
-    const url = this.glbCustomObjectUrl ?? ULUDAG_GLB_URL;
-    loadGlbArena(url, anisotropy)
+    if (this.glbArenaResult) {
+      this.scene.remove(this.glbArenaResult.model);
+      this.glbArenaResult.dispose();
+      this.glbArenaResult = null;
+      this.glbCollider = null;
+    }
+
+    const bytesPromise = this.glbCustomBytes
+      ? Promise.resolve(this.glbCustomBytes)
+      : loadCachedOrFetchGlbBytes((pct, label) => {
+          if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') return;
+          this.updateUludagProgress('glb', Math.min(90, pct), label);
+        }, signal);
+
+    bytesPromise
+      .then(async (glbBytes) => {
+        if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') {
+          return null;
+        }
+        this.updateUludagProgress('glb', 94, 'Fiziksel çarpışma ağı oluşturuluyor...');
+        return await loadGlbArenaFromBytes(glbBytes, anisotropy);
+      })
       .then((res) => {
+        if (!res) return;
         if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') {
           res.dispose();
           return;
@@ -1256,7 +1482,16 @@ export class PaintballEngine {
         this.glbCollider = res.collider;
         this.glbStatus = 'ready';
         this.scene.add(res.model);
+
+        // Keep mesh.glb invisible (visible = false) whenever SPZ visual layer is active or loading;
+        // sync SPZ to exact same position, rotation, and scale so visuals and solid physics match 1:1
+        const hideCollisionMesh = this.spzStatus === 'ready' || this.spzStatus === 'loading';
+        res.setMeshVisibility(!hideCollisionMesh);
+        if (this.spzArenaResult) {
+          this.spzArenaResult.syncTransform(res.alignedTransform);
+        }
         res.model.updateMatrixWorld(true);
+        this.updateUludagProgress('glb', 100, 'Çarpışma katmanı hazır');
 
         // Bind extracted cover bunkers & walkable spawns directly into the active arena instance
         this.arena = {
@@ -1265,10 +1500,11 @@ export class PaintballEngine {
           powerUpSpawns: res.powerUpSpawns.length > 0 ? res.powerUpSpawns : ARENAS.uludag_glb.powerUpSpawns,
         };
 
-        // Raycast from sky downward onto the upper snow surface and spawn every player & bot at topSnowY + 1.8
+        // Raycast from sky downward onto invisible mesh.glb upper snow surface and spawn every player & bot at topSnowY + 1.8
         const spawnClearanceY = 1.8;
         const bluePlayers = this.players.filter((pl) => pl.team === 'blue');
         const redPlayers = this.players.filter((pl) => pl.team === 'red');
+        const startYaw = res.playerStartYaw;
         bluePlayers.forEach((pl, idx) => {
           const sp = res.blueSpawns[idx % res.blueSpawns.length];
           if (sp) {
@@ -1276,11 +1512,18 @@ export class PaintballEngine {
             pl.spawnY = sp.y;
             pl.x = sp.x;
             pl.y = sp.y;
+            pl.aimAngle = -Math.PI * 0.5;
             const wx = toWorldX(pl.x);
             const wz = toWorldZ(pl.y);
             const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
             this.playerGroundY.set(pl.id, topSnowY);
             if (pl.isHuman) {
+              this.yaw = startYaw;
+              this.pitch = 0;
+              this.targetYaw = startYaw;
+              this.targetPitch = 0;
+              this.prevCameraYaw = startYaw;
+              this.prevCameraPitch = 0;
               this.currentEyeHeight = 1.8;
               this.playerJumpY = spawnClearanceY;
               this.playerVelY = 0;
@@ -1299,6 +1542,7 @@ export class PaintballEngine {
             pl.spawnY = sp.y;
             pl.x = sp.x;
             pl.y = sp.y;
+            pl.aimAngle = Math.PI * 0.5;
             const wx = toWorldX(pl.x);
             const wz = toWorldZ(pl.y);
             const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
@@ -1417,9 +1661,17 @@ export class PaintballEngine {
       this.scene.backgroundBlurriness = 0;
       this.scene.backgroundIntensity = 1.0;
       this.scene.backgroundRotation.set(0, 0, 0);
-      this.scene.fog = new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
+      // Disable distance fog on Uludağ 3D SPZ so original Atlas colors & contrast stay 100% crisp and un-matted
+      this.scene.fog = isGlbSnow ? null : new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
     }
-    this.renderer.toneMappingExposure = isSnow ? 0.95 : isGlbSnow ? 0.85 : 1.0;
+    // Preserve exact original Atlas SPZ colors/brightness via NoToneMapping (all other arenas keep NeutralToneMapping)
+    this.renderer.toneMapping = isGlbSnow ? THREE.NoToneMapping : THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = isGlbSnow ? 1.0 : isSnow ? 0.95 : 1.0;
+    const desiredFar = isGlbSnow ? 1600 : 760;
+    if (this.camera.far !== desiredFar) {
+      this.camera.far = desiredFar;
+      this.camera.updateProjectionMatrix();
+    }
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(atmo.sunPos[0], atmo.sunPos[1], atmo.sunPos[2]);
@@ -1440,9 +1692,10 @@ export class PaintballEngine {
     this.fillLight.intensity = isGlbSnow ? 0.28 : isAkdamar ? 0.62 : 0.78;
     this.fillLight.position.set(isAkdamar ? -24 : isGlbSnow ? 36 : 24, 18, isAkdamar ? -22 : isGlbSnow ? -26 : 16);
 
-    // Switch between dedicated GPU alpine snowfall (Uludağ), spring almond petals (Akdamar), and sunlit motes
+    // Switch between dedicated GPU alpine snowfall (Bursa Uludağ only), spring almond petals (Akdamar), and sunlit motes
+    // Keep Uludağ 3D SPZ completely clear of synthetic particles so Atlas splat crispness stays pristine
     if (this.snowPoints) {
-      this.snowPoints.visible = isSnowy;
+      this.snowPoints.visible = isSnow;
       if (this.snowMat) {
         this.snowMat.uniforms.uPixelRatio.value = this.renderer.getPixelRatio();
       }
@@ -1873,16 +2126,12 @@ export class PaintballEngine {
     this.unbindEvents();
     this.exitPointerLockSafe();
     this.clearBoatIntro();
+    this.clearGlbArena();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
 
     this.clearCharacterRigs();
     this.clearPowerUpRigs();
-    this.clearGlbArena();
-    if (this.glbCustomObjectUrl) {
-      URL.revokeObjectURL(this.glbCustomObjectUrl);
-      this.glbCustomObjectUrl = null;
-    }
     if (this.arenaRig) {
       this.scene.remove(this.arenaRig.group);
       this.arenaRig.dispose();
@@ -2101,12 +2350,14 @@ export class PaintballEngine {
       return item;
     });
 
-    // Orient player camera straight down the field toward Red Team
-    this.yaw = -Math.PI * 0.5;
+    // Orient player camera straight toward Red Team (or Atlas front vista on Uludağ 3D SPZ)
+    const startYaw =
+      this.arena.id === 'uludag_glb' ? (this.glbArenaResult?.playerStartYaw ?? 0) : -Math.PI * 0.5;
+    this.yaw = startYaw;
     this.pitch = 0;
-    this.targetYaw = -Math.PI * 0.5;
+    this.targetYaw = startYaw;
     this.targetPitch = 0;
-    this.prevCameraYaw = -Math.PI * 0.5;
+    this.prevCameraYaw = startYaw;
     this.prevCameraPitch = 0;
     this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
     this.playerJumpY = this.glbCollider ? 1.8 : 0;
@@ -2296,7 +2547,14 @@ export class PaintballEngine {
       y: cfg.spawnY,
       vx: 0,
       vy: 0,
-      aimAngle: cfg.team === 'blue' ? 0 : Math.PI,
+      aimAngle:
+        this.arena.id === 'uludag_glb'
+          ? cfg.team === 'blue'
+            ? -Math.PI * 0.5
+            : Math.PI * 0.5
+          : cfg.team === 'blue'
+            ? 0
+            : Math.PI,
       aimPitch: 0,
       crouching: false,
       radius: PLAYER_RADIUS_2D,
@@ -2753,7 +3011,9 @@ export class PaintballEngine {
       this.update(dt);
     }
 
-    if (this.composer && this.qualityTier >= 2) {
+    // Use direct WebGL2 render on Uludağ 3D SPZ (bypassing EffectComposer/bloom/OutputPass)
+    // so Spark.js splats preserve exact original Atlas color, brightness, and sharpness with NoToneMapping
+    if (this.composer && this.qualityTier >= 2 && !this.spzArenaResult && this.arena.id !== 'uludag_glb') {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -3262,8 +3522,15 @@ export class PaintballEngine {
 
   private assignInitialCover(p: PlayerEntity): void {
     const loco = this.getLocoState(p);
-    const threatX = p.team === 'blue' ? WORLD_WIDTH - 92 : 92;
-    const threatY = WORLD_HEIGHT * 0.5;
+    let threatX = p.team === 'blue' ? WORLD_WIDTH - 92 : 92;
+    let threatY = WORLD_HEIGHT * 0.5;
+    if (this.arena.id === 'uludag_glb' && this.glbArenaResult) {
+      const oppSpawns = p.team === 'blue' ? this.glbArenaResult.redSpawns : this.glbArenaResult.blueSpawns;
+      if (oppSpawns.length > 0) {
+        threatX = oppSpawns[0].x;
+        threatY = oppSpawns[0].y;
+      }
+    }
     const occupied = this.collectTeammateCoverPositions(p);
     const claimedBunkerIds = this.collectClaimedBunkerIds(p);
     const aggression = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.54 : 0.36;
@@ -4803,11 +5070,13 @@ export class PaintballEngine {
     }
 
     if (p.isHuman) {
-      this.yaw = -Math.PI * 0.5;
+      const respawnYaw =
+        this.arena.id === 'uludag_glb' ? (this.glbArenaResult?.playerStartYaw ?? 0) : -Math.PI * 0.5;
+      this.yaw = respawnYaw;
       this.pitch = 0;
-      this.targetYaw = -Math.PI * 0.5;
+      this.targetYaw = respawnYaw;
       this.targetPitch = 0;
-      this.prevCameraYaw = -Math.PI * 0.5;
+      this.prevCameraYaw = respawnYaw;
       this.prevCameraPitch = 0;
       this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
       this.playerJumpY = respawnLiftY;
@@ -5722,19 +5991,22 @@ export class PaintballEngine {
         return;
       }
       if (this.arena.id === 'uludag_glb') {
-        const cx = this.glbArenaResult?.center.x ?? 0;
-        const cy = Math.max(0.9, (this.glbArenaResult?.center.y ?? 1.4) * 0.45);
-        const cz = this.glbArenaResult?.center.z ?? 0;
-        const radX = 34;
-        const radZ = 26;
-        this.camera.fov = 56;
+        // Frame the original Atlas front-facing vista from the open rear (+Z) vantage behind the snow bunkers
+        const res = this.glbArenaResult;
+        const pb = res?.playableBounds;
+        const cx = pb ? (pb.minX + pb.maxX) * 0.5 : (this.spzArenaResult?.center.x ?? 0);
+        const cz = pb ? (pb.minZ + pb.maxZ) * 0.5 : (this.spzArenaResult?.center.z ?? 0);
+        const spanZ = pb ? Math.max(24, pb.maxZ - pb.minZ) : Math.max(24, this.spzArenaResult?.size.z ?? 80);
+        const rearSpawn = res?.blueSpawns[0];
+        const baseX = rearSpawn ? toWorldX(rearSpawn.x) : cx;
+        const baseZ = rearSpawn ? toWorldZ(rearSpawn.y) : cz + spanZ * 0.24;
+        const groundY = res?.collider.raycastTopGroundY(baseX, baseZ) ?? 0;
+        const swayX = Math.sin(this.titleOrbitAngle * 0.55) * Math.min(4.5, spanZ * 0.035);
+        const swayY = Math.sin(this.titleOrbitAngle * 0.9) * 0.35;
+        this.camera.fov = 62;
         this.camera.updateProjectionMatrix();
-        this.camera.position.set(
-          cx + Math.cos(this.titleOrbitAngle) * radX,
-          cy + 13.5 + Math.sin(this.titleOrbitAngle * 1.6) * 1.3,
-          cz + Math.sin(this.titleOrbitAngle) * radZ
-        );
-        this.camera.lookAt(cx, cy, cz);
+        this.camera.position.set(baseX + swayX, groundY + 3.4 + swayY, baseZ);
+        this.camera.lookAt(cx, groundY + 2.2, cz - spanZ * 0.14);
         if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
         return;
       }
@@ -6210,6 +6482,9 @@ export class PaintballEngine {
       boatIntroTitle: this.boatIntroTitle,
       boatIntroSubtitle: this.boatIntroSubtitle,
       glbStatus: this.arena.id === 'uludag_glb' ? this.glbStatus : 'idle',
+      spzStatus: this.arena.id === 'uludag_glb' ? this.spzStatus : 'idle',
+      uludagLoadProgress: this.arena.id === 'uludag_glb' ? this.getCombinedUludagProgress() : 0,
+      uludagLoadLabel: this.arena.id === 'uludag_glb' ? this.uludagLoadLabel : null,
     });
   }
 }

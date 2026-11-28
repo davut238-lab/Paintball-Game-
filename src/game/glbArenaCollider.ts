@@ -23,6 +23,12 @@ export interface GlbPlayableBounds {
   maxZ: number;
 }
 
+export interface GlbAlignedTransform {
+  position: THREE.Vector3;
+  rotationY: number;
+  uniformScale: number;
+}
+
 export interface GlbArenaLoadResult {
   model: THREE.Group;
   collider: GlbSpatialCollider;
@@ -30,7 +36,10 @@ export interface GlbArenaLoadResult {
   blueSpawns: Vec2[];
   redSpawns: Vec2[];
   powerUpSpawns: Vec2[];
+  playerStartYaw: number;
   playableBounds: GlbPlayableBounds;
+  alignedTransform: GlbAlignedTransform;
+  setMeshVisibility: (visible: boolean) => void;
   center: THREE.Vector3;
   size: THREE.Vector3;
   triangleCount: number;
@@ -961,21 +970,25 @@ export class GlbSpatialCollider {
 }
 
 /**
- * Extracts tactical cover bunkers (for Bot AI cover-seeking & peeking) and
- * guaranteed-walkable Blue/Red team spawns + power-up coordinates from the loaded GLB collider.
+ * Extracts tactical cover bunkers (for Bot AI cover-seeking & peeking), guaranteed-walkable
+ * Blue/Red team spawns (Blue in the open rear +Z area behind bunkers facing the Atlas -Z front vista),
+ * power-up coordinates, and exact initial player camera yaw from the loaded GLB collider.
  */
 function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
   bunkers: BunkerDef[];
   blueSpawns: Vec2[];
   redSpawns: Vec2[];
   powerUpSpawns: Vec2[];
+  playerStartYaw: number;
 } {
   const b = collider.playableBounds;
   const spanX = Math.max(8, b.maxX - b.minX);
   const spanZ = Math.max(8, b.maxZ - b.minZ);
-  const step = 1.15;
-  const cols = Math.max(8, Math.min(64, Math.floor(spanX / step)));
-  const rows = Math.max(8, Math.min(48, Math.floor(spanZ / step)));
+  const centerX = (b.minX + b.maxX) * 0.5;
+  const centerZ = (b.minZ + b.maxZ) * 0.5;
+  const step = Math.max(1.4, Math.min(3.5, Math.max(spanX, spanZ) / 56));
+  const cols = Math.max(10, Math.min(64, Math.floor(spanX / step)));
+  const rows = Math.max(10, Math.min(56, Math.floor(spanZ / step)));
   const dx = spanX / cols;
   const dz = spanZ / rows;
 
@@ -984,14 +997,14 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
   const walkableGrid = new Uint8Array(cols * rows);
   const coverGrid = new Uint8Array(cols * rows);
 
-  // Sample ground height and obstruction height across the arena
+  // Sample top snow ground height and obstruction height across the 4x-scaled arena
   const validFloors: number[] = [];
   for (let r = 0; r < rows; r++) {
     const wz = b.minZ + (r + 0.5) * dz;
     for (let c = 0; c < cols; c++) {
       const wx = b.minX + (c + 0.5) * dx;
       const idx = r * cols + c;
-      const gY = collider.sampleGroundHeight(wx, wz, 0.25, 2.2);
+      const gY = collider.raycastTopGroundY(wx, wz);
       const topY = collider.sampleHighestSurfaceY(wx, wz);
 
       if (gY === null) {
@@ -1001,14 +1014,14 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
       floorGrid[idx] = gY;
       validFloors.push(gY);
 
-      const colCheck = collider.resolveCylinderCollision(wx, wz, gY, 0.45, 1.72);
+      const colCheck = collider.resolveCylinderCollision(wx, wz, gY, 0.55, 1.8);
       const relH = topY !== null ? topY - gY : 0;
 
-      // Detect elevated bunker/rock/crate/berm cover cells (0.65m .. 4.4m above local ground)
-      if ((relH >= 0.65 && relH <= 4.6) || (colCheck.hit && relH >= 0.45)) {
+      // Detect elevated bunker/rock/crate/berm cover cells above local ground
+      if ((relH >= 0.7 && relH <= 6.0) || (colCheck.hit && relH >= 0.45)) {
         coverGrid[idx] = 1;
-        coverHeightGrid[idx] = Math.max(1.05, Math.min(3.2, relH));
-      } else if (!colCheck.hit && Math.abs(gY) < 4.5) {
+        coverHeightGrid[idx] = Math.max(1.1, Math.min(3.6, relH));
+      } else if (!colCheck.hit && Math.abs(gY) < 12.0) {
         walkableGrid[idx] = 1;
       }
     }
@@ -1017,14 +1030,13 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
   validFloors.sort((a, bVal) => a - bVal);
   const medianFloor = validFloors.length > 0 ? validFloors[Math.floor(validFloors.length * 0.45)] : 0;
 
-  // Also detect solid convex hills/mounds/bunkers whose top surface rises 0.72m..3.4m above the surrounding snow floor!
+  // Also detect solid convex hills/mounds/bunkers whose top surface rises above the surrounding snow floor
   for (let r = 1; r < rows - 1; r++) {
     for (let c = 1; c < cols - 1; c++) {
       const idx = r * cols + c;
       if (coverGrid[idx]) continue;
       const y = floorGrid[idx];
       if (!Number.isFinite(y)) continue;
-      // Local elevation jump relative to nearby ground
       const n1 = floorGrid[(r - 1) * cols + c];
       const n2 = floorGrid[(r + 1) * cols + c];
       const n3 = floorGrid[r * cols + (c - 1)];
@@ -1037,9 +1049,9 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
       );
       const localJump = y - minNeighbor;
       const aboveFloor = y - medianFloor;
-      if (localJump > 0.55 || (aboveFloor > 0.8 && aboveFloor < 3.6 && walkableGrid[idx] === 0)) {
+      if (localJump > 0.65 || (aboveFloor > 1.0 && aboveFloor < 5.0 && walkableGrid[idx] === 0)) {
         coverGrid[idx] = 1;
-        coverHeightGrid[idx] = Math.max(1.1, Math.min(2.6, Math.max(localJump, aboveFloor)));
+        coverHeightGrid[idx] = Math.max(1.15, Math.min(3.2, Math.max(localJump, aboveFloor)));
         walkableGrid[idx] = 0;
       }
     }
@@ -1077,7 +1089,6 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
         if (cr > maxR) maxR = cr;
         if (coverHeightGrid[cur] > maxH) maxH = coverHeightGrid[cur];
 
-        // Cap cluster span at ~6.5m so huge boundary walls don't turn into one giant center box
         if (maxC - minC > 6 || maxR - minR > 6) continue;
 
         const dirs = [
@@ -1099,80 +1110,104 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
       if (cellCount < 2) continue;
       const wMeters = (maxC - minC + 1) * dx;
       const dMeters = (maxR - minR + 1) * dz;
-      // Ignore massive perimeter boundary formations (>10m wide) so bots only use true arena cover bunkers
-      if (wMeters > 10 || dMeters > 10) continue;
+      // Ignore massive outer terrain cliffs so bots only use true arena cover bunkers
+      if (wMeters > 18 || dMeters > 18) continue;
 
       const centerWx = b.minX + ((minC + maxC + 1) * 0.5) * dx;
       const centerWz = b.minZ + ((minR + maxR + 1) * 0.5) * dz;
 
-      // Skip bunkers right on extreme spawn strips so spawns stay clear
-      if (centerWx < b.minX + spanX * 0.14 || centerWx > b.maxX - spanX * 0.14) continue;
+      // Skip bunkers right on extreme North/South spawn strips so spawns stay wide open
+      if (centerWz < b.minZ + spanZ * 0.14 || centerWz > b.maxZ - spanZ * 0.14) continue;
 
       bunkers.push({
         id: `glb_cov_${bunkers.length}`,
         kind: 'rock',
         x: to2DX(centerWx),
         y: to2DY(centerWz),
-        w: Math.max(36, Math.min(130, wMeters / WORLD_SCALE)),
-        h: Math.max(36, Math.min(130, dMeters / WORLD_SCALE)),
-        heightFactor: Math.round(Math.max(18, Math.min(34, maxH * 14))),
+        w: Math.max(36, Math.min(180, wMeters / WORLD_SCALE)),
+        h: Math.max(36, Math.min(180, dMeters / WORLD_SCALE)),
+        heightFactor: Math.round(Math.max(18, Math.min(36, maxH * 14))),
         tall: maxH >= 1.55,
         invisible: true,
       });
 
-      if (bunkers.length >= 22) break;
+      if (bunkers.length >= 24) break;
     }
-    if (bunkers.length >= 22) break;
+    if (bunkers.length >= 24) break;
   }
 
-  // Helper: pick 4 well-spaced walkable team spawn positions in a target X band
-  const pickTeamSpawns = (xMinFrac: number, xMaxFrac: number, fallbackWx: number): Vec2[] => {
-    const candidates: Array<{ wx: number; wz: number; score: number }> = [];
-    const xLo = b.minX + spanX * xMinFrac;
-    const xHi = b.minX + spanX * xMaxFrac;
+  // Helper: pick 4 well-spaced open-area walkable team spawns in a target Z band (facing along Z axis)
+  // Blue spawns sit in the open rear (+Z) zone behind bunkers looking straight down -Z toward the Atlas front vista!
+  const pickTeamSpawnsZ = (
+    zMinFrac: number,
+    zMaxFrac: number,
+    desiredZFrac: number,
+    xLaneFracs: readonly number[],
+    fallbackWz: number
+  ): { spawns: Vec2[]; primaryWorld: { wx: number; wz: number } } => {
+    const candidates: Array<{ wx: number; wz: number; score: number; openNeighbors: number }> = [];
+    const zLo = b.minZ + spanZ * zMinFrac;
+    const zHi = b.minZ + spanZ * zMaxFrac;
+    const xLo = b.minX + spanX * 0.18;
+    const xHi = b.maxX - spanX * 0.18;
 
     for (let r = 1; r < rows - 1; r++) {
       const wz = b.minZ + (r + 0.5) * dz;
+      if (wz < zLo || wz > zHi) continue;
       for (let c = 1; c < cols - 1; c++) {
         const wx = b.minX + (c + 0.5) * dx;
         if (wx < xLo || wx > xHi) continue;
         const idx = r * cols + c;
         if (!walkableGrid[idx]) continue;
 
-        // Prefer cells surrounded by walkable neighbors so bots never spawn wedged in a corner
         let openNeighbors = 0;
+        let nearbyCover = 0;
         for (let dr = -1; dr <= 1; dr++) {
           for (let dc = -1; dc <= 1; dc++) {
-            if (walkableGrid[(r + dr) * cols + (c + dc)]) openNeighbors++;
+            const nIdx = (r + dr) * cols + (c + dc);
+            if (walkableGrid[nIdx]) openNeighbors++;
+            if (coverGrid[nIdx]) nearbyCover++;
           }
         }
+        if (openNeighbors < 5) continue;
+
         const gY = floorGrid[idx];
+        // Verify wide open body clearance (1.15m radius) so player/bots NEVER spawn snug against a bunker
+        const wideClear = collider.resolveCylinderCollision(wx, wz, gY, 1.15, 1.8);
+        if (wideClear.hit) continue;
+
         const flatness = Math.abs(gY - medianFloor);
-        const score = openNeighbors * 10 - flatness * 3;
-        candidates.push({ wx, wz, score });
+        const score = openNeighbors * 14 - nearbyCover * 16 - flatness * 3.5;
+        candidates.push({ wx, wz, score, openNeighbors });
       }
     }
 
     const chosen: Vec2[] = [];
-    const laneFracs = [0.2, 0.4, 0.6, 0.8];
-    for (const lf of laneFracs) {
-      const desiredZ = b.minZ + spanZ * lf;
+    let primaryWorld = { wx: centerX, wz: fallbackWz };
+    const desiredWz = b.minZ + spanZ * desiredZFrac;
+    const minSpacing = Math.max(4.2, Math.min(12, spanX * 0.06));
+
+    xLaneFracs.forEach((xf, laneIdx) => {
+      const desiredWx = b.minX + spanX * xf;
       let best: { wx: number; wz: number } | null = null;
       let bestCost = Infinity;
 
       for (const cand of candidates) {
-        const zDist = Math.abs(cand.wz - desiredZ);
+        const xDist = Math.abs(cand.wx - desiredWx);
+        const zDist = Math.abs(cand.wz - desiredWz);
         let tooClose = false;
         for (const ex of chosen) {
           const exWx = (ex.x - WORLD_WIDTH * 0.5) * WORLD_SCALE;
           const exWz = (ex.y - WORLD_HEIGHT * 0.5) * WORLD_SCALE;
-          if (Math.hypot(cand.wx - exWx, cand.wz - exWz) < 3.0) {
+          if (Math.hypot(cand.wx - exWx, cand.wz - exWz) < minSpacing) {
             tooClose = true;
             break;
           }
         }
         if (tooClose) continue;
-        const cost = zDist * 2.2 - cand.score * 0.12;
+        // For index 0 (human player), heavily reward wide-open flat snow behind the bunkers facing the front vista
+        const openBias = laneIdx === 0 ? cand.score * 0.28 : cand.score * 0.14;
+        const cost = xDist * 1.8 + zDist * 1.6 - openBias;
         if (cost < bestCost) {
           bestCost = cost;
           best = cand;
@@ -1180,20 +1215,56 @@ function analyzeGlbBattlefieldLayout(collider: GlbSpatialCollider): {
       }
 
       if (best) {
+        if (laneIdx === 0) primaryWorld = { wx: best.wx, wz: best.wz };
         chosen.push({ x: to2DX(best.wx), y: to2DY(best.wz) });
       } else {
-        chosen.push({ x: to2DX(fallbackWx), y: to2DY(desiredZ) });
+        if (laneIdx === 0) primaryWorld = { wx: desiredWx, wz: fallbackWz };
+        chosen.push({ x: to2DX(desiredWx), y: to2DY(fallbackWz) });
       }
-    }
+    });
 
-    return chosen;
+    return { spawns: chosen, primaryWorld };
   };
 
-  const blueSpawns = pickTeamSpawns(0.05, 0.22, b.minX + spanX * 0.12);
-  const redSpawns = pickTeamSpawns(0.78, 0.95, b.maxX - spanX * 0.12);
-  const powerUpSpawns = pickTeamSpawns(0.36, 0.64, (b.minX + b.maxX) * 0.5);
+  // Blue Team (index 0 = Human player): open rear (+Z) area behind the central bunkers looking straight at Atlas front vista (-Z)
+  const bluePick = pickTeamSpawnsZ(
+    0.62,
+    0.84,
+    0.72,
+    [0.5, 0.36, 0.64, 0.44],
+    b.minZ + spanZ * 0.72
+  );
+  // Red Team: opposite (-Z) side across the snow bunkers
+  const redPick = pickTeamSpawnsZ(
+    0.16,
+    0.38,
+    0.27,
+    [0.5, 0.64, 0.36, 0.56],
+    b.minZ + spanZ * 0.27
+  );
+  // Power-ups: central snow corridor between Blue & Red
+  const powerUpPick = pickTeamSpawnsZ(
+    0.42,
+    0.58,
+    0.5,
+    [0.34, 0.5, 0.66, 0.42],
+    centerZ
+  );
 
-  return { bunkers, blueSpawns, redSpawns, powerUpSpawns };
+  // Aim initial player camera cleanly from open rear spawn straight across bunkers toward the Atlas front vista (-Z)
+  const vistaTargetX = centerX;
+  const vistaTargetZ = centerZ - spanZ * 0.14;
+  const lookDx = vistaTargetX - bluePick.primaryWorld.wx;
+  const lookDz = vistaTargetZ - bluePick.primaryWorld.wz;
+  const playerStartYaw = Math.hypot(lookDx, lookDz) > 0.5 ? Math.atan2(-lookDx, -lookDz) : 0;
+
+  return {
+    bunkers,
+    blueSpawns: bluePick.spawns,
+    redSpawns: redPick.spawns,
+    powerUpSpawns: powerUpPick.spawns,
+    playerStartYaw,
+  };
 }
 
 /**
@@ -1254,17 +1325,12 @@ export async function loadGlbArena(
     rootGroup.add(glbScene);
     rootGroup.updateMatrixWorld(true);
 
-    // 1. Auto-orient long combat axis along East-West (X) so Blue (-X) and Red (+X) face across the arena
-    const rawBox = new THREE.Box3().setFromObject(glbScene);
-    const rawSize = new THREE.Vector3();
-    rawBox.getSize(rawSize);
-    if (rawSize.z > rawSize.x * 1.18) {
-      glbScene.rotation.y = Math.PI * 0.5;
-      rootGroup.updateMatrixWorld(true);
-    }
+    // 1. Preserve original Atlas orientation (rotationY = 0) so front-facing vista looks straight down -Z!
+    glbScene.rotation.set(0, 0, 0);
+    rootGroup.updateMatrixWorld(true);
 
-    // 2. Uniformly scale 1.5x larger than standard 54m arena (~81m span) so corridors
-    // between snow bunkers stay wide and comfortable for 1.82m operators & bots!
+    // 2. Uniformly scale 4x larger so SPZ splat points stay ultra-crisp without close-range separation/blur
+    // and players have generous open space around every snow bunker (1:1 synced with SPZ via alignedTransform).
     const orientedBox = new THREE.Box3().setFromObject(glbScene);
     const orientedSize = new THREE.Vector3();
     const orientedCenter = new THREE.Vector3();
@@ -1272,7 +1338,8 @@ export async function loadGlbArena(
     orientedBox.getCenter(orientedCenter);
 
     const maxHoriz = Math.max(orientedSize.x, orientedSize.z, 0.001);
-    const targetHorizMeters = WORLD_WIDTH * WORLD_SCALE * 0.96 * 1.5; // 1.5x enlarged (~80.6m)
+    const ULUDAG_SPZ_SCALE_MULT = 4.0;
+    const targetHorizMeters = WORLD_WIDTH * WORLD_SCALE * 0.96 * 1.5 * ULUDAG_SPZ_SCALE_MULT; // 4x scale (~322.5m)
     const uniformScale = targetHorizMeters / maxHoriz;
 
     rootGroup.scale.setScalar(uniformScale);
@@ -1283,14 +1350,15 @@ export async function loadGlbArena(
     );
     rootGroup.updateMatrixWorld(true);
 
-    // 3. Build collider and raycast from sky downward to align the top snow surface cleanly to y = 0
-    let collider = new GlbSpatialCollider(rootGroup, 1.4);
+    // 3. Build spatial collider sized cleanly for 4x world span & align central snow floor to y = 0
+    const cellSize = Math.max(1.8, Math.min(4.5, targetHorizMeters / 72));
+    let collider = new GlbSpatialCollider(rootGroup, cellSize);
 
     const floorSamples: number[] = [];
-    const sampleMinX = collider.minX + (collider.maxX - collider.minX) * 0.18;
-    const sampleMaxX = collider.maxX - (collider.maxX - collider.minX) * 0.18;
-    const sampleMinZ = collider.minZ + (collider.maxZ - collider.minZ) * 0.18;
-    const sampleMaxZ = collider.maxZ - (collider.maxZ - collider.minZ) * 0.18;
+    const sampleMinX = collider.minX + (collider.maxX - collider.minX) * 0.25;
+    const sampleMaxX = collider.maxX - (collider.maxX - collider.minX) * 0.25;
+    const sampleMinZ = collider.minZ + (collider.maxZ - collider.minZ) * 0.25;
+    const sampleMaxZ = collider.maxZ - (collider.maxZ - collider.minZ) * 0.25;
 
     for (let ix = 0; ix <= 12; ix++) {
       const wx = sampleMinX + ((sampleMaxX - sampleMinX) * ix) / 12;
@@ -1303,17 +1371,16 @@ export async function loadGlbArena(
 
     if (floorSamples.length > 8) {
       floorSamples.sort((a, bVal) => a - bVal);
-      // 25th-percentile height reliably targets the playable snow floor (ignoring deep skirts & tall roofs)
+      // 25th-percentile height reliably targets the central playable snow floor
       const floorY = floorSamples[Math.floor(floorSamples.length * 0.25)];
       if (Math.abs(floorY) > 0.05) {
         rootGroup.position.y -= floorY;
         rootGroup.updateMatrixWorld(true);
-        collider = new GlbSpatialCollider(rootGroup, 1.4);
+        collider = new GlbSpatialCollider(rootGroup, cellSize);
       }
     }
 
     // 4. Tighten playableBounds to the solid snow-ground perimeter & mount invisible perimeter boundary walls
-    // (outside glbScene, leaving original mesh.glb geometry 100% untouched!)
     let groundMinX = Infinity;
     let groundMaxX = -Infinity;
     let groundMinZ = Infinity;
@@ -1324,7 +1391,7 @@ export async function loadGlbArena(
       for (let iz = 0; iz <= scanSteps; iz++) {
         const wz = collider.minZ + ((collider.maxZ - collider.minZ) * iz) / scanSteps;
         const h = collider.raycastTopGroundY(wx, wz);
-        if (h !== null && Math.abs(h) < 6.0) {
+        if (h !== null && Math.abs(h) < 16.0) {
           if (wx < groundMinX) groundMinX = wx;
           if (wx > groundMaxX) groundMaxX = wx;
           if (wz < groundMinZ) groundMinZ = wz;
@@ -1332,8 +1399,8 @@ export async function loadGlbArena(
         }
       }
     }
-    if (groundMaxX - groundMinX > 10 && groundMaxZ - groundMinZ > 10) {
-      const edgeInset = 1.15;
+    if (groundMaxX - groundMinX > 16 && groundMaxZ - groundMinZ > 16) {
+      const edgeInset = 2.0;
       collider.playableBounds = {
         minX: Math.max(collider.playableBounds.minX, groundMinX + edgeInset),
         maxX: Math.min(collider.playableBounds.maxX, groundMaxX - edgeInset),
@@ -1348,8 +1415,8 @@ export async function loadGlbArena(
     const wallSpanZ = Math.max(4, pb.maxZ - pb.minZ);
     const wallCx = (pb.minX + pb.maxX) * 0.5;
     const wallCz = (pb.minZ + pb.maxZ) * 0.5;
-    const wallH = 18;
-    const wallThick = 0.6;
+    const wallH = 48;
+    const wallThick = 1.0;
     const invWallMat = new THREE.MeshBasicMaterial({
       visible: false,
       depthWrite: false,
@@ -1357,10 +1424,10 @@ export async function loadGlbArena(
     const invWallGroup = new THREE.Group();
     invWallGroup.name = 'GlbInvisibleBoundaryWalls';
     const wallSpecs: Array<[string, number, number, number, number, number]> = [
-      ['North', wallCx, wallH * 0.5 - 2, pb.minZ - wallThick * 0.5, wallSpanX + wallThick * 2, wallThick],
-      ['South', wallCx, wallH * 0.5 - 2, pb.maxZ + wallThick * 0.5, wallSpanX + wallThick * 2, wallThick],
-      ['West', pb.minX - wallThick * 0.5, wallH * 0.5 - 2, wallCz, wallThick, wallSpanZ + wallThick * 2],
-      ['East', pb.maxX + wallThick * 0.5, wallH * 0.5 - 2, wallCz, wallThick, wallSpanZ + wallThick * 2],
+      ['North', wallCx, wallH * 0.5 - 6, pb.minZ - wallThick * 0.5, wallSpanX + wallThick * 2, wallThick],
+      ['South', wallCx, wallH * 0.5 - 6, pb.maxZ + wallThick * 0.5, wallSpanX + wallThick * 2, wallThick],
+      ['West', pb.minX - wallThick * 0.5, wallH * 0.5 - 6, wallCz, wallThick, wallSpanZ + wallThick * 2],
+      ['East', pb.maxX + wallThick * 0.5, wallH * 0.5 - 6, wallCz, wallThick, wallSpanZ + wallThick * 2],
     ];
     for (const [label, wx, wy, wz, sx, sz] of wallSpecs) {
       const wMesh = new THREE.Mesh(new THREE.BoxGeometry(sx, wallH, sz), invWallMat);
@@ -1372,8 +1439,6 @@ export async function loadGlbArena(
       invWallGroup.add(wMesh);
     }
 
-    // Wrap rootGroup + invisible boundary walls inside a single scene wrapper so world-space walls
-    // stay unscaled while glbScene remains uniformly scaled by 1.5x
     const arenaWrapper = new THREE.Group();
     arenaWrapper.name = 'UludagGlbArenaContainer';
     arenaWrapper.add(rootGroup);
@@ -1386,7 +1451,8 @@ export async function loadGlbArena(
     finalBox.getCenter(center);
     finalBox.getSize(size);
 
-    const { bunkers, blueSpawns, redSpawns, powerUpSpawns } = analyzeGlbBattlefieldLayout(collider);
+    const { bunkers, blueSpawns, redSpawns, powerUpSpawns, playerStartYaw } =
+      analyzeGlbBattlefieldLayout(collider);
 
     const dispose = () => {
       const geos = new Set<THREE.BufferGeometry>();
@@ -1419,6 +1485,22 @@ export async function loadGlbArena(
       arenaWrapper.clear();
     };
 
+    const alignedTransform: GlbAlignedTransform = {
+      position: rootGroup.position.clone(),
+      rotationY: glbScene.rotation.y,
+      uniformScale,
+    };
+
+    const setMeshVisibility = (visible: boolean) => {
+      glbScene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.visible = visible;
+        }
+      });
+      // Keep world matrices updated so Three.js Raycaster hits invisible collision meshes accurately
+      arenaWrapper.updateMatrixWorld(true);
+    };
+
     return {
       model: arenaWrapper,
       collider,
@@ -1426,7 +1508,10 @@ export async function loadGlbArena(
       blueSpawns,
       redSpawns,
       powerUpSpawns,
+      playerStartYaw,
       playableBounds: collider.playableBounds,
+      alignedTransform,
+      setMeshVisibility,
       center,
       size,
       triangleCount: collider.triCount,
@@ -1436,3 +1521,19 @@ export async function loadGlbArena(
     dracoLoader.dispose();
   }
 }
+
+/**
+ * Loads a GLB collision arena directly from an in-memory/IndexedDB Uint8Array via an ephemeral Blob URL.
+ */
+export async function loadGlbArenaFromBytes(
+  bytes: Uint8Array,
+  anisotropy: number
+): Promise<GlbArenaLoadResult> {
+  const blobUrl = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: 'model/gltf-binary' }));
+  try {
+    return await loadGlbArena(blobUrl, anisotropy);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+

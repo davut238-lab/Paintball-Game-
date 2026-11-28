@@ -155,6 +155,11 @@ export default function App() {
     engineRef.current?.loadCustomGlbFile(file);
   }, []);
 
+  const handleLoadSpzFiles = useCallback((files: File[]) => {
+    setSelectedArenaId('uludag_glb');
+    engineRef.current?.loadCustomSpzFiles(files);
+  }, []);
+
   const handleStartMatch = useCallback(
     (id?: ArenaId) => {
       paintballAudio.unlock();
@@ -169,7 +174,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Enter' && e.code !== 'Space') return;
-      if (document.activeElement?.tagName === 'BUTTON') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'LABEL') return;
       if (hud.gameState === 'TITLE_MENU') {
         e.preventDefault();
         handleStartMatch(selectedArenaId);
@@ -319,11 +325,15 @@ export default function App() {
           initialView={menuInitialView}
           arenaId={selectedArenaId}
           glbStatus={hud.glbStatus}
+          spzStatus={hud.spzStatus}
+          uludagLoadProgress={hud.uludagLoadProgress}
+          uludagLoadLabel={hud.uludagLoadLabel}
           profile={profile}
           muted={muted}
           onSelectArena={handleSelectArena}
           onStartMatch={handleStartMatch}
           onLoadGlbFile={handleLoadGlbFile}
+          onLoadSpzFiles={handleLoadSpzFiles}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuySkin={handleSelectOrBuySkin}
           onSelectOrBuyWeapon={handleSelectOrBuyWeapon}

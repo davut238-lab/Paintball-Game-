@@ -757,14 +757,20 @@ const AKDAMAR_VAN: ArenaDef = {
   ],
 };
 
-export const ULUDAG_GLB_URL = '/assets/aistudio/mesh.glb';
+export const ULUDAG_GLB_URL = './assets/aistudio/mesh.glb';
+
+export const ULUDAG_SPZ_PART_URLS = [
+  './assets/aistudio/kar_arenasi.spz.part1',
+  './assets/aistudio/kar_arenasi.spz.part2',
+  './assets/aistudio/kar_arenasi.spz.part3',
+] as const;
 
 const ULUDAG_GLB: ArenaDef = {
   id: 'uludag_glb',
   levelNumber: 3,
-  name: '3. Uludağ 3D (GLB)',
+  name: '3. Uludağ 3D (SPZ)',
   difficultyLabel: 'Orta',
-  subtitle: '3D Model Haritası (mesh.glb) · Tam yüzey çarpışma ve karlı siper çatışması',
+  subtitle: '3D Gaussian Splat (.spz) görsel katman + gizli mesh.glb fiziksel çarpışma',
   previewImage: '/assets/aistudio/uludag_sahne.jpg',
   targetScore: 25,
   matchDurationSec: 300,

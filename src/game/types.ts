@@ -359,6 +359,9 @@ export interface HudSnapshot {
   boatIntroTitle?: string | null;
   boatIntroSubtitle?: string | null;
   glbStatus?: 'idle' | 'loading' | 'ready' | 'missing';
+  spzStatus?: 'idle' | 'loading' | 'ready' | 'missing';
+  uludagLoadProgress?: number;
+  uludagLoadLabel?: string | null;
   killFeed: KillFeedItem[];
   matchSummary: MatchSummary | null;
 }
