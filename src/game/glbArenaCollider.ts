@@ -168,6 +168,12 @@ export class GlbSpatialCollider {
   private readonly visitedStamp: Uint32Array;
   private currentStamp = 1;
   private readonly tmpClosest = new Float64Array(3);
+  private readonly sourceMeshes: THREE.Mesh[];
+  private readonly downRaycaster = new THREE.Raycaster();
+  private readonly rayOrigin = new THREE.Vector3();
+  private readonly rayDown = new THREE.Vector3(0, -1, 0);
+  private readonly tmpNormalMat = new THREE.Matrix3();
+  private readonly tmpFaceNormal = new THREE.Vector3();
 
   constructor(root: THREE.Object3D, cellSize = 1.25) {
     root.updateMatrixWorld(true);
@@ -190,6 +196,7 @@ export class GlbSpatialCollider {
         }
       }
     });
+    this.sourceMeshes = meshes;
 
     const verts = new Float32Array(totalTris * 9);
     const normals = new Float32Array(totalTris * 3);
@@ -380,15 +387,81 @@ export class GlbSpatialCollider {
   }
 
   /**
-   * Samples exact ground surface Y at world (wx, wz).
-   * Returns highest walkable triangle surface <= currentFeetY + maxStepUp so characters
-   * walk seamlessly up snow hills without snapping onto bunker roofs.
+   * Casts a Three.js Raycaster straight down from above the map to find the exact
+   * top exterior snow surface Y at (wx, wz). Never hits underside faces thanks to FrontSide.
+   */
+  public raycastTopGroundY(wx: number, wz: number): number | null {
+    if (this.sourceMeshes.length === 0) return null;
+    const startY = this.maxY + 30;
+    this.rayOrigin.set(wx, startY, wz);
+    this.downRaycaster.set(this.rayOrigin, this.rayDown);
+    this.downRaycaster.near = 0;
+    this.downRaycaster.far = startY - this.minY + 40;
+
+    const hits = this.downRaycaster.intersectObjects(this.sourceMeshes, false);
+    if (hits.length === 0) return null;
+
+    // Prefer first upward-facing exterior surface from the top
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      if (h.face) {
+        this.tmpNormalMat.getNormalMatrix(h.object.matrixWorld);
+        this.tmpFaceNormal.copy(h.face.normal).applyMatrix3(this.tmpNormalMat).normalize();
+        if (this.tmpFaceNormal.y > 0.35) {
+          return h.point.y;
+        }
+      } else {
+        return h.point.y;
+      }
+    }
+    return hits[0].point.y;
+  }
+
+  /**
+   * Continuous per-frame ground raycast using Three.js Raycaster.
+   * Casts downward from slightly above the character's feet; if nothing is found below
+   * (e.g. if character ever slipped beneath terrain), immediately casts from sky downward
+   * to lift them safely back onto the top snow surface.
+   */
+  public raycastGroundContinuous(wx: number, wz: number, curFeetY: number): number | null {
+    if (this.sourceMeshes.length === 0) return null;
+
+    // Cast from chest/head height downward to follow snow slopes smoothly without snapping onto high roofs
+    const localStartY = curFeetY + 1.85;
+    this.rayOrigin.set(wx, localStartY, wz);
+    this.downRaycaster.set(this.rayOrigin, this.rayDown);
+    this.downRaycaster.near = 0;
+    this.downRaycaster.far = Math.max(12, localStartY - this.minY + 10);
+
+    const hits = this.downRaycaster.intersectObjects(this.sourceMeshes, false);
+    const maxStepY = curFeetY + 0.95;
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i];
+      if (h.point.y > maxStepY) continue;
+      if (h.face) {
+        this.tmpNormalMat.getNormalMatrix(h.object.matrixWorld);
+        this.tmpFaceNormal.copy(h.face.normal).applyMatrix3(this.tmpNormalMat).normalize();
+        if (this.tmpFaceNormal.y > 0.35) {
+          return h.point.y;
+        }
+      } else {
+        return h.point.y;
+      }
+    }
+
+    // Anti-fall-through safety fallback: cast from above the entire map so nobody can ever stay under snow!
+    return this.raycastTopGroundY(wx, wz);
+  }
+
+  /**
+   * Samples exact top-facing ground surface Y at world (wx, wz).
+   * Ignores underside/downward-facing triangles (ny <= 0.42) so players never snap under the mesh.
    */
   public sampleGroundHeight(
     wx: number,
     wz: number,
     currentFeetY = 0,
-    maxStepUp = 0.72
+    maxStepUp = 0.85
   ): number | null {
     if (this.triCount === 0) return 0;
     const cx = Math.floor((wx - this.gridOriginX) * this.invCellSize);
@@ -405,12 +478,13 @@ export class GlbSpatialCollider {
     const ceilY = currentFeetY + maxStepUp;
 
     let bestBelow = -Infinity;
-    let lowestAny = Infinity;
+    let highestAny = -Infinity;
 
     for (let i = start; i < end; i++) {
       const t = this.cellTriIndices[i];
       const ny = normals[t * 3 + 1];
-      if (Math.abs(ny) < 0.48) continue; // ignore vertical bunker walls
+      // Strictly upward-facing exterior ground surfaces only (never underside triangles!)
+      if (ny < 0.42) continue;
 
       const o = t * 9;
       const ax = verts[o];
@@ -449,13 +523,13 @@ export class GlbSpatialCollider {
       if (hitY <= ceilY && hitY > bestBelow) {
         bestBelow = hitY;
       }
-      if (hitY < lowestAny) {
-        lowestAny = hitY;
+      if (hitY > highestAny) {
+        highestAny = hitY;
       }
     }
 
     if (bestBelow > -Infinity) return bestBelow;
-    if (lowestAny < Infinity) return lowestAny;
+    if (highestAny > -Infinity) return highestAny;
     return null;
   }
 
@@ -700,7 +774,7 @@ export class GlbSpatialCollider {
       return { x: clampedPrevX, z, groundY: tryZ.groundY, hitBoundary: true };
     }
 
-    const fallbackY = this.sampleGroundHeight(clampedPrevX, clampedPrevZ, curFeetY, 0.95);
+    const fallbackY = this.raycastGroundContinuous(clampedPrevX, clampedPrevZ, curFeetY);
     return { x: clampedPrevX, z: clampedPrevZ, groundY: fallbackY, hitBoundary: true };
   }
 
@@ -1140,8 +1214,9 @@ export async function loadGlbArena(
     const gltf = await loader.loadAsync(url);
     const glbScene = gltf.scene;
 
-    // Preserve original geometry, materials, and textures completely untouched;
-    // only enable shadow casting/receiving and crisp anisotropic texture filtering.
+    // Enforce solid opaque FrontSide rendering on every material so snow ground and bunkers
+    // render completely solid, crisp, and opaque (never semi-transparent or see-through),
+    // while keeping original geometry and texture maps intact.
     glbScene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -1150,6 +1225,18 @@ export async function loadGlbArena(
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const mat of mats) {
           if (!mat) continue;
+          mat.side = THREE.FrontSide;
+          mat.transparent = false;
+          mat.opacity = 1;
+          mat.depthWrite = true;
+          mat.depthTest = true;
+          mat.alphaTest = 0;
+          mat.blending = THREE.NormalBlending;
+          if ('transmission' in mat) {
+            (mat as THREE.MeshPhysicalMaterial).transmission = 0;
+          }
+          mat.needsUpdate = true;
+
           const std = mat as THREE.MeshStandardMaterial;
           if (std.map) {
             std.map.anisotropy = Math.max(std.map.anisotropy || 1, anisotropy);
@@ -1196,7 +1283,7 @@ export async function loadGlbArena(
     );
     rootGroup.updateMatrixWorld(true);
 
-    // 3. Build collider and sample snow-floor Y across central 65% footprint to zero floor to y = 0
+    // 3. Build collider and raycast from sky downward to align the top snow surface cleanly to y = 0
     let collider = new GlbSpatialCollider(rootGroup, 1.4);
 
     const floorSamples: number[] = [];
@@ -1209,7 +1296,7 @@ export async function loadGlbArena(
       const wx = sampleMinX + ((sampleMaxX - sampleMinX) * ix) / 12;
       for (let iz = 0; iz <= 12; iz++) {
         const wz = sampleMinZ + ((sampleMaxZ - sampleMinZ) * iz) / 12;
-        const h = collider.sampleGroundHeight(wx, wz, collider.maxY + 2, 100);
+        const h = collider.raycastTopGroundY(wx, wz);
         if (h !== null) floorSamples.push(h);
       }
     }
@@ -1236,7 +1323,7 @@ export async function loadGlbArena(
       const wx = collider.minX + ((collider.maxX - collider.minX) * ix) / scanSteps;
       for (let iz = 0; iz <= scanSteps; iz++) {
         const wz = collider.minZ + ((collider.maxZ - collider.minZ) * iz) / scanSteps;
-        const h = collider.sampleGroundHeight(wx, wz, 0.5, 4.0);
+        const h = collider.raycastTopGroundY(wx, wz);
         if (h !== null && Math.abs(h) < 6.0) {
           if (wx < groundMinX) groundMinX = wx;
           if (wx > groundMaxX) groundMaxX = wx;

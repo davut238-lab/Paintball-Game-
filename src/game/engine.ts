@@ -562,6 +562,8 @@ export class PaintballEngine {
   private players: PlayerEntity[] = [];
   private characterRigs = new Map<string, CharacterModelRig>();
   private playerGroundY = new Map<string, number>();
+  private botDropY = new Map<string, number>();
+  private botVelY = new Map<string, number>();
   private glbArenaResult: GlbArenaLoadResult | null = null;
   private glbCollider: GlbSpatialCollider | null = null;
   private glbStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
@@ -1254,6 +1256,7 @@ export class PaintballEngine {
         this.glbCollider = res.collider;
         this.glbStatus = 'ready';
         this.scene.add(res.model);
+        res.model.updateMatrixWorld(true);
 
         // Bind extracted cover bunkers & walkable spawns directly into the active arena instance
         this.arena = {
@@ -1262,7 +1265,8 @@ export class PaintballEngine {
           powerUpSpawns: res.powerUpSpawns.length > 0 ? res.powerUpSpawns : ARENAS.uludag_glb.powerUpSpawns,
         };
 
-        // Ground and reposition all players & bots onto verified walkable snow coordinates
+        // Raycast from sky downward onto the upper snow surface and spawn every player & bot at topSnowY + 1.8
+        const spawnClearanceY = 1.8;
         const bluePlayers = this.players.filter((pl) => pl.team === 'blue');
         const redPlayers = this.players.filter((pl) => pl.team === 'red');
         bluePlayers.forEach((pl, idx) => {
@@ -1272,10 +1276,20 @@ export class PaintballEngine {
             pl.spawnY = sp.y;
             pl.x = sp.x;
             pl.y = sp.y;
-            const gY = res.collider.sampleGroundHeight(toWorldX(pl.x), toWorldZ(pl.y), 0.5, 6.0) ?? 0;
-            this.playerGroundY.set(pl.id, gY);
+            const wx = toWorldX(pl.x);
+            const wz = toWorldZ(pl.y);
+            const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
+            this.playerGroundY.set(pl.id, topSnowY);
+            if (pl.isHuman) {
+              this.currentEyeHeight = 1.8;
+              this.playerJumpY = spawnClearanceY;
+              this.playerVelY = 0;
+            } else {
+              this.botDropY.set(pl.id, spawnClearanceY);
+              this.botVelY.set(pl.id, 0);
+            }
             const rig = this.characterRigs.get(pl.id);
-            if (rig) rig.root.position.set(toWorldX(pl.x), gY, toWorldZ(pl.y));
+            if (rig) rig.root.position.set(wx, topSnowY + spawnClearanceY, wz);
           }
         });
         redPlayers.forEach((pl, idx) => {
@@ -1285,14 +1299,18 @@ export class PaintballEngine {
             pl.spawnY = sp.y;
             pl.x = sp.x;
             pl.y = sp.y;
-            const gY = res.collider.sampleGroundHeight(toWorldX(pl.x), toWorldZ(pl.y), 0.5, 6.0) ?? 0;
-            this.playerGroundY.set(pl.id, gY);
+            const wx = toWorldX(pl.x);
+            const wz = toWorldZ(pl.y);
+            const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
+            this.playerGroundY.set(pl.id, topSnowY);
+            this.botDropY.set(pl.id, spawnClearanceY);
+            this.botVelY.set(pl.id, 0);
             const rig = this.characterRigs.get(pl.id);
-            if (rig) rig.root.position.set(toWorldX(pl.x), gY, toWorldZ(pl.y));
+            if (rig) rig.root.position.set(wx, topSnowY + spawnClearanceY, wz);
           }
         });
 
-        // Re-ground power-up items on the GLB snow terrain
+        // Re-ground power-up items on the upper GLB snow surface via Raycaster
         this.powerUps.forEach((item, idx) => {
           const pt = this.arena.powerUpSpawns[idx % this.arena.powerUpSpawns.length];
           if (pt) {
@@ -1300,7 +1318,7 @@ export class PaintballEngine {
             item.y = pt.y;
             const wx = toWorldX(pt.x);
             const wz = toWorldZ(pt.y);
-            const gY = res.collider.sampleGroundHeight(wx, wz, 0.5, 6.0) ?? 0;
+            const gY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
             const rig = this.powerUpRigs.get(item.id);
             if (rig) rig.group.position.set(wx, gY, wz);
           }
@@ -1936,6 +1954,8 @@ export class PaintballEngine {
 
     this.players = [];
     this.playerGroundY.clear();
+    this.botDropY.clear();
+    this.botVelY.clear();
 
     // Rule 1: Opposite-end team spawns with wide separation across the arena & 7.4m (186u) even teammate spacing
     const glbRes = this.arena.id === 'uludag_glb' ? this.glbArenaResult : null;
@@ -1991,13 +2011,18 @@ export class PaintballEngine {
       });
       this.players.push(p);
 
-      const gY = this.glbCollider
-        ? (this.glbCollider.sampleGroundHeight(toWorldX(p.x), toWorldZ(p.y), 0.5, 6.0) ?? 0)
-        : 0;
+      const wx = toWorldX(p.x);
+      const wz = toWorldZ(p.y);
+      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
+      const spawnLiftY = this.glbCollider ? 1.8 : 0;
       this.playerGroundY.set(p.id, gY);
+      if (!isHuman && spawnLiftY > 0) {
+        this.botDropY.set(p.id, spawnLiftY);
+        this.botVelY.set(p.id, 0);
+      }
 
       const rig = createCharacterModel('blue', weaponId, p.paintColor, i, anisotropy);
-      rig.root.position.set(toWorldX(p.x), gY, toWorldZ(p.y));
+      rig.root.position.set(wx, gY + spawnLiftY, wz);
       // Hide human's 3rd-person body mesh while in first-person view
       rig.root.visible = !isHuman;
       this.scene.add(rig.root);
@@ -2029,13 +2054,18 @@ export class PaintballEngine {
       });
       this.players.push(p);
 
-      const gY = this.glbCollider
-        ? (this.glbCollider.sampleGroundHeight(toWorldX(p.x), toWorldZ(p.y), 0.5, 6.0) ?? 0)
-        : 0;
+      const wx = toWorldX(p.x);
+      const wz = toWorldZ(p.y);
+      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
+      const spawnLiftY = this.glbCollider ? 1.8 : 0;
       this.playerGroundY.set(p.id, gY);
+      if (spawnLiftY > 0) {
+        this.botDropY.set(p.id, spawnLiftY);
+        this.botVelY.set(p.id, 0);
+      }
 
       const rig = createCharacterModel('red', redWeapons[i], p.paintColor, i, anisotropy);
-      rig.root.position.set(toWorldX(p.x), gY, toWorldZ(p.y));
+      rig.root.position.set(wx, gY + spawnLiftY, wz);
       this.scene.add(rig.root);
       this.characterRigs.set(p.id, rig);
     }
@@ -2062,7 +2092,7 @@ export class PaintballEngine {
       };
       const wx = toWorldX(pt.x);
       const wz = toWorldZ(pt.y);
-      const gY = this.glbCollider ? (this.glbCollider.sampleGroundHeight(wx, wz, 0.5, 6.0) ?? 0) : 0;
+      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
       const rig = createPowerUpRig(kind);
       rig.group.position.set(wx, gY, wz);
       rig.group.visible = item.active;
@@ -2078,8 +2108,8 @@ export class PaintballEngine {
     this.targetPitch = 0;
     this.prevCameraYaw = -Math.PI * 0.5;
     this.prevCameraPitch = 0;
-    this.currentEyeHeight = EYE_HEIGHT_STAND;
-    this.playerJumpY = 0;
+    this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
+    this.playerJumpY = this.glbCollider ? 1.8 : 0;
     this.playerVelY = 0;
     this.landDip = 0;
     this.landSpringY = 0;
@@ -2116,8 +2146,8 @@ export class PaintballEngine {
       this.fpWeaponRig.root.visible = isLiveMatch;
     }
 
-    // Start Akdamar Adası 100% clean so the original photo stays pristine and only live paintballs leave permanent decals!
-    if (this.arena.id === 'akdamar_van') {
+    // Start Akdamar Adası and Uludağ 3D GLB 100% clean so original terrain surfaces stay pristine until live hits
+    if (this.arena.id === 'akdamar_van' || this.arena.id === 'uludag_glb') {
       return;
     }
 
@@ -3079,9 +3109,30 @@ export class PaintballEngine {
       p.x = to2DX(bounded.x);
       p.y = to2DY(bounded.z);
 
-      if (bounded.groundY !== null) {
-        const nextY = THREE.MathUtils.damp(curY, bounded.groundY, 22, dt);
-        this.playerGroundY.set(p.id, nextY);
+      // Continuous per-frame Three.js ground Raycaster check so neither players nor bots can ever fall under snow
+      const rayGroundY = this.glbCollider.raycastGroundContinuous(bounded.x, bounded.z, curY);
+      const targetGroundY = rayGroundY ?? bounded.groundY;
+      if (targetGroundY !== null) {
+        const nextY =
+          targetGroundY > curY + 0.25
+            ? targetGroundY
+            : THREE.MathUtils.damp(curY, targetGroundY, 24, dt);
+        this.playerGroundY.set(p.id, Math.max(nextY, targetGroundY - 0.02));
+      }
+
+      // Smooth spawn-drop gravity for bots spawned at topSnowY + 1.8 so their boots settle firmly onto the snow
+      if (!p.isHuman) {
+        const dropY = this.botDropY.get(p.id) ?? 0;
+        if (dropY > 0) {
+          let vY = (this.botVelY.get(p.id) ?? 0) - 21.0 * dt;
+          let nextDrop = dropY + vY * dt;
+          if (nextDrop <= 0) {
+            nextDrop = 0;
+            vY = 0;
+          }
+          this.botDropY.set(p.id, nextDrop);
+          this.botVelY.set(p.id, vY);
+        }
       }
     } else {
       const clamped = clampToField(p.x, p.y, p.radius);
@@ -4732,15 +4783,22 @@ export class PaintballEngine {
     p.aiPeekCount = 0;
     this.locoStates.delete(p.id);
 
+    const wx = toWorldX(p.x);
+    const wz = toWorldZ(p.y);
     const respawnGroundY = this.glbCollider
-      ? (this.glbCollider.sampleGroundHeight(toWorldX(p.x), toWorldZ(p.y), 0.5, 6.0) ?? 0)
+      ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0)
       : 0;
+    const respawnLiftY = this.glbCollider ? 1.8 : 0;
     this.playerGroundY.set(p.id, respawnGroundY);
+    if (!p.isHuman) {
+      this.botDropY.set(p.id, respawnLiftY);
+      this.botVelY.set(p.id, 0);
+    }
 
     const rig = this.characterRigs.get(p.id);
     if (rig) {
       rig.clearPaintStains();
-      rig.root.position.set(toWorldX(p.x), respawnGroundY, toWorldZ(p.y));
+      rig.root.position.set(wx, respawnGroundY + respawnLiftY, wz);
       rig.root.visible = !p.isHuman;
     }
 
@@ -4751,8 +4809,8 @@ export class PaintballEngine {
       this.targetPitch = 0;
       this.prevCameraYaw = -Math.PI * 0.5;
       this.prevCameraPitch = 0;
-      this.currentEyeHeight = EYE_HEIGHT_STAND;
-      this.playerJumpY = 0;
+      this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
+      this.playerJumpY = respawnLiftY;
       this.playerVelY = 0;
       this.landSpringY = 0;
       this.landSpringVel = 0;
@@ -5283,6 +5341,8 @@ export class PaintballEngine {
         rootWx = rootWx + camRightX * leanMeters - camFwdX * backOffset;
         rootWz = rootWz + camRightZ * leanMeters - camFwdZ * backOffset;
         rootWy += this.playerJumpY;
+      } else {
+        rootWy += this.botDropY.get(p.id) ?? 0;
       }
       rig.root.position.set(rootWx, rootWy, rootWz);
 
@@ -5719,7 +5779,8 @@ export class PaintballEngine {
     // 3. Active First-Person Perspective!
     if (this.fpWeaponRig) this.fpWeaponRig.root.visible = true;
 
-    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : EYE_HEIGHT_STAND;
+    const standEye = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
+    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : standEye;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 14, dt);
 
     const speed = Math.hypot(human.vx, human.vy);
