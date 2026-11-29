@@ -757,58 +757,9 @@ const AKDAMAR_VAN: ArenaDef = {
   ],
 };
 
-export const ULUDAG_GLB_URL = './assets/aistudio/mesh.glb';
-
-export const ULUDAG_SPZ_PART_URLS = [
-  './assets/aistudio/kar_arenasi.spz.part1',
-  './assets/aistudio/kar_arenasi.spz.part2',
-  './assets/aistudio/kar_arenasi.spz.part3',
-] as const;
-
-const ULUDAG_GLB: ArenaDef = {
-  id: 'uludag_glb',
-  levelNumber: 3,
-  name: '3. Uludağ 3D (SPZ)',
-  difficultyLabel: 'Orta',
-  subtitle: '3D Gaussian Splat (.spz) görsel katman + gizli mesh.glb fiziksel çarpışma',
-  previewImage: '/assets/aistudio/uludag_sahne.jpg',
-  targetScore: 25,
-  matchDurationSec: 300,
-  winGoldBonus: 190,
-  aiAimJitter: 0.1,
-  aiReactionTime: 0.3,
-  aiFireRateMult: 0.88,
-  aiSpeedMult: 0.96,
-  aiDodgeSkill: 0.42,
-  worldWidth: WORLD_WIDTH,
-  worldHeight: WORLD_HEIGHT,
-  theme: {
-    floorPrimary: '#EAF2FA',
-    floorStripe: '#D6E4F2',
-    wallColor: '#3B5673',
-    wallTop: '#F8FAFC',
-    wallBorder: '#1E293B',
-    chalkLine: 'rgba(59, 130, 246, 0.22)',
-    bunkerFill: '#E2E8F0',
-    bunkerTop: '#FFFFFF',
-    bunkerStroke: '#475569',
-    bunkerAccent: '#38BDF8',
-    ambientShadow: 'rgba(30, 58, 95, 0.34)',
-    surfaceType: 'snow',
-  },
-  bunkers: [],
-  powerUpSpawns: [
-    { x: 700, y: 320 },
-    { x: 700, y: 520 },
-    { x: 560, y: 420 },
-    { x: 840, y: 420 },
-  ],
-};
-
 export const ARENAS: Record<ArenaId, ArenaDef> = {
   bursa_uludag: BURSA_ULUDAG,
   akdamar_van: AKDAMAR_VAN,
-  uludag_glb: ULUDAG_GLB,
   training_yard: TRAINING_YARD,
   pro_speedball: PRO_SPEEDBALL,
   woodland_fort: WOODLAND_FORT,
@@ -819,7 +770,6 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
 export const ARENA_LIST: ArenaDef[] = [
   BURSA_ULUDAG,
   AKDAMAR_VAN,
-  ULUDAG_GLB,
   TRAINING_YARD,
   PRO_SPEEDBALL,
   WOODLAND_FORT,

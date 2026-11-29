@@ -3982,7 +3982,10 @@ export function createUludagPhotoBackdropTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = Math.min(16, Math.max(1, anisotropy));
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.anisotropy = Math.max(1, anisotropy);
   tex.needsUpdate = true;
 
   if (typeof Image !== 'undefined') {

@@ -5,7 +5,6 @@ export type GameState = 'TITLE_MENU' | 'BOAT_INTRO' | 'PLAYING' | 'PAUSED' | 'GA
 export type ArenaId =
   | 'bursa_uludag'
   | 'akdamar_van'
-  | 'uludag_glb'
   | 'training_yard'
   | 'pro_speedball'
   | 'woodland_fort'
@@ -344,7 +343,6 @@ export interface HudSnapshot {
   leanDir: number; // -1..1 cover lean
   isAiming: boolean;
   isCrouching: boolean;
-  pointerLocked: boolean;
   enemyOnCrosshair: boolean;
   hitMarkerActive: boolean;
   hitMarkerElim: boolean;
@@ -358,10 +356,6 @@ export interface HudSnapshot {
   boatIntroProgress?: number; // 0..1 while gameState === 'BOAT_INTRO'
   boatIntroTitle?: string | null;
   boatIntroSubtitle?: string | null;
-  glbStatus?: 'idle' | 'loading' | 'ready' | 'missing';
-  spzStatus?: 'idle' | 'loading' | 'ready' | 'missing';
-  uludagLoadProgress?: number;
-  uludagLoadLabel?: string | null;
   killFeed: KillFeedItem[];
   matchSummary: MatchSummary | null;
 }

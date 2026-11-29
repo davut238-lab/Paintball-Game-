@@ -3230,7 +3230,6 @@ export class AkdamarPhotoStage {
       leanDir: 0,
       isAiming: false,
       isCrouching: active ? active.crouching : false,
-      pointerLocked: false,
       enemyOnCrosshair: this.enemyUnderCrosshair,
       hitMarkerActive: this.hitMarkerTimer > 0,
       hitMarkerElim: this.hitMarkerElim,

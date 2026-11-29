@@ -55,7 +55,6 @@ const INITIAL_HUD: HudSnapshot = {
   leanDir: 0,
   isAiming: false,
   isCrouching: false,
-  pointerLocked: false,
   enemyOnCrosshair: false,
   hitMarkerActive: false,
   hitMarkerElim: false,
@@ -150,16 +149,6 @@ export default function App() {
     engineRef.current?.setArena(id);
   }, []);
 
-  const handleLoadGlbFile = useCallback((file: File) => {
-    setSelectedArenaId('uludag_glb');
-    engineRef.current?.loadCustomGlbFile(file);
-  }, []);
-
-  const handleLoadSpzFiles = useCallback((files: File[]) => {
-    setSelectedArenaId('uludag_glb');
-    engineRef.current?.loadCustomSpzFiles(files);
-  }, []);
-
   const handleStartMatch = useCallback(
     (id?: ArenaId) => {
       paintballAudio.unlock();
@@ -177,14 +166,13 @@ export default function App() {
       const tag = document.activeElement?.tagName;
       if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'LABEL') return;
       if (hud.gameState === 'TITLE_MENU') {
-        if (selectedArenaId === 'uludag_glb' && hud.spzStatus === 'loading') return;
         e.preventDefault();
         handleStartMatch(selectedArenaId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, hud.spzStatus, selectedArenaId, handleStartMatch]);
+  }, [hud.gameState, selectedArenaId, handleStartMatch]);
 
   const handleToggleMute = useCallback(() => {
     setMuted(paintballAudio.toggleMute());
@@ -325,16 +313,10 @@ export default function App() {
           key={menuInitialView}
           initialView={menuInitialView}
           arenaId={selectedArenaId}
-          glbStatus={hud.glbStatus}
-          spzStatus={hud.spzStatus}
-          uludagLoadProgress={hud.uludagLoadProgress}
-          uludagLoadLabel={hud.uludagLoadLabel}
           profile={profile}
           muted={muted}
           onSelectArena={handleSelectArena}
           onStartMatch={handleStartMatch}
-          onLoadGlbFile={handleLoadGlbFile}
-          onLoadSpzFiles={handleLoadSpzFiles}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuySkin={handleSelectOrBuySkin}
           onSelectOrBuyWeapon={handleSelectOrBuyWeapon}

@@ -3793,38 +3793,6 @@ export function createArenaEnvironment(
   const isAkdamar = arena.id === 'akdamar_van';
   const phaseSeed = arena.levelNumber * 1.73;
 
-  // Dedicated standalone GLB arena: render ONLY a clean alpine sky dome (zero procedural terrain/bunkers)
-  // so the user's mesh.glb renders completely unmodified with its original geometry and textures.
-  if (arena.id === 'uludag_glb') {
-    const glbSkyTex = trackTex(
-      createNaturalSkyTexture('#3A72C0', '#7AB0E6', '#DCEAF8', '#D0E2F5', '#FFFFFF', sunPos)
-    );
-    skyTexture = glbSkyTex;
-    const glbSkyMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: glbSkyTex,
-        side: THREE.BackSide,
-        depthWrite: false,
-        fog: false,
-      })
-    );
-    const glbSkyDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(290, 44, 26)), glbSkyMat);
-    group.add(glbSkyDome);
-
-    return {
-      group,
-      skyGroup,
-      skyTexture,
-      update: arenaUpdate,
-      dispose: () => {
-        for (const g of geometries) g.dispose();
-        for (const m of materials) m.dispose();
-        for (const t of textures) t.dispose();
-        group.clear();
-      },
-    };
-  }
-
   // Realistic asymmetric mountain-valley terrain height function:
   // Keeps playable field + outer paintball park staging apron (~8.5m) flat and grounded,
   // then rolls naturally into asymmetric multi-octave forested hills & alpine ski slopes!
@@ -4128,13 +4096,43 @@ export function createArenaEnvironment(
 
     if (isAkdamar) {
       // =========================================================================
-      // AKDAMAR ADASI (VAN) — TRUE 360° EQUIRECTANGULAR SKYBOX (scene.background)
-      // The skybox itself is rendered natively via scene.background with
-      // THREE.EquirectangularReflectionMapping in engine.ts (crisp, unstretched, zero blur).
-      // Here we sample the authentic rocky-dirt & spring-grass terrain directly from
-      // the lower center of the 360° panorama and apply a wide, buttery radial alpha
-      // feather so the playable y=0 ground melts seamlessly into the 360° horizon!
+      // AKDAMAR ADASI (VAN) — RAZOR-SHARP 360° PHOTO SKY SPHERE (ZERO BLUR / ZERO STRETCH)
+      // Rendered directly on a high-segment BackSide SphereGeometry inside camera-locked
+      // skyGroup (bypassing scene.background CubeMap downsampling & PMREMGenerator blur).
+      // Enforces LinearFilter, generateMipmaps = false, max anisotropy, and seamless
+      // MirroredRepeatWrapping + repeat(2, 1) rear-hemisphere completion when image is not exact 2:1.
       // =========================================================================
+      skyGroup = new THREE.Group();
+      const akSkyGeo = trackGeo(new THREE.SphereGeometry(360, 72, 48));
+      const akSkyUv = akSkyGeo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < akSkyUv.count; i++) {
+        akSkyUv.setX(i, 1 - akSkyUv.getX(i));
+      }
+      akSkyUv.needsUpdate = true;
+
+      const configureCrisp360Texture = (tex: THREE.Texture, img?: HTMLImageElement) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.anisotropy = anisotropy;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+
+        const isExactFull360 =
+          !!img && img.width > 0 && img.height > 0 && Math.abs(img.width / img.height - 2) < 0.005;
+        if (!isExactFull360) {
+          // Seamlessly mirror the crisp photo across the rear 180° instead of stretching/blurring edges
+          tex.wrapS = THREE.MirroredRepeatWrapping;
+          tex.repeat.set(2, 1);
+          tex.offset.set(-0.5, 0);
+        } else {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.repeat.set(1, 1);
+          tex.offset.set(0, 0);
+        }
+        tex.needsUpdate = true;
+      };
+
       const featherCanvas = document.createElement('canvas');
       featherCanvas.width = 256;
       featherCanvas.height = 256;
@@ -4154,7 +4152,7 @@ export function createArenaEnvironment(
       const featherAlphaTex = trackTex(new THREE.CanvasTexture(featherCanvas));
       featherAlphaTex.needsUpdate = true;
 
-      // Match toneMapped: true with scene.background ACESFilmicToneMapping so brightness & colors align 1:1!
+      // Match toneMapped: false with the crisp 360° photo sphere so ground & horizon colors match 1:1!
       akdamarPhotoGroundMat = trackMat(
         new THREE.MeshBasicMaterial({
           color: 0xffffff,
@@ -4163,16 +4161,18 @@ export function createArenaEnvironment(
           opacity: 0,
           depthWrite: true,
           fog: false,
-          toneMapped: true,
+          toneMapped: false,
         })
       );
 
-      const akGroundLoader = new THREE.TextureLoader();
-      trackTex(
-        akGroundLoader.load(AKDAMAR_PHOTO_SKYBOX_URL, (loadedTex) => {
+      const akSkyLoader = new THREE.TextureLoader();
+      const akSkyTex = trackTex(
+        akSkyLoader.load(AKDAMAR_PHOTO_SKYBOX_URL, (loadedTex) => {
           const img = loadedTex.image as HTMLImageElement | undefined;
-          if (!img || !img.width || !img.height || !akdamarPhotoGroundMat) return;
+          configureCrisp360Texture(loadedTex, img);
 
+          // Sample crisp rocky-dirt & spring-grass terrain directly from lower foreground of the photo
+          if (!img || !img.width || !img.height || !akdamarPhotoGroundMat) return;
           const tileSize = 1024;
           const half = tileSize / 2;
           const gCanvas = document.createElement('canvas');
@@ -4181,7 +4181,6 @@ export function createArenaEnvironment(
           const gCtx = gCanvas.getContext('2d');
           if (!gCtx) return;
 
-          // Sample pure sunlit rocky dirt path & spring grass from the center-lower foreground of the 360° panorama
           const sx = Math.floor(img.width * 0.30);
           const sy = Math.floor(img.height * 0.62);
           const sw = Math.floor(img.width * 0.40);
@@ -4209,6 +4208,9 @@ export function createArenaEnvironment(
           photoGroundTex.wrapS = THREE.RepeatWrapping;
           photoGroundTex.wrapT = THREE.RepeatWrapping;
           photoGroundTex.repeat.set(8, 8);
+          photoGroundTex.minFilter = THREE.LinearFilter;
+          photoGroundTex.magFilter = THREE.LinearFilter;
+          photoGroundTex.generateMipmaps = false;
           photoGroundTex.anisotropy = anisotropy;
           photoGroundTex.needsUpdate = true;
 
@@ -4217,6 +4219,22 @@ export function createArenaEnvironment(
           akdamarPhotoGroundMat.needsUpdate = true;
         })
       );
+      configureCrisp360Texture(akSkyTex);
+
+      const akSkyMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: akSkyTex,
+          side: THREE.BackSide,
+          depthWrite: false,
+          fog: false,
+          toneMapped: false,
+        })
+      );
+      const akSkyDome = new THREE.Mesh(akSkyGeo, akSkyMat);
+      akSkyDome.renderOrder = -1000;
+      akSkyDome.frustumCulled = false;
+      skyGroup.add(akSkyDome);
+      group.add(skyGroup);
     } else if (isSnow) {
       // =========================================================================
       // BURSA / ULUDAĞ — 360° 3D SNOW-BLANKETED ALPINE MOUNTAIN RANGES

@@ -1,4 +1,3 @@
-import { SparkRenderer } from '@sparkjsdev/spark';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -7,7 +6,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
-  AKDAMAR_PHOTO_SKYBOX_URL,
   ARENAS,
   BASE_HOPPER_SIZE,
   BLUE_NAMES,
@@ -24,21 +22,6 @@ import {
 } from './arenas';
 import { AkdamarBoatIntro } from './akdamarBoatIntro';
 import { paintballAudio } from './audio';
-import {
-  LightweightUludagArenaResult,
-  UludagLightweightCollider,
-  createLightweightUludagArena,
-} from './uludagLightCollider';
-import {
-  SpzArenaLoadResult,
-  createSpzArenaVisual,
-  mergeLocalSpzFiles,
-} from './spzArenaLoader';
-import {
-  CACHE_KEY_SPZ,
-  loadCachedOrFetchSpzBytes,
-  writeCachedAssetBytes,
-} from './uludagAssetCache';
 import {
   clampToField,
   findCoverPosition,
@@ -444,20 +427,6 @@ function getArenaAtmosphere(arena: ArenaDef): {
       hemiIntensity: 1.26,
     };
   }
-  if (arena.id === 'uludag_glb') {
-    // Softened Alpine Lighting & Crisp Raking Shadows so white snow keeps texture & bunker edges stand out cleanly
-    return {
-      skyColor: 0x8eb6de,
-      fogColor: 0xd4e2f0,
-      fogDensity: 0.0009,
-      sunColor: 0xfff0dc,
-      sunIntensity: 1.42,
-      sunPos: [-46, 22, 26],
-      hemiSky: 0xc2daf2,
-      hemiGround: 0x5c738f,
-      hemiIntensity: 0.74,
-    };
-  }
   if (arena.id === 'akdamar_van') {
     // Photo-matched Anatolian spring sunlight from upper-front-right (matching church roof & rock shadows in the photo)
     return {
@@ -578,19 +547,6 @@ export class PaintballEngine {
   private playerGroundY = new Map<string, number>();
   private botDropY = new Map<string, number>();
   private botVelY = new Map<string, number>();
-  private glbArenaResult: LightweightUludagArenaResult | null = null;
-  private glbCollider: UludagLightweightCollider | null = null;
-  private glbStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
-  private sparkRenderer: SparkRenderer | null = null;
-  private spzArenaResult: SpzArenaLoadResult | null = null;
-  private spzStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
-  private spzLoadToken = 0;
-  private spzCustomBytes: Uint8Array | null = null;
-  private spzLoadPct = 0;
-  private uludagLoadLabel: string | null = null;
-  private lastEmittedLoadPct = -1;
-  private lastEmittedLoadLabel: string | null = null;
-  private uludagAbortController: AbortController | null = null;
   private locoStates = new Map<
     string,
     {
@@ -636,7 +592,6 @@ export class PaintballEngine {
   private fpWeaponKey = '';
 
   private arenaRig: ArenaEnvironmentRig | null = null;
-  private akdamarBgTex: THREE.Texture | null = null;
   private boatIntro: AkdamarBoatIntro | null = null;
   private boatIntroProgress = 0;
   private boatIntroTitle: string | null = null;
@@ -762,12 +717,11 @@ export class PaintballEngine {
   private lastHoverX = 0;
   private lastHoverY = 0;
   private lastHoverValid = false;
-  private hoverEdgeTurn = 0; // -1..1 gentle 360° edge turn when pointer lock is unavailable
+  private hoverEdgeTurn = 0; // -1..1 gentle 360° edge turn for free-cursor aiming
   private canvasLookPointerId: number | null = null;
   private lastCanvasLookX = 0;
   private lastCanvasLookY = 0;
   private lastTouchInputMs = 0;
-  private pointerLocked = false;
   private adsToggled = false;
   private touchFiring = false;
   private moveJoyX = 0;
@@ -793,22 +747,18 @@ export class PaintballEngine {
     this.isCompactDevice =
       typeof window !== 'undefined' &&
       (window.innerWidth <= 900 || 'ontouchstart' in window);
-    // Generous decal pool so colored paintball splatters stay permanent across bunkers & photo surfaces while keeping 60 FPS
-    this.maxDecals = this.isCompactDevice ? 48 : 76;
+    // Strictly cap accumulated paint decals at 40 for locked 60 FPS on tablets & mobile devices
+    this.maxDecals = 40;
 
-    // Balanced HiDPI WebGL renderer tuned for silky 60 FPS on both mobile/tablet & desktop
+    // Razor-sharp HiDPI WebGL renderer capped at 1.5x DPR for crystal-clear visuals & 60 FPS on tablets
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !this.isCompactDevice,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Khronos PBR Neutral tone mapping keeps highlights soft and natural without harsh high-contrast eye strain
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
-    const initialDpr = Math.min(
-      window.devicePixelRatio || 1,
-      this.isSoftwareGl ? 1.0 : this.isCompactDevice ? 1.15 : 1.65
-    );
+    this.renderer.toneMappingExposure = 1.0;
+    const initialDpr = Math.min(window.devicePixelRatio || 1, this.isSoftwareGl ? 1.0 : 1.5);
     this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1212,7 +1162,7 @@ export class PaintballEngine {
     // Animate dynamic arena props (e.g., Bursa/Uludağ overhead yellow ski-lift T-bar hangers)
     this.arenaRig?.update?.(t);
 
-    if (this.arena.id === 'bursa_uludag' || this.arena.id === 'uludag_glb') {
+    if (this.arena.id === 'bursa_uludag') {
       if (this.snowMat && this.snowPoints?.visible) {
         this.snowMat.uniforms.uTime.value = t;
       }
@@ -1240,176 +1190,12 @@ export class PaintballEngine {
     return this.playerGroundY.get(p.id) ?? 0;
   }
 
-  private clearGlbArena(): void {
-    this.spzLoadToken++;
-    if (this.uludagAbortController) {
-      this.uludagAbortController.abort();
-      this.uludagAbortController = null;
-    }
-    if (this.glbArenaResult) {
-      this.scene.remove(this.glbArenaResult.model);
-      this.glbArenaResult.dispose();
-      this.glbArenaResult = null;
-    }
-    this.glbCollider = null;
-    this.glbStatus = 'idle';
-
-    if (this.spzArenaResult) {
-      this.scene.remove(this.spzArenaResult.rootGroup);
-      this.spzArenaResult.dispose();
-      this.spzArenaResult = null;
-    }
-    if (this.sparkRenderer) {
-      this.scene.remove(this.sparkRenderer);
-      this.sparkRenderer.dispose();
-      this.sparkRenderer = null;
-    }
-    this.spzStatus = 'idle';
-    this.spzLoadPct = 0;
-    this.uludagLoadLabel = null;
-    this.lastEmittedLoadPct = -1;
-    this.lastEmittedLoadLabel = null;
-  }
-
-  private getCombinedUludagProgress(): number {
-    return Math.max(0, Math.min(100, Math.round(this.spzLoadPct)));
-  }
-
-  private updateUludagProgress(pct: number, label: string): void {
-    this.spzLoadPct = Math.max(0, Math.min(100, pct));
-    this.uludagLoadLabel = label;
-    const combined = this.getCombinedUludagProgress();
-    if (combined !== this.lastEmittedLoadPct || label !== this.lastEmittedLoadLabel) {
-      this.lastEmittedLoadPct = combined;
-      this.lastEmittedLoadLabel = label;
-      this.emitHud(true);
-    }
-  }
-
-  public loadCustomGlbFile(_file: File): void {
-    // High-poly mesh.glb collision parsing is intentionally removed for instant tablet performance;
-    // Uludağ 3D now uses the instant lightweight Box3/Cylinder + ground Plane collision system.
-  }
-
-  public loadCustomSpzFiles(files: File[]): void {
-    if (!files || files.length === 0) return;
-    const prevArenaId = this.arena.id;
-    this.spzStatus = 'loading';
-    this.updateUludagProgress(15, 'Seçilen .spz parçaları birleştiriliyor...');
-
-    mergeLocalSpzFiles(files)
-      .then(async (merged) => {
-        if (this.destroyed) return;
-        this.spzCustomBytes = merged;
-        this.updateUludagProgress(75, 'SPZ önbelleğe kaydediliyor...');
-        await writeCachedAssetBytes(CACHE_KEY_SPZ, merged);
-        if (this.destroyed) return;
-        if (prevArenaId !== 'uludag_glb') {
-          this.arena = ARENAS.uludag_glb;
-          this.buildArenaScene();
-          this.setupMatchEntities(this.gameState === 'PLAYING');
-          this.emitHud(true);
-        } else {
-          this.loadSpzForCurrentArena();
-        }
-      })
-      .catch(() => {
-        if (this.destroyed) return;
-        this.spzStatus = 'missing';
-        this.emitHud(true);
-      });
-  }
-
-  private loadSpzForCurrentArena(): void {
-    const token = ++this.spzLoadToken;
-    this.spzStatus = 'loading';
-    const signal = this.uludagAbortController?.signal;
-    this.updateUludagProgress(4, 'Uludağ 3D (SPZ) hazırlanıyor...');
-
-    if (this.spzArenaResult) {
-      this.scene.remove(this.spzArenaResult.rootGroup);
-      this.spzArenaResult.dispose();
-      this.spzArenaResult = null;
-    }
-
-    const bytesPromise = this.spzCustomBytes
-      ? Promise.resolve(this.spzCustomBytes)
-      : loadCachedOrFetchSpzBytes((pct, label) => {
-          if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') return;
-          this.updateUludagProgress(Math.min(92, pct), label);
-        }, signal);
-
-    bytesPromise
-      .then(async (mergedBytes) => {
-        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
-          return;
-        }
-        this.updateUludagProgress(95, 'Spark.js 3D sahnesi yükleniyor...');
-        if (!this.sparkRenderer) {
-          this.sparkRenderer = new SparkRenderer({
-            renderer: this.renderer,
-            focalAdjustment: 1.0,
-            falloff: 1.0,
-            sortRadial: true,
-            preBlurAmount: 0.0,
-            blurAmount: 0.0,
-          });
-          this.scene.add(this.sparkRenderer);
-        }
-
-        const spzRes = await createSpzArenaVisual(mergedBytes, null);
-        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
-          spzRes.dispose();
-          return;
-        }
-
-        this.spzArenaResult = spzRes;
-        this.scene.add(spzRes.rootGroup);
-        spzRes.rootGroup.updateMatrixWorld(true);
-
-        // SPZ is on-screen and lightweight Box3/Cylinder + Plane physics are already active -> immediately 100% READY!
-        this.spzStatus = 'ready';
-        this.glbStatus = 'ready';
-        this.updateUludagProgress(100, 'Uludağ 3D (SPZ) hazır');
-        this.emitHud(true);
-      })
-      .catch(() => {
-        if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
-          return;
-        }
-        this.spzStatus = 'missing';
-        this.emitHud(true);
-      });
-  }
-
-  private loadGlbForCurrentArena(_anisotropy: number): void {
-    if (this.uludagAbortController) {
-      this.uludagAbortController.abort();
-    }
-    this.uludagAbortController = new AbortController();
-    this.spzLoadPct = 0;
-    this.lastEmittedLoadPct = -1;
-    this.lastEmittedLoadLabel = null;
-
-    // 1. Mount ultra-lightweight invisible Box3/Cylinder + Ground Plane physics instantly (<0.5ms, zero CPU lock!)
-    const lightRes = createLightweightUludagArena();
-    this.glbArenaResult = lightRes;
-    this.glbCollider = lightRes.collider;
-    this.glbStatus = 'ready';
-    this.scene.add(lightRes.model);
-    this.arena = {
-      ...ARENAS.uludag_glb,
-      bunkers: lightRes.bunkers,
-      powerUpSpawns: lightRes.powerUpSpawns,
-    };
-
-    // 2. Load ONLY kar_arenasi.spz.part1-3 via Spark.js — as soon as it attaches, progress jumps to 100%!
-    this.loadSpzForCurrentArena();
+  private getTerrainGroundY(_wx: number, _wz: number): number {
+    return 0;
   }
 
   private buildArenaScene(): void {
     // Dispose previous arena 3D meshes, geometries, materials, textures, PMREM env & WebGL render lists
-    this.clearGlbArena();
     if (this.arenaRig) {
       this.scene.remove(this.arenaRig.group);
       this.arenaRig.dispose();
@@ -1420,75 +1206,27 @@ export class PaintballEngine {
       this.envRenderTarget.dispose();
       this.envRenderTarget = null;
     }
-    if (this.akdamarBgTex) {
-      this.akdamarBgTex.dispose();
-      this.akdamarBgTex = null;
-    }
     this.clearDecals();
     this.clearProjectiles();
     this.renderer.renderLists.dispose();
 
     const isIndoor = this.arena.id === 'cqb_hangar';
     const isSnow = this.arena.id === 'bursa_uludag';
-    const isGlbSnow = this.arena.id === 'uludag_glb';
-    const isSnowy = isSnow || isGlbSnow;
     const isAkdamar = this.arena.id === 'akdamar_van';
     paintballAudio.setAcousticSpace(isIndoor);
 
     const atmo = getArenaAtmosphere(this.arena);
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    if (isAkdamar) {
-      // Load the true 360° equirectangular Akdamar panorama directly into scene.background
-      // with THREE.EquirectangularReflectionMapping (crisp, zero stretching, zero blur!)
-      this.scene.background = new THREE.Color(atmo.skyColor);
-      this.scene.backgroundBlurriness = 0;
-      this.scene.backgroundIntensity = 1.0;
-      this.scene.backgroundRotation.set(0, 0, 0);
-      this.scene.fog = null;
-
-      const eqLoader = new THREE.TextureLoader();
-      const eqTex = eqLoader.load(AKDAMAR_PHOTO_SKYBOX_URL, (loadedTex) => {
-        if (this.akdamarBgTex !== loadedTex || this.arena.id !== 'akdamar_van') {
-          loadedTex.dispose();
-          return;
-        }
-        loadedTex.mapping = THREE.EquirectangularReflectionMapping;
-        loadedTex.colorSpace = THREE.SRGBColorSpace;
-        loadedTex.anisotropy = anisotropy;
-        loadedTex.generateMipmaps = false;
-        loadedTex.minFilter = THREE.LinearFilter;
-        loadedTex.magFilter = THREE.LinearFilter;
-        loadedTex.needsUpdate = true;
-
-        this.scene.background = loadedTex;
-        this.scene.backgroundBlurriness = 0;
-        this.scene.backgroundIntensity = 1.0;
-
-        // Also update scene IBL reflections from the real 360° Akdamar panorama
-        const prevEnv = this.envRenderTarget;
-        this.envRenderTarget = this.pmremGenerator.fromEquirectangular(loadedTex);
-        this.scene.environment = this.envRenderTarget.texture;
-        this.scene.environmentIntensity = 0.92;
-        if (prevEnv) prevEnv.dispose();
-      });
-      eqTex.mapping = THREE.EquirectangularReflectionMapping;
-      eqTex.colorSpace = THREE.SRGBColorSpace;
-      eqTex.generateMipmaps = false;
-      eqTex.minFilter = THREE.LinearFilter;
-      eqTex.magFilter = THREE.LinearFilter;
-      this.akdamarBgTex = eqTex;
-    } else {
-      this.scene.background = new THREE.Color(atmo.skyColor);
-      this.scene.backgroundBlurriness = 0;
-      this.scene.backgroundIntensity = 1.0;
-      this.scene.backgroundRotation.set(0, 0, 0);
-      // Disable distance fog on Uludağ 3D SPZ so original Atlas colors & contrast stay 100% crisp and un-matted
-      this.scene.fog = isGlbSnow ? null : new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
-    }
-    // Preserve exact original Atlas SPZ colors/brightness via NoToneMapping (all other arenas keep NeutralToneMapping)
-    this.renderer.toneMapping = isGlbSnow ? THREE.NoToneMapping : THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = isGlbSnow ? 1.0 : isSnow ? 0.95 : 1.0;
-    const desiredFar = isGlbSnow ? 1600 : 760;
+    // Solid fallback color only — Akdamar 360° photo skybox renders directly on a high-res BackSide
+    // sphere (zero scene.background CubeMap downsampling, zero blur, zero PMREMGenerator softening!)
+    this.scene.background = new THREE.Color(atmo.skyColor);
+    this.scene.backgroundBlurriness = 0;
+    this.scene.backgroundIntensity = 1.0;
+    this.scene.backgroundRotation.set(0, 0, 0);
+    this.scene.fog = isAkdamar ? null : new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = isSnow ? 0.95 : 1.0;
+    const desiredFar = 760;
     if (this.camera.far !== desiredFar) {
       this.camera.far = desiredFar;
       this.camera.updateProjectionMatrix();
@@ -1496,25 +1234,23 @@ export class PaintballEngine {
     this.sunLight.color.setHex(atmo.sunColor);
     this.sunLight.intensity = atmo.sunIntensity;
     this.sunLight.position.set(atmo.sunPos[0], atmo.sunPos[1], atmo.sunPos[2]);
-    this.sunLight.shadow.camera.left = isGlbSnow ? -54 : isAkdamar ? -34 : -28;
-    this.sunLight.shadow.camera.right = isGlbSnow ? 54 : isAkdamar ? 34 : 28;
-    this.sunLight.shadow.camera.top = isGlbSnow ? 44 : isAkdamar ? 24 : 18;
-    this.sunLight.shadow.camera.bottom = isGlbSnow ? -44 : isAkdamar ? -24 : -18;
-    this.sunLight.shadow.camera.near = isGlbSnow ? 4 : 6;
-    this.sunLight.shadow.camera.far = isGlbSnow ? 155 : isAkdamar ? 114 : 96;
-    this.sunLight.shadow.bias = isGlbSnow ? -0.0004 : -0.00035;
-    this.sunLight.shadow.normalBias = isGlbSnow ? 0.032 : 0.022;
-    this.sunLight.shadow.radius = isGlbSnow ? 2.0 : this.isCompactDevice ? 2.2 : 3.0;
+    this.sunLight.shadow.camera.left = isAkdamar ? -34 : -28;
+    this.sunLight.shadow.camera.right = isAkdamar ? 34 : 28;
+    this.sunLight.shadow.camera.top = isAkdamar ? 24 : 18;
+    this.sunLight.shadow.camera.bottom = isAkdamar ? -24 : -18;
+    this.sunLight.shadow.camera.near = 6;
+    this.sunLight.shadow.camera.far = isAkdamar ? 114 : 96;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.022;
+    this.sunLight.shadow.radius = this.isCompactDevice ? 2.2 : 3.0;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.hemiLight.color.setHex(atmo.hemiSky);
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
-    this.fillLight.color.setHex(isAkdamar ? 0xc8e4f8 : isGlbSnow ? 0xb4cee8 : 0xd6e6f6);
-    this.fillLight.intensity = isGlbSnow ? 0.28 : isAkdamar ? 0.62 : 0.78;
-    this.fillLight.position.set(isAkdamar ? -24 : isGlbSnow ? 36 : 24, 18, isAkdamar ? -22 : isGlbSnow ? -26 : 16);
+    this.fillLight.color.setHex(isAkdamar ? 0xc8e4f8 : 0xd6e6f6);
+    this.fillLight.intensity = isAkdamar ? 0.62 : 0.78;
+    this.fillLight.position.set(isAkdamar ? -24 : 24, 18, isAkdamar ? -22 : 16);
 
-    // Switch between dedicated GPU alpine snowfall (Bursa Uludağ only), spring almond petals (Akdamar), and sunlit motes
-    // Keep Uludağ 3D SPZ completely clear of synthetic particles so Atlas splat crispness stays pristine
     if (this.snowPoints) {
       this.snowPoints.visible = isSnow;
       if (this.snowMat) {
@@ -1522,8 +1258,8 @@ export class PaintballEngine {
       }
     }
     if (this.pollenPoints && this.pollenMat) {
-      this.pollenPoints.visible = !isSnowy;
-      if (this.dustPoints2) this.dustPoints2.visible = !isSnowy && !isAkdamar;
+      this.pollenPoints.visible = !isSnow;
+      if (this.dustPoints2) this.dustPoints2.visible = !isSnow && !isAkdamar;
       if (isIndoor) {
         this.pollenMat.color.setHex(0xfef3c7);
         this.pollenMat.opacity = 0.52;
@@ -1533,38 +1269,34 @@ export class PaintballEngine {
         this.pollenMat.color.setHex(0xffdce8);
         this.pollenMat.opacity = 0.36;
         this.pollenMat.size = 0.12;
-      } else if (!isSnowy) {
+      } else if (!isSnow) {
         this.pollenMat.color.setHex(this.arena.id === 'champions_dome' ? 0xffe4b0 : 0xfff8dc);
         this.pollenMat.opacity = 0.42;
         this.pollenMat.size = 0.11;
       }
     }
 
-    // Keep UnrealBloomPass crisp & glare-free (zero snow washout on Uludağ GLB & crisp Akdamar clouds)
     if (this.bloomPass) {
-      this.bloomPass.threshold = isGlbSnow ? 1.48 : isSnow ? 1.32 : isAkdamar ? 1.3 : isIndoor ? 0.9 : 1.02;
-      this.bloomPass.strength = isGlbSnow ? 0.015 : isSnow ? 0.04 : isAkdamar ? 0.035 : isIndoor ? 0.2 : 0.11;
-      this.bloomPass.radius = isSnowy ? 0.2 : isAkdamar ? 0.18 : isIndoor ? 0.42 : 0.3;
+      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.3 : isIndoor ? 0.9 : 1.02;
+      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.035 : isIndoor ? 0.2 : 0.11;
+      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.18 : isIndoor ? 0.42 : 0.3;
     }
 
     this.arenaRig = createArenaEnvironment(this.arena, anisotropy, atmo.sunPos);
     this.scene.add(this.arenaRig.group);
 
-    // Generate authentic outdoor sky-matched PMREM IBL for realistic reflections on weapon, bots & bunkers
-    if (this.arenaRig.skyTexture) {
-      this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.arenaRig.skyTexture);
-      this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = isGlbSnow ? 0.54 : isAkdamar ? 0.94 : 0.92;
-    } else {
+    // Never pass 360° background photos through PMREMGenerator (prevents low-res blur);
+    // use clean lightweight RoomEnvironment strictly for metallic weapon/barrel PBR reflections.
+    if (isAkdamar || !this.arenaRig.skyTexture) {
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
       roomEnv.dispose();
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = isGlbSnow ? 0.5 : 0.72;
-    }
-
-    if (isGlbSnow) {
-      this.loadGlbForCurrentArena(anisotropy);
+      this.scene.environmentIntensity = isAkdamar ? 0.76 : 0.72;
+    } else {
+      this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.arenaRig.skyTexture);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = 0.92;
     }
   }
 
@@ -1695,12 +1427,6 @@ export class PaintballEngine {
 
     paintballAudio.startNatureAmbience();
     paintballAudio.startActionMusic();
-
-    const hasFinePointer =
-      typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
-    if (hasFinePointer) {
-      this.requestPointerLockSafe();
-    }
     this.emitHud(true);
   }
 
@@ -1749,18 +1475,10 @@ export class PaintballEngine {
     }
     paintballAudio.startActionMusic();
 
-    // Request Pointer Lock on desktop fine-pointer devices for instant FPS mouse look
-    const hasFinePointer =
-      typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
-    if (hasFinePointer) {
-      this.requestPointerLockSafe();
-    }
-
     this.emitHud(true);
   }
 
   public returnToTitle(): void {
-    this.exitPointerLockSafe();
     this.clearBoatIntro();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
@@ -1798,7 +1516,6 @@ export class PaintballEngine {
       this.touchFiring = false;
       paintballAudio.stopNatureAmbience();
       paintballAudio.setActionMusicDucked(true);
-      this.exitPointerLockSafe();
       this.emitHud(true);
     } else if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
@@ -1807,11 +1524,6 @@ export class PaintballEngine {
         paintballAudio.startNatureAmbience();
       }
       paintballAudio.setActionMusicDucked(false);
-      const hasFinePointer =
-        typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
-      if (hasFinePointer) {
-        this.requestPointerLockSafe();
-      }
       this.emitHud(true);
     }
   }
@@ -1903,35 +1615,10 @@ export class PaintballEngine {
     }
   }
 
-  public requestPointerLockSafe(): void {
-    try {
-      const el = this.renderer.domElement;
-      if (document.pointerLockElement !== el && el.requestPointerLock) {
-        const res = el.requestPointerLock() as unknown as Promise<void> | undefined;
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {});
-        }
-      }
-    } catch {
-      // Fallback drag-look works seamlessly if pointer lock is restricted
-    }
-  }
-
-  private exitPointerLockSafe(): void {
-    try {
-      if (document.pointerLockElement && document.exitPointerLock) {
-        document.exitPointerLock();
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   public setSuspended(suspended: boolean): void {
     if (this.suspended === suspended) return;
     this.suspended = suspended;
     if (suspended) {
-      this.exitPointerLockSafe();
       cancelAnimationFrame(this.rafId);
       window.clearTimeout(this.timerId);
     } else if (!this.destroyed) {
@@ -1945,9 +1632,7 @@ export class PaintballEngine {
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
     this.unbindEvents();
-    this.exitPointerLockSafe();
     this.clearBoatIntro();
-    this.clearGlbArena();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
 
@@ -1956,10 +1641,6 @@ export class PaintballEngine {
     if (this.arenaRig) {
       this.scene.remove(this.arenaRig.group);
       this.arenaRig.dispose();
-    }
-    if (this.akdamarBgTex) {
-      this.akdamarBgTex.dispose();
-      this.akdamarBgTex = null;
     }
     if (this.fpWeaponRig) {
       this.camera.remove(this.fpWeaponRig.root);
@@ -2028,25 +1709,18 @@ export class PaintballEngine {
     this.botVelY.clear();
 
     // Rule 1: Opposite-end team spawns with wide separation across the arena & 7.4m (186u) even teammate spacing
-    const glbRes = this.arena.id === 'uludag_glb' ? this.glbArenaResult : null;
-    const blueSpawns =
-      glbRes && glbRes.blueSpawns.length >= 4
-        ? glbRes.blueSpawns
-        : [
-            { x: 92, y: 140 },
-            { x: 92, y: 326 },
-            { x: 92, y: 514 },
-            { x: 92, y: 700 },
-          ];
-    const redSpawns =
-      glbRes && glbRes.redSpawns.length >= 4
-        ? glbRes.redSpawns
-        : [
-            { x: WORLD_WIDTH - 92, y: 700 },
-            { x: WORLD_WIDTH - 92, y: 514 },
-            { x: WORLD_WIDTH - 92, y: 326 },
-            { x: WORLD_WIDTH - 92, y: 140 },
-          ];
+    const blueSpawns = [
+      { x: 92, y: 140 },
+      { x: 92, y: 326 },
+      { x: 92, y: 514 },
+      { x: 92, y: 700 },
+    ];
+    const redSpawns = [
+      { x: WORLD_WIDTH - 92, y: 700 },
+      { x: WORLD_WIDTH - 92, y: 514 },
+      { x: WORLD_WIDTH - 92, y: 326 },
+      { x: WORLD_WIDTH - 92, y: 140 },
+    ];
 
     const roles: BotRole[] = ['rusher', 'flanker', 'support', 'flanker'];
     const skin = PAINT_SKINS[this.profile.equippedSkin] ?? PAINT_SKINS.cobalt;
@@ -2083,16 +1757,11 @@ export class PaintballEngine {
 
       const wx = toWorldX(p.x);
       const wz = toWorldZ(p.y);
-      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
-      const spawnLiftY = this.glbCollider ? 1.8 : 0;
+      const gY = this.getTerrainGroundY(wx, wz);
       this.playerGroundY.set(p.id, gY);
-      if (!isHuman && spawnLiftY > 0) {
-        this.botDropY.set(p.id, spawnLiftY);
-        this.botVelY.set(p.id, 0);
-      }
 
       const rig = createCharacterModel('blue', weaponId, p.paintColor, i, anisotropy);
-      rig.root.position.set(wx, gY + spawnLiftY, wz);
+      rig.root.position.set(wx, gY, wz);
       // Hide human's 3rd-person body mesh while in first-person view
       rig.root.visible = !isHuman;
       this.scene.add(rig.root);
@@ -2126,16 +1795,11 @@ export class PaintballEngine {
 
       const wx = toWorldX(p.x);
       const wz = toWorldZ(p.y);
-      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
-      const spawnLiftY = this.glbCollider ? 1.8 : 0;
+      const gY = this.getTerrainGroundY(wx, wz);
       this.playerGroundY.set(p.id, gY);
-      if (spawnLiftY > 0) {
-        this.botDropY.set(p.id, spawnLiftY);
-        this.botVelY.set(p.id, 0);
-      }
 
       const rig = createCharacterModel('red', redWeapons[i], p.paintColor, i, anisotropy);
-      rig.root.position.set(wx, gY + spawnLiftY, wz);
+      rig.root.position.set(wx, gY, wz);
       this.scene.add(rig.root);
       this.characterRigs.set(p.id, rig);
     }
@@ -2162,7 +1826,7 @@ export class PaintballEngine {
       };
       const wx = toWorldX(pt.x);
       const wz = toWorldZ(pt.y);
-      const gY = this.glbCollider ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0) : 0;
+      const gY = this.getTerrainGroundY(wx, wz);
       const rig = createPowerUpRig(kind);
       rig.group.position.set(wx, gY, wz);
       rig.group.visible = item.active;
@@ -2171,17 +1835,15 @@ export class PaintballEngine {
       return item;
     });
 
-    // Orient player camera straight toward Red Team (or Atlas front vista on Uludağ 3D SPZ)
-    const startYaw =
-      this.arena.id === 'uludag_glb' ? (this.glbArenaResult?.playerStartYaw ?? 0) : -Math.PI * 0.5;
-    this.yaw = startYaw;
+    // Orient player camera straight down the field toward Red Team
+    this.yaw = -Math.PI * 0.5;
     this.pitch = 0;
-    this.targetYaw = startYaw;
+    this.targetYaw = -Math.PI * 0.5;
     this.targetPitch = 0;
-    this.prevCameraYaw = startYaw;
+    this.prevCameraYaw = -Math.PI * 0.5;
     this.prevCameraPitch = 0;
-    this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
-    this.playerJumpY = this.glbCollider ? 1.8 : 0;
+    this.currentEyeHeight = EYE_HEIGHT_STAND;
+    this.playerJumpY = 0;
     this.playerVelY = 0;
     this.landDip = 0;
     this.landSpringY = 0;
@@ -2218,8 +1880,8 @@ export class PaintballEngine {
       this.fpWeaponRig.root.visible = isLiveMatch;
     }
 
-    // Start Akdamar Adası and Uludağ 3D GLB 100% clean so original terrain surfaces stay pristine until live hits
-    if (this.arena.id === 'akdamar_van' || this.arena.id === 'uludag_glb') {
+    // Start Akdamar Adası 100% clean so original terrain surfaces stay pristine until live hits
+    if (this.arena.id === 'akdamar_van') {
       return;
     }
 
@@ -2368,14 +2030,7 @@ export class PaintballEngine {
       y: cfg.spawnY,
       vx: 0,
       vy: 0,
-      aimAngle:
-        this.arena.id === 'uludag_glb'
-          ? cfg.team === 'blue'
-            ? -Math.PI * 0.5
-            : Math.PI * 0.5
-          : cfg.team === 'blue'
-            ? 0
-            : Math.PI,
+      aimAngle: cfg.team === 'blue' ? 0 : Math.PI,
       aimPitch: 0,
       crouching: false,
       radius: PLAYER_RADIUS_2D,
@@ -2425,9 +2080,8 @@ export class PaintballEngine {
 
   private getTargetMaxDpr(): number {
     if (this.isSoftwareGl) return 1.0;
-    if (this.qualityTier === 2) return 1.9;
-    if (this.qualityTier === 1) return this.isCompactDevice ? 1.5 : 1.6;
-    return 1.2;
+    if (this.qualityTier === 0) return 1.25;
+    return 1.5;
   }
 
   // ---- Event Listeners ----
@@ -2480,7 +2134,7 @@ export class PaintballEngine {
       return;
     }
 
-    if (code === 'Escape' && !this.pointerLocked) {
+    if (code === 'Escape') {
       if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED') {
         this.togglePause();
       }
@@ -2513,19 +2167,6 @@ export class PaintballEngine {
     this.keys.delete(e.code);
   };
 
-  private handlePointerLockChange = (): void => {
-    const locked = document.pointerLockElement === this.renderer.domElement;
-    this.pointerLocked = locked;
-    this.lastHoverValid = false;
-    this.hoverEdgeTurn = 0;
-    if (!locked && this.gameState === 'PLAYING') {
-      this.mouseDownLeft = false;
-      this.mouseDownRight = false;
-      this.mouseDraggingFallback = false;
-    }
-    this.emitHud(true);
-  };
-
   private handleGlobalTouchActivity = (): void => {
     this.lastTouchInputMs = performance.now();
     this.mouseDraggingFallback = false;
@@ -2548,22 +2189,7 @@ export class PaintballEngine {
     // Ignore emulated compatibility mousemove events fired after touchscreen input
     if (performance.now() - this.lastTouchInputMs < 750) return;
 
-    // 1. Native 360° Pointer Lock FPS look — direct zero-latency response!
-    if (this.pointerLocked) {
-      this.hoverEdgeTurn = 0;
-      // Ignore only absurd OS pointer-lock teleport spikes (> 450px); never drop genuine fast flicks!
-      if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) return;
-      const sens = (this.isPlayerAiming() ? 0.00155 : 0.00275) * this.lookSensitivity;
-      this.yaw -= e.movementX * sens;
-      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - e.movementY * sens));
-      this.targetYaw = this.yaw;
-      this.targetPitch = this.pitch;
-      this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - e.movementX * 0.00012));
-      this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + e.movementY * 0.0001));
-      return;
-    }
-
-    // 2. Drag-to-look while holding Left or Right mouse button — direct zero-latency response!
+    // 1. Drag-to-look while holding Left or Right mouse button — direct zero-latency response!
     if (this.mouseDraggingFallback || this.mouseDownRight) {
       const dx = THREE.MathUtils.clamp(e.clientX - this.lastDragX, -260, 260);
       const dy = THREE.MathUtils.clamp(e.clientY - this.lastDragY, -260, 260);
@@ -2667,11 +2293,8 @@ export class PaintballEngine {
     // Ignore emulated mouse events shortly after touch
     if (performance.now() - this.lastTouchInputMs < 750) return;
 
-    // Desktop Mouse clicks on canvas
+    // Desktop Mouse clicks on canvas (free cursor, no pointer lock)
     if (e.button === 0) {
-      if (!this.pointerLocked) {
-        this.requestPointerLockSafe();
-      }
       this.mouseDraggingFallback = true;
       this.lastDragX = e.clientX;
       this.lastDragY = e.clientY;
@@ -2733,7 +2356,6 @@ export class PaintballEngine {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('touchstart', this.handleGlobalTouchActivity, { passive: true });
-    document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     window.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('mouseleave', this.handleMouseLeave);
     this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
@@ -2749,7 +2371,6 @@ export class PaintballEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('touchstart', this.handleGlobalTouchActivity);
-    document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     window.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('mouseleave', this.handleMouseLeave);
     this.renderer.domElement.removeEventListener('pointerdown', this.handleCanvasPointerDown);
@@ -2832,9 +2453,10 @@ export class PaintballEngine {
       this.update(dt);
     }
 
-    // Use direct WebGL2 render on Uludağ 3D SPZ (bypassing EffectComposer/bloom/OutputPass)
-    // so Spark.js splats preserve exact original Atlas color, brightness, and sharpness with NoToneMapping
-    if (this.composer && this.qualityTier >= 2 && !this.spzArenaResult && this.arena.id !== 'uludag_glb') {
+    // Direct hardware-AA render (no EffectComposer/bloom blur) on 360° photo & alpine arenas for razor-sharp visuals
+    const bypassPostProcessing =
+      this.arena.id === 'akdamar_van' || this.arena.id === 'bursa_uludag';
+    if (this.composer && this.qualityTier >= 2 && !bypassPostProcessing) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -2869,6 +2491,9 @@ export class PaintballEngine {
       this.update3DCharacterModels(dt);
 
       const state = this.boatIntro.update(dt, this.camera, this.elapsedTime);
+      if (this.arenaRig?.skyGroup) {
+        this.arenaRig.skyGroup.position.copy(this.camera.position);
+      }
       paintballAudio.updateBoatThrottle(state.throttle);
 
       this.camera.getWorldDirection(_vecA);
@@ -3036,38 +2661,15 @@ export class PaintballEngine {
           const nextAy = a.y - ny * push;
           const nextBx = b.x + nx * push;
           const nextBy = b.y + ny * push;
-          if (this.glbCollider) {
-            const cA = this.glbCollider.enforceBoundaryWalls(
-              toWorldX(a.x),
-              toWorldZ(a.y),
-              toWorldX(nextAx),
-              toWorldZ(nextAy),
-              this.getPlayerGroundY(a),
-              a.radius * WORLD_SCALE
-            );
-            a.x = to2DX(cA.x);
-            a.y = to2DY(cA.z);
-            const cB = this.glbCollider.enforceBoundaryWalls(
-              toWorldX(b.x),
-              toWorldZ(b.y),
-              toWorldX(nextBx),
-              toWorldZ(nextBy),
-              this.getPlayerGroundY(b),
-              b.radius * WORLD_SCALE
-            );
-            b.x = to2DX(cB.x);
-            b.y = to2DY(cB.z);
-          } else {
-            if (!pointHitsAnyBunker(nextAx, nextAy, a.radius, this.arena.bunkers)) {
-              const cA = clampToField(nextAx, nextAy, a.radius);
-              a.x = cA.x;
-              a.y = cA.y;
-            }
-            if (!pointHitsAnyBunker(nextBx, nextBy, b.radius, this.arena.bunkers)) {
-              const cB = clampToField(nextBx, nextBy, b.radius);
-              b.x = cB.x;
-              b.y = cB.y;
-            }
+          if (!pointHitsAnyBunker(nextAx, nextAy, a.radius, this.arena.bunkers)) {
+            const cA = clampToField(nextAx, nextAy, a.radius);
+            a.x = cA.x;
+            a.y = cA.y;
+          }
+          if (!pointHitsAnyBunker(nextBx, nextBy, b.radius, this.arena.bunkers)) {
+            const cB = clampToField(nextBx, nextBy, b.radius);
+            b.x = cB.x;
+            b.y = cB.y;
           }
         }
       }
@@ -3139,25 +2741,11 @@ export class PaintballEngine {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    if (this.glbCollider) {
-      // Full-surface automatic 3D GLB mesh collision (bunkers, walls, snow berms, rocks & terrain)
-      const curGroundY = this.getPlayerGroundY(p);
-      const col3D = this.glbCollider.resolveCylinderCollision(
-        toWorldX(p.x),
-        toWorldZ(p.y),
-        curGroundY,
-        p.radius * WORLD_SCALE,
-        p.crouching ? 1.15 : 1.82
-      );
-      p.x = to2DX(col3D.x);
-      p.y = to2DY(col3D.z);
-    } else {
-      for (const bunker of this.arena.bunkers) {
-        const col = resolveCircleBunkerCollision(p.x, p.y, p.radius, bunker);
-        if (col.hit) {
-          p.x += col.pushX;
-          p.y += col.pushY;
-        }
+    for (const bunker of this.arena.bunkers) {
+      const col = resolveCircleBunkerCollision(p.x, p.y, p.radius, bunker);
+      if (col.hit) {
+        p.x += col.pushX;
+        p.y += col.pushY;
       }
     }
 
@@ -3176,50 +2764,9 @@ export class PaintballEngine {
       }
     }
 
-    if (this.glbCollider) {
-      // Enforce invisible outer boundary walls & void-edge drop-off guards so nobody can fall out of the map
-      const curY = this.getPlayerGroundY(p);
-      const bounded = this.glbCollider.enforceBoundaryWalls(
-        toWorldX(prevX),
-        toWorldZ(prevY),
-        toWorldX(p.x),
-        toWorldZ(p.y),
-        curY,
-        p.radius * WORLD_SCALE
-      );
-      p.x = to2DX(bounded.x);
-      p.y = to2DY(bounded.z);
-
-      // Continuous per-frame Three.js ground Raycaster check so neither players nor bots can ever fall under snow
-      const rayGroundY = this.glbCollider.raycastGroundContinuous(bounded.x, bounded.z, curY);
-      const targetGroundY = rayGroundY ?? bounded.groundY;
-      if (targetGroundY !== null) {
-        const nextY =
-          targetGroundY > curY + 0.25
-            ? targetGroundY
-            : THREE.MathUtils.damp(curY, targetGroundY, 24, dt);
-        this.playerGroundY.set(p.id, Math.max(nextY, targetGroundY - 0.02));
-      }
-
-      // Smooth spawn-drop gravity for bots spawned at topSnowY + 1.8 so their boots settle firmly onto the snow
-      if (!p.isHuman) {
-        const dropY = this.botDropY.get(p.id) ?? 0;
-        if (dropY > 0) {
-          let vY = (this.botVelY.get(p.id) ?? 0) - 21.0 * dt;
-          let nextDrop = dropY + vY * dt;
-          if (nextDrop <= 0) {
-            nextDrop = 0;
-            vY = 0;
-          }
-          this.botDropY.set(p.id, nextDrop);
-          this.botVelY.set(p.id, vY);
-        }
-      }
-    } else {
-      const clamped = clampToField(p.x, p.y, p.radius);
-      p.x = clamped.x;
-      p.y = clamped.y;
-    }
+    const clamped = clampToField(p.x, p.y, p.radius);
+    p.x = clamped.x;
+    p.y = clamped.y;
 
     // Measure ACTUAL post-collision ground velocity so blocked characters never run/slide in place!
     const invDt = dt > 1e-4 ? 1 / dt : 60;
@@ -3343,15 +2890,8 @@ export class PaintballEngine {
 
   private assignInitialCover(p: PlayerEntity): void {
     const loco = this.getLocoState(p);
-    let threatX = p.team === 'blue' ? WORLD_WIDTH - 92 : 92;
-    let threatY = WORLD_HEIGHT * 0.5;
-    if (this.arena.id === 'uludag_glb' && this.glbArenaResult) {
-      const oppSpawns = p.team === 'blue' ? this.glbArenaResult.redSpawns : this.glbArenaResult.blueSpawns;
-      if (oppSpawns.length > 0) {
-        threatX = oppSpawns[0].x;
-        threatY = oppSpawns[0].y;
-      }
-    }
+    const threatX = p.team === 'blue' ? WORLD_WIDTH - 92 : 92;
+    const threatY = WORLD_HEIGHT * 0.5;
     const occupied = this.collectTeammateCoverPositions(p);
     const claimedBunkerIds = this.collectClaimedBunkerIds(p);
     const aggression = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.54 : 0.36;
@@ -3414,14 +2954,10 @@ export class PaintballEngine {
       const horizDist = Math.hypot(dx, dz);
       if (horizDist < 0.6 || horizDist > 38) continue;
 
-      if (this.glbCollider) {
-        if (!this.glbCollider.hasLineOfSight3D(camX, camY, camZ, ex, ey, ez)) continue;
-      } else {
-        const fullLos = hasLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
-        const standLos =
-          !p.crouching && hasStandingLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
-        if (!fullLos && !standLos) continue;
-      }
+      const fullLos = hasLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
+      const standLos =
+        !p.crouching && hasStandingLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
+      if (!fullLos && !standLos) continue;
 
       const desiredYaw = Math.atan2(-dx, -dz);
       const desiredPitch = Math.atan2(dy, horizDist);
@@ -3459,7 +2995,7 @@ export class PaintballEngine {
     const turnSpeed = (this.isPlayerAiming() ? 1.8 : 2.75) * this.lookSensitivity;
     if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
     if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
-    if (!this.pointerLocked && Math.abs(this.hoverEdgeTurn) > 0.02) {
+    if (Math.abs(this.hoverEdgeTurn) > 0.02) {
       this.yaw +=
         this.hoverEdgeTurn * (this.isPlayerAiming() ? 1.15 : 2.2) * this.lookSensitivity * dt;
     }
@@ -3649,32 +3185,8 @@ export class PaintballEngine {
     const dxToTarget = p.aiTargetX - p.x;
     const dyToTarget = p.aiTargetY - p.y;
     const distToTarget = Math.hypot(dxToTarget, dyToTarget);
-    const glbLos = this.glbCollider
-      ? this.glbCollider.hasLineOfSight3D(
-          toWorldX(p.x),
-          this.getPlayerGroundY(p) + (p.crouching ? 0.96 : 1.44),
-          toWorldZ(p.y),
-          toWorldX(enemy.x),
-          this.getPlayerGroundY(enemy) + (enemy.crouching ? 0.92 : 1.38),
-          toWorldZ(enemy.y)
-        )
-      : true;
-    const glbStandLos = this.glbCollider
-      ? this.glbCollider.hasLineOfSight3D(
-          toWorldX(p.x),
-          this.getPlayerGroundY(p) + 1.48,
-          toWorldZ(p.y),
-          toWorldX(enemy.x),
-          this.getPlayerGroundY(enemy) + 1.38,
-          toWorldZ(enemy.y)
-        )
-      : true;
-    const fullLos = this.glbCollider
-      ? glbLos
-      : hasLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
-    const standingLos = this.glbCollider
-      ? glbStandLos
-      : hasStandingLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
+    const fullLos = hasLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
+    const standingLos = hasStandingLineOfSight(p.x, p.y, enemy.x, enemy.y, this.arena.bunkers);
 
     // Detect incoming projectiles aimed directly at this bot -> triggers immediate under-fire reflex
     const incoming = findIncomingDodgeVector(p.x, p.y, p.team, this.activePaintballData);
@@ -3773,8 +3285,7 @@ export class PaintballEngine {
         const perpX = -Math.sin(toEnemyAngle);
         const perpY = Math.cos(toEnemyAngle);
         const peekDist = 48;
-        const clampBotPos = (tx: number, ty: number, r: number): Vec2 =>
-          this.glbCollider ? this.glbCollider.clamp2DPoint(tx, ty, r) : clampToField(tx, ty, r);
+        const clampBotPos = (tx: number, ty: number, r: number): Vec2 => clampToField(tx, ty, r);
         let peekPos = clampBotPos(
           p.x + perpX * p.aiPeekSign * peekDist,
           p.y + perpY * p.aiPeekSign * peekDist,
@@ -4013,17 +3524,11 @@ export class PaintballEngine {
           loco.stuckTimer = 0;
           loco.avoidSign = -loco.avoidSign;
           const escAngle = Math.atan2(dy, dx) + loco.avoidSign * 1.35;
-          const esc = this.glbCollider
-            ? this.glbCollider.clamp2DPoint(
-                p.x + Math.cos(escAngle) * 76,
-                p.y + Math.sin(escAngle) * 76,
-                p.radius + 4
-              )
-            : clampToField(
-                p.x + Math.cos(escAngle) * 76,
-                p.y + Math.sin(escAngle) * 76,
-                p.radius + 4
-              );
+          const esc = clampToField(
+            p.x + Math.cos(escAngle) * 76,
+            p.y + Math.sin(escAngle) * 76,
+            p.radius + 4
+          );
           p.aiTargetX = esc.x;
           p.aiTargetY = esc.y;
           p.aiStateTimer = 0.9;
@@ -4392,10 +3897,6 @@ export class PaintballEngine {
       let hit = false;
 
       for (let s = 0; s < subSteps && !hit; s++) {
-        const prevWx = p.wx;
-        const prevWy = p.wy;
-        const prevWz = p.wz;
-
         p.vy -= 6.8 * subDt; // Realistic paintball gravity bullet-drop arc
         const stepDx = p.vx * subDt;
         const stepDy = p.vy * subDt;
@@ -4411,174 +3912,128 @@ export class PaintballEngine {
         p.data.x = px2D;
         p.data.y = py2D;
 
-        if (this.glbCollider) {
-          // Exact full-surface GLB mesh ray-triangle intersection for snow ground & all bunkers/props!
-          const glbHit = this.glbCollider.raycastSegment(prevWx, prevWy, prevWz, p.wx, p.wy, p.wz);
-          if (glbHit) {
+        // 1. Floor impact (follows gentle undulating snow terrain on Uludağ Zirve 3D!)
+        const floorY = this.getTerrainGroundY(p.wx, p.wz);
+        if (p.wy <= floorY + 0.06) {
+          const isSnowArena = this.arena.theme.surfaceType === 'snow';
+          this.spawnDecal3D(p.wx, floorY + 0.025, p.wz, 0, 1, 0, p.data.color, 0.62);
+          this.spawnDropletBurst(p.wx, floorY + 0.1, p.wz, 0, 1, 0, p.data.color, 8, isSnowArena);
+          hit = true;
+          break;
+        }
+
+        // 2. Perimeter walls / Akdamar photo backdrop surface impacts (leaves permanent colored paint splatters!)
+        if (p.wx <= minX || p.wx >= maxX || p.wz <= minZ || p.wz >= maxZ) {
+          const isAkdamarPerimeter = this.arena.id === 'akdamar_van';
+          if (isAkdamarPerimeter && p.wy > 3.8) {
+            hit = true;
+            break;
+          }
+          let nx = 0;
+          let nz = 0;
+          if (p.wx <= minX) nx = 1;
+          else if (p.wx >= maxX) nx = -1;
+          else if (p.wz <= minZ) nz = 1;
+          else nz = -1;
+
+          if (isAkdamarPerimeter || p.wy < 1.6 || this.arena.id === 'cqb_hangar') {
             this.spawnDecal3D(
-              glbHit.x + glbHit.nx * 0.02,
-              glbHit.y + glbHit.ny * 0.02,
-              glbHit.z + glbHit.nz * 0.02,
-              glbHit.nx,
-              glbHit.ny,
-              glbHit.nz,
+              Math.max(minX + 0.03, Math.min(maxX - 0.03, p.wx)),
+              isAkdamarPerimeter ? Math.max(0.22, Math.min(3.5, p.wy)) : Math.max(0.25, p.wy),
+              Math.max(minZ + 0.03, Math.min(maxZ - 0.03, p.wz)),
+              nx,
+              0,
+              nz,
               p.data.color,
-              0.58
+              0.62
+            );
+          }
+          this.spawnDropletBurst(p.wx, p.wy, p.wz, nx, 0.2, nz, p.data.color, 8);
+          this.playSpatialImpact(isAkdamarPerimeter ? 'concrete' : 'wall', p.wx, p.wy, p.wz);
+          hit = true;
+          break;
+        }
+
+        // 3. 3D Obstacle impacts (enterable windowed cabins, realistic barricades, crates, boulders, drums, ice blocks, pines + ricochet!)
+        for (let bIdx = 0; bIdx < this.arena.bunkers.length; bIdx++) {
+          const bunker = this.arena.bunkers[bIdx];
+          const bGroundY = this.getTerrainGroundY(toWorldX(bunker.x), toWorldZ(bunker.y));
+          const bH = getBunker3DHeight(bunker);
+          if (p.wy > bGroundY + bH + 0.05) continue;
+
+          const col = resolveCircleBunkerCollision(px2D, py2D, 3.8, bunker, p.wy - bGroundY);
+          if (col.hit) {
+            const impactX = p.wx + col.nx * 0.04;
+            const impactZ = p.wz + col.ny * 0.04;
+
+            // Realistic paintball bounce/ricochet on grazing vinyl bunker, granite rock, or curved steel barrel hit!
+            const canBounce =
+              !p.data.bounced &&
+              (bunker.kind === 'barrel' ||
+                bunker.kind === 'rock' ||
+                bunker.kind === 'circle' ||
+                bunker.kind === 'rect' ||
+                bunker.kind === 'dorito' ||
+                bunker.kind === 'snake');
+            if (canBounce && Math.random() < (bunker.kind === 'rock' ? 0.12 : 0.16)) {
+              p.data.bounced = true;
+              const dot = p.vx * col.nx + p.vz * col.ny;
+              p.vx = (p.vx - 2 * dot * col.nx) * 0.62;
+              p.vz = (p.vz - 2 * dot * col.ny) * 0.62;
+              p.vy = Math.abs(p.vy) * 0.4 + 2.2;
+              p.wx = impactX + col.nx * 0.08;
+              p.wz = impactZ + col.ny * 0.08;
+              this.playSpatialRicochet(impactX, p.wy, impactZ);
+              break;
+            }
+
+            // Leave vibrant permanent colored paintball decals on ALL 3D bunkers AND invisible photo colliders!
+            const decalY = Math.max(bGroundY + 0.2, Math.min(bGroundY + bH - 0.12, p.wy));
+            const decalSize = bunker.invisible ? 0.66 : 0.58;
+            this.spawnDecal3D(
+              impactX,
+              decalY,
+              impactZ,
+              col.nx,
+              0,
+              col.ny,
+              p.data.color,
+              decalSize
             );
             this.spawnDropletBurst(
-              glbHit.x + glbHit.nx * 0.04,
-              glbHit.y + glbHit.ny * 0.04,
-              glbHit.z + glbHit.nz * 0.04,
-              glbHit.nx,
-              Math.max(0.2, glbHit.ny),
-              glbHit.nz,
+              impactX,
+              p.wy,
+              impactZ,
+              col.nx,
+              0.25,
+              col.ny,
               p.data.color,
               10,
-              true
+              this.arena.theme.surfaceType === 'snow'
             );
-            this.playSpatialImpact(
-              Math.abs(glbHit.ny) > 0.65 ? 'rock' : 'bunker',
-              glbHit.x,
-              glbHit.y,
-              glbHit.z
-            );
+            const surf =
+              bunker.kind === 'rock'
+                ? 'rock'
+                : bunker.kind === 'log' || bunker.kind === 'tree'
+                  ? 'log'
+                  : bunker.kind === 'concrete' ||
+                      bunker.kind === 'church' ||
+                      (bunker.kind === 'shield' && this.arena.id === 'akdamar_van')
+                    ? 'concrete'
+                    : bunker.kind === 'crate' ||
+                        bunker.kind === 'hut' ||
+                        bunker.kind === 'shield' ||
+                        bunker.kind === 'spool'
+                      ? 'crate'
+                      : bunker.kind === 'barrel'
+                        ? 'barrel'
+                        : 'bunker';
+            this.playSpatialImpact(surf, impactX, p.wy, impactZ);
             hit = true;
             break;
           }
-          // Invisible perimeter boundary wall & out-of-bounds cull for GLB arena paintballs
-          const pb = this.glbCollider.playableBounds;
-          if (
-            p.wy < this.glbCollider.minY - 4 ||
-            p.wx < pb.minX - 1.5 ||
-            p.wx > pb.maxX + 1.5 ||
-            p.wz < pb.minZ - 1.5 ||
-            p.wz > pb.maxZ + 1.5
-          ) {
-            hit = true;
-            break;
-          }
-        } else {
-          // 1. Floor impact (permanent colored wet paint decal directly onto ground / Akdamar photo surface!)
-          if (p.wy <= 0.06) {
-            const isSnowArena = this.arena.theme.surfaceType === 'snow';
-            this.spawnDecal3D(p.wx, 0.025, p.wz, 0, 1, 0, p.data.color, 0.62);
-            this.spawnDropletBurst(p.wx, 0.1, p.wz, 0, 1, 0, p.data.color, 8, isSnowArena);
-            hit = true;
-            break;
-          }
-
-          // 2. Perimeter walls / Akdamar photo backdrop surface impacts (leaves permanent colored paint splatters!)
-          if (p.wx <= minX || p.wx >= maxX || p.wz <= minZ || p.wz >= maxZ) {
-            const isAkdamarPerimeter = this.arena.id === 'akdamar_van';
-            if (isAkdamarPerimeter && p.wy > 3.8) {
-              hit = true;
-              break;
-            }
-            let nx = 0;
-            let nz = 0;
-            if (p.wx <= minX) nx = 1;
-            else if (p.wx >= maxX) nx = -1;
-            else if (p.wz <= minZ) nz = 1;
-            else nz = -1;
-
-            if (isAkdamarPerimeter || p.wy < 1.6 || this.arena.id === 'cqb_hangar') {
-              this.spawnDecal3D(
-                Math.max(minX + 0.03, Math.min(maxX - 0.03, p.wx)),
-                isAkdamarPerimeter ? Math.max(0.22, Math.min(3.5, p.wy)) : Math.max(0.25, p.wy),
-                Math.max(minZ + 0.03, Math.min(maxZ - 0.03, p.wz)),
-                nx,
-                0,
-                nz,
-                p.data.color,
-                isAkdamarPerimeter ? 0.62 : 0.62
-              );
-            }
-            this.spawnDropletBurst(p.wx, p.wy, p.wz, nx, 0.2, nz, p.data.color, 8);
-            this.playSpatialImpact(isAkdamarPerimeter ? 'concrete' : 'wall', p.wx, p.wy, p.wz);
-            hit = true;
-            break;
-          }
-
-          // 3. 3D Obstacle impacts (enterable windowed cabins, realistic barricades, crates, boulders, drums + ricochet!)
-          for (let bIdx = 0; bIdx < this.arena.bunkers.length; bIdx++) {
-            const bunker = this.arena.bunkers[bIdx];
-            const bH = getBunker3DHeight(bunker);
-            if (p.wy > bH + 0.05) continue;
-
-            const col = resolveCircleBunkerCollision(px2D, py2D, 3.8, bunker, p.wy);
-            if (col.hit) {
-              const impactX = p.wx + col.nx * 0.04;
-              const impactZ = p.wz + col.ny * 0.04;
-
-              // Realistic paintball bounce/ricochet on grazing vinyl bunker, granite rock, or curved steel barrel hit!
-              const canBounce =
-                !p.data.bounced &&
-                (bunker.kind === 'barrel' ||
-                  bunker.kind === 'rock' ||
-                  bunker.kind === 'circle' ||
-                  bunker.kind === 'rect' ||
-                  bunker.kind === 'dorito' ||
-                  bunker.kind === 'snake');
-              if (canBounce && Math.random() < (bunker.kind === 'rock' ? 0.12 : 0.16)) {
-                p.data.bounced = true;
-                const dot = p.vx * col.nx + p.vz * col.ny;
-                p.vx = (p.vx - 2 * dot * col.nx) * 0.62;
-                p.vz = (p.vz - 2 * dot * col.ny) * 0.62;
-                p.vy = Math.abs(p.vy) * 0.4 + 2.2;
-                p.wx = impactX + col.nx * 0.08;
-                p.wz = impactZ + col.ny * 0.08;
-                this.playSpatialRicochet(impactX, p.wy, impactZ);
-                break;
-              }
-
-              // Leave vibrant permanent colored paintball decals on ALL 3D bunkers AND invisible photo colliders!
-              const decalY = Math.max(0.2, Math.min(bH - 0.12, p.wy));
-              const decalSize = bunker.invisible ? 0.66 : 0.58;
-              this.spawnDecal3D(
-                impactX,
-                decalY,
-                impactZ,
-                col.nx,
-                0,
-                col.ny,
-                p.data.color,
-                decalSize
-              );
-              this.spawnDropletBurst(
-                impactX,
-                p.wy,
-                impactZ,
-                col.nx,
-                0.25,
-                col.ny,
-                p.data.color,
-                10,
-                this.arena.theme.surfaceType === 'snow'
-              );
-              const surf =
-                bunker.kind === 'rock'
-                  ? 'rock'
-                  : bunker.kind === 'log' || bunker.kind === 'tree'
-                    ? 'log'
-                    : bunker.kind === 'concrete' ||
-                        bunker.kind === 'church' ||
-                        (bunker.kind === 'shield' && this.arena.id === 'akdamar_van')
-                      ? 'concrete'
-                      : bunker.kind === 'crate' ||
-                          bunker.kind === 'hut' ||
-                          bunker.kind === 'shield' ||
-                          bunker.kind === 'spool'
-                        ? 'crate'
-                        : bunker.kind === 'barrel'
-                          ? 'barrel'
-                          : 'bunker';
-              this.playSpatialImpact(surf, impactX, p.wy, impactZ);
-              hit = true;
-              break;
-            }
-          }
-          if (hit) break;
         }
+        if (hit) break;
 
         // 4. 3D Character Capsule Impacts & Near-Miss Suppression Detection
         for (let plIdx = 0; plIdx < this.players.length; plIdx++) {
@@ -4873,34 +4328,25 @@ export class PaintballEngine {
 
     const wx = toWorldX(p.x);
     const wz = toWorldZ(p.y);
-    const respawnGroundY = this.glbCollider
-      ? (this.glbCollider.raycastTopGroundY(wx, wz) ?? 0)
-      : 0;
-    const respawnLiftY = this.glbCollider ? 1.8 : 0;
+    const respawnGroundY = this.getTerrainGroundY(wx, wz);
     this.playerGroundY.set(p.id, respawnGroundY);
-    if (!p.isHuman) {
-      this.botDropY.set(p.id, respawnLiftY);
-      this.botVelY.set(p.id, 0);
-    }
 
     const rig = this.characterRigs.get(p.id);
     if (rig) {
       rig.clearPaintStains();
-      rig.root.position.set(wx, respawnGroundY + respawnLiftY, wz);
+      rig.root.position.set(wx, respawnGroundY, wz);
       rig.root.visible = !p.isHuman;
     }
 
     if (p.isHuman) {
-      const respawnYaw =
-        this.arena.id === 'uludag_glb' ? (this.glbArenaResult?.playerStartYaw ?? 0) : -Math.PI * 0.5;
-      this.yaw = respawnYaw;
+      this.yaw = -Math.PI * 0.5;
       this.pitch = 0;
-      this.targetYaw = respawnYaw;
+      this.targetYaw = -Math.PI * 0.5;
       this.targetPitch = 0;
-      this.prevCameraYaw = respawnYaw;
+      this.prevCameraYaw = -Math.PI * 0.5;
       this.prevCameraPitch = 0;
-      this.currentEyeHeight = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
-      this.playerJumpY = respawnLiftY;
+      this.currentEyeHeight = EYE_HEIGHT_STAND;
+      this.playerJumpY = 0;
       this.playerVelY = 0;
       this.landSpringY = 0;
       this.landSpringVel = 0;
@@ -4935,7 +4381,6 @@ export class PaintballEngine {
     this.touchFiring = false;
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
-    this.exitPointerLockSafe();
 
     const winner: TeamId | 'draw' =
       this.blueScore > this.redScore
@@ -5796,7 +5241,7 @@ export class PaintballEngine {
         this.camera.position.set(-18.5, swayY, swayZ);
         this.camera.lookAt(16, 0.85, swayZ * 0.22);
         if (this.arenaRig?.skyGroup) {
-          this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+          this.arenaRig.skyGroup.position.copy(this.camera.position);
         }
         if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
         return;
@@ -5808,26 +5253,6 @@ export class PaintballEngine {
         this.camera.updateProjectionMatrix();
         this.camera.position.set(swayX, swayY, 14.5);
         this.camera.lookAt(swayX * 0.2, 5.8, -29);
-        if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
-        return;
-      }
-      if (this.arena.id === 'uludag_glb') {
-        // Frame the original Atlas front-facing vista from the open rear (+Z) vantage behind the snow bunkers
-        const res = this.glbArenaResult;
-        const pb = res?.playableBounds;
-        const cx = pb ? (pb.minX + pb.maxX) * 0.5 : (this.spzArenaResult?.center.x ?? 0);
-        const cz = pb ? (pb.minZ + pb.maxZ) * 0.5 : (this.spzArenaResult?.center.z ?? 0);
-        const spanZ = pb ? Math.max(24, pb.maxZ - pb.minZ) : Math.max(24, this.spzArenaResult?.size.z ?? 80);
-        const rearSpawn = res?.blueSpawns[0];
-        const baseX = rearSpawn ? toWorldX(rearSpawn.x) : cx;
-        const baseZ = rearSpawn ? toWorldZ(rearSpawn.y) : cz + spanZ * 0.24;
-        const groundY = res?.collider.raycastTopGroundY(baseX, baseZ) ?? 0;
-        const swayX = Math.sin(this.titleOrbitAngle * 0.55) * Math.min(4.5, spanZ * 0.035);
-        const swayY = Math.sin(this.titleOrbitAngle * 0.9) * 0.35;
-        this.camera.fov = 62;
-        this.camera.updateProjectionMatrix();
-        this.camera.position.set(baseX + swayX, groundY + 3.4 + swayY, baseZ);
-        this.camera.lookAt(cx, groundY + 2.2, cz - spanZ * 0.14);
         if (this.fpWeaponRig) this.fpWeaponRig.root.visible = false;
         return;
       }
@@ -5864,7 +5289,7 @@ export class PaintballEngine {
       _vecB.set(hx, hGroundY + 0.9, hz);
       this.camera.lookAt(_vecB);
       if (this.arenaRig?.skyGroup) {
-        this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+        this.arenaRig.skyGroup.position.copy(this.camera.position);
       }
       return;
     }
@@ -5872,8 +5297,7 @@ export class PaintballEngine {
     // 3. Active First-Person Perspective!
     if (this.fpWeaponRig) this.fpWeaponRig.root.visible = true;
 
-    const standEye = this.arena.id === 'uludag_glb' ? 1.8 : EYE_HEIGHT_STAND;
-    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : standEye;
+    const targetEye = human.crouching || human.slideTimer > 0 ? EYE_HEIGHT_CROUCH : EYE_HEIGHT_STAND;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 14, dt);
 
     const speed = Math.hypot(human.vx, human.vy);
@@ -6001,9 +5425,9 @@ export class PaintballEngine {
       'YXZ'
     );
 
-    // Keep Akdamar 360° photo skybox locked seamlessly around camera XZ so the horizon stays fixed at y = 0!
+    // Keep 360° sky sphere centered on camera so horizon & sky stay infinitely crisp with zero parallax distortion
     if (this.arenaRig?.skyGroup) {
-      this.arenaRig.skyGroup.position.set(this.camera.position.x, 0, this.camera.position.z);
+      this.arenaRig.skyGroup.position.copy(this.camera.position);
     }
 
     // Sync Web Audio 3D Spatial AudioListener with exact camera world position & forward/up vectors!
@@ -6286,7 +5710,6 @@ export class PaintballEngine {
       leanDir: this.leanAmount,
       isAiming: this.isPlayerAiming(),
       isCrouching: human ? human.crouching : false,
-      pointerLocked: this.pointerLocked,
       enemyOnCrosshair: this.enemyOnCrosshair,
       hitMarkerActive: this.hitMarkerTimer > 0,
       hitMarkerElim: this.hitMarkerElim,
@@ -6302,10 +5725,6 @@ export class PaintballEngine {
       boatIntroProgress: this.boatIntroProgress,
       boatIntroTitle: this.boatIntroTitle,
       boatIntroSubtitle: this.boatIntroSubtitle,
-      glbStatus: this.arena.id === 'uludag_glb' ? this.glbStatus : 'idle',
-      spzStatus: this.arena.id === 'uludag_glb' ? this.spzStatus : 'idle',
-      uludagLoadProgress: this.arena.id === 'uludag_glb' ? this.getCombinedUludagProgress() : 0,
-      uludagLoadLabel: this.arena.id === 'uludag_glb' ? this.uludagLoadLabel : null,
     });
   }
 }
