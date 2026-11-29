@@ -25,19 +25,17 @@ import {
 import { AkdamarBoatIntro } from './akdamarBoatIntro';
 import { paintballAudio } from './audio';
 import {
-  GlbArenaLoadResult,
-  GlbSpatialCollider,
-  loadGlbArenaFromBytes,
-} from './glbArenaCollider';
+  LightweightUludagArenaResult,
+  UludagLightweightCollider,
+  createLightweightUludagArena,
+} from './uludagLightCollider';
 import {
   SpzArenaLoadResult,
   createSpzArenaVisual,
   mergeLocalSpzFiles,
 } from './spzArenaLoader';
 import {
-  CACHE_KEY_GLB,
   CACHE_KEY_SPZ,
-  loadCachedOrFetchGlbBytes,
   loadCachedOrFetchSpzBytes,
   writeCachedAssetBytes,
 } from './uludagAssetCache';
@@ -580,18 +578,15 @@ export class PaintballEngine {
   private playerGroundY = new Map<string, number>();
   private botDropY = new Map<string, number>();
   private botVelY = new Map<string, number>();
-  private glbArenaResult: GlbArenaLoadResult | null = null;
-  private glbCollider: GlbSpatialCollider | null = null;
+  private glbArenaResult: LightweightUludagArenaResult | null = null;
+  private glbCollider: UludagLightweightCollider | null = null;
   private glbStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
-  private glbLoadToken = 0;
-  private glbCustomBytes: Uint8Array | null = null;
   private sparkRenderer: SparkRenderer | null = null;
   private spzArenaResult: SpzArenaLoadResult | null = null;
   private spzStatus: 'idle' | 'loading' | 'ready' | 'missing' = 'idle';
   private spzLoadToken = 0;
   private spzCustomBytes: Uint8Array | null = null;
   private spzLoadPct = 0;
-  private glbLoadPct = 0;
   private uludagLoadLabel: string | null = null;
   private lastEmittedLoadPct = -1;
   private lastEmittedLoadLabel: string | null = null;
@@ -1246,7 +1241,6 @@ export class PaintballEngine {
   }
 
   private clearGlbArena(): void {
-    this.glbLoadToken++;
     this.spzLoadToken++;
     if (this.uludagAbortController) {
       this.uludagAbortController.abort();
@@ -1272,22 +1266,17 @@ export class PaintballEngine {
     }
     this.spzStatus = 'idle';
     this.spzLoadPct = 0;
-    this.glbLoadPct = 0;
     this.uludagLoadLabel = null;
     this.lastEmittedLoadPct = -1;
     this.lastEmittedLoadLabel = null;
   }
 
   private getCombinedUludagProgress(): number {
-    return Math.max(0, Math.min(100, Math.round(this.spzLoadPct * 0.7 + this.glbLoadPct * 0.3)));
+    return Math.max(0, Math.min(100, Math.round(this.spzLoadPct)));
   }
 
-  private updateUludagProgress(layer: 'spz' | 'glb', pct: number, label: string): void {
-    if (layer === 'spz') {
-      this.spzLoadPct = Math.max(0, Math.min(100, pct));
-    } else {
-      this.glbLoadPct = Math.max(0, Math.min(100, pct));
-    }
+  private updateUludagProgress(pct: number, label: string): void {
+    this.spzLoadPct = Math.max(0, Math.min(100, pct));
     this.uludagLoadLabel = label;
     const combined = this.getCombinedUludagProgress();
     if (combined !== this.lastEmittedLoadPct || label !== this.lastEmittedLoadLabel) {
@@ -1297,47 +1286,22 @@ export class PaintballEngine {
     }
   }
 
-  public loadCustomGlbFile(file: File): void {
-    const prevArenaId = this.arena.id;
-    this.glbStatus = 'loading';
-    this.updateUludagProgress('glb', 10, 'Seçilen mesh.glb okunuyor...');
-
-    file
-      .arrayBuffer()
-      .then(async (buf) => {
-        if (this.destroyed) return;
-        const bytes = new Uint8Array(buf);
-        this.glbCustomBytes = bytes;
-        this.updateUludagProgress('glb', 70, 'mesh.glb önbelleğe kaydediliyor...');
-        await writeCachedAssetBytes(CACHE_KEY_GLB, bytes);
-        if (this.destroyed) return;
-        if (prevArenaId !== 'uludag_glb') {
-          this.arena = ARENAS.uludag_glb;
-          this.buildArenaScene();
-          this.setupMatchEntities(this.gameState === 'PLAYING');
-          this.emitHud(true);
-        } else {
-          this.loadGlbCollisionOnly(this.renderer.capabilities.getMaxAnisotropy());
-        }
-      })
-      .catch(() => {
-        if (this.destroyed) return;
-        this.glbStatus = 'missing';
-        this.emitHud(true);
-      });
+  public loadCustomGlbFile(_file: File): void {
+    // High-poly mesh.glb collision parsing is intentionally removed for instant tablet performance;
+    // Uludağ 3D now uses the instant lightweight Box3/Cylinder + ground Plane collision system.
   }
 
   public loadCustomSpzFiles(files: File[]): void {
     if (!files || files.length === 0) return;
     const prevArenaId = this.arena.id;
     this.spzStatus = 'loading';
-    this.updateUludagProgress('spz', 15, 'Seçilen .spz parçaları birleştiriliyor...');
+    this.updateUludagProgress(15, 'Seçilen .spz parçaları birleştiriliyor...');
 
     mergeLocalSpzFiles(files)
       .then(async (merged) => {
         if (this.destroyed) return;
         this.spzCustomBytes = merged;
-        this.updateUludagProgress('spz', 75, 'SPZ önbelleğe kaydediliyor...');
+        this.updateUludagProgress(75, 'SPZ önbelleğe kaydediliyor...');
         await writeCachedAssetBytes(CACHE_KEY_SPZ, merged);
         if (this.destroyed) return;
         if (prevArenaId !== 'uludag_glb') {
@@ -1360,7 +1324,7 @@ export class PaintballEngine {
     const token = ++this.spzLoadToken;
     this.spzStatus = 'loading';
     const signal = this.uludagAbortController?.signal;
-    this.updateUludagProgress('spz', 3, 'SPZ görsel katmanı hazırlanıyor...');
+    this.updateUludagProgress(4, 'Uludağ 3D (SPZ) hazırlanıyor...');
 
     if (this.spzArenaResult) {
       this.scene.remove(this.spzArenaResult.rootGroup);
@@ -1372,7 +1336,7 @@ export class PaintballEngine {
       ? Promise.resolve(this.spzCustomBytes)
       : loadCachedOrFetchSpzBytes((pct, label) => {
           if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') return;
-          this.updateUludagProgress('spz', Math.min(92, pct), label);
+          this.updateUludagProgress(Math.min(92, pct), label);
         }, signal);
 
     bytesPromise
@@ -1380,7 +1344,7 @@ export class PaintballEngine {
         if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
           return;
         }
-        this.updateUludagProgress('spz', 95, 'Spark.js 3D kar sahnesi işleniyor...');
+        this.updateUludagProgress(95, 'Spark.js 3D sahnesi yükleniyor...');
         if (!this.sparkRenderer) {
           this.sparkRenderer = new SparkRenderer({
             renderer: this.renderer,
@@ -1393,27 +1357,20 @@ export class PaintballEngine {
           this.scene.add(this.sparkRenderer);
         }
 
-        const spzRes = await createSpzArenaVisual(
-          mergedBytes,
-          this.glbArenaResult?.alignedTransform ?? null
-        );
+        const spzRes = await createSpzArenaVisual(mergedBytes, null);
         if (this.destroyed || token !== this.spzLoadToken || this.arena.id !== 'uludag_glb') {
           spzRes.dispose();
           return;
         }
 
         this.spzArenaResult = spzRes;
-        this.spzStatus = 'ready';
         this.scene.add(spzRes.rootGroup);
         spzRes.rootGroup.updateMatrixWorld(true);
 
-        // Lock SPZ visual layer to exact mesh.glb transform and keep mesh.glb invisible (visible = false) as solid collision layer
-        if (this.glbArenaResult) {
-          spzRes.syncTransform(this.glbArenaResult.alignedTransform);
-          this.glbArenaResult.setMeshVisibility(false);
-        }
-
-        this.updateUludagProgress('spz', 100, 'Uludağ 3D SPZ sahnesi hazır');
+        // SPZ is on-screen and lightweight Box3/Cylinder + Plane physics are already active -> immediately 100% READY!
+        this.spzStatus = 'ready';
+        this.glbStatus = 'ready';
+        this.updateUludagProgress(100, 'Uludağ 3D (SPZ) hazır');
         this.emitHud(true);
       })
       .catch(() => {
@@ -1421,169 +1378,33 @@ export class PaintballEngine {
           return;
         }
         this.spzStatus = 'missing';
-        // If SPZ parts are unavailable, keep mesh.glb visible as fallback until user selects .spz parts
-        if (this.glbArenaResult) {
-          this.glbArenaResult.setMeshVisibility(true);
-        }
         this.emitHud(true);
       });
   }
 
-  private loadGlbForCurrentArena(anisotropy: number): void {
+  private loadGlbForCurrentArena(_anisotropy: number): void {
     if (this.uludagAbortController) {
       this.uludagAbortController.abort();
     }
     this.uludagAbortController = new AbortController();
     this.spzLoadPct = 0;
-    this.glbLoadPct = 0;
     this.lastEmittedLoadPct = -1;
     this.lastEmittedLoadLabel = null;
 
-    // Load crystal-clear 3-part SPZ visual layer via Spark.js concurrently with mesh.glb physical collision layer
+    // 1. Mount ultra-lightweight invisible Box3/Cylinder + Ground Plane physics instantly (<0.5ms, zero CPU lock!)
+    const lightRes = createLightweightUludagArena();
+    this.glbArenaResult = lightRes;
+    this.glbCollider = lightRes.collider;
+    this.glbStatus = 'ready';
+    this.scene.add(lightRes.model);
+    this.arena = {
+      ...ARENAS.uludag_glb,
+      bunkers: lightRes.bunkers,
+      powerUpSpawns: lightRes.powerUpSpawns,
+    };
+
+    // 2. Load ONLY kar_arenasi.spz.part1-3 via Spark.js — as soon as it attaches, progress jumps to 100%!
     this.loadSpzForCurrentArena();
-    this.loadGlbCollisionOnly(anisotropy);
-  }
-
-  private loadGlbCollisionOnly(anisotropy: number): void {
-    const token = ++this.glbLoadToken;
-    this.glbStatus = 'loading';
-    const signal = this.uludagAbortController?.signal;
-    this.updateUludagProgress('glb', 4, 'mesh.glb çarpışma katmanı hazırlanıyor...');
-
-    if (this.glbArenaResult) {
-      this.scene.remove(this.glbArenaResult.model);
-      this.glbArenaResult.dispose();
-      this.glbArenaResult = null;
-      this.glbCollider = null;
-    }
-
-    const bytesPromise = this.glbCustomBytes
-      ? Promise.resolve(this.glbCustomBytes)
-      : loadCachedOrFetchGlbBytes((pct, label) => {
-          if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') return;
-          this.updateUludagProgress('glb', Math.min(90, pct), label);
-        }, signal);
-
-    bytesPromise
-      .then(async (glbBytes) => {
-        if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') {
-          return null;
-        }
-        this.updateUludagProgress('glb', 94, 'Fiziksel çarpışma ağı oluşturuluyor...');
-        return await loadGlbArenaFromBytes(glbBytes, anisotropy);
-      })
-      .then((res) => {
-        if (!res) return;
-        if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') {
-          res.dispose();
-          return;
-        }
-        this.glbArenaResult = res;
-        this.glbCollider = res.collider;
-        this.glbStatus = 'ready';
-        this.scene.add(res.model);
-
-        // Keep mesh.glb invisible (visible = false) whenever SPZ visual layer is active or loading;
-        // sync SPZ to exact same position, rotation, and scale so visuals and solid physics match 1:1
-        const hideCollisionMesh = this.spzStatus === 'ready' || this.spzStatus === 'loading';
-        res.setMeshVisibility(!hideCollisionMesh);
-        if (this.spzArenaResult) {
-          this.spzArenaResult.syncTransform(res.alignedTransform);
-        }
-        res.model.updateMatrixWorld(true);
-        this.updateUludagProgress('glb', 100, 'Çarpışma katmanı hazır');
-
-        // Bind extracted cover bunkers & walkable spawns directly into the active arena instance
-        this.arena = {
-          ...ARENAS.uludag_glb,
-          bunkers: res.bunkers,
-          powerUpSpawns: res.powerUpSpawns.length > 0 ? res.powerUpSpawns : ARENAS.uludag_glb.powerUpSpawns,
-        };
-
-        // Raycast from sky downward onto invisible mesh.glb upper snow surface and spawn every player & bot at topSnowY + 1.8
-        const spawnClearanceY = 1.8;
-        const bluePlayers = this.players.filter((pl) => pl.team === 'blue');
-        const redPlayers = this.players.filter((pl) => pl.team === 'red');
-        const startYaw = res.playerStartYaw;
-        bluePlayers.forEach((pl, idx) => {
-          const sp = res.blueSpawns[idx % res.blueSpawns.length];
-          if (sp) {
-            pl.spawnX = sp.x;
-            pl.spawnY = sp.y;
-            pl.x = sp.x;
-            pl.y = sp.y;
-            pl.aimAngle = -Math.PI * 0.5;
-            const wx = toWorldX(pl.x);
-            const wz = toWorldZ(pl.y);
-            const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
-            this.playerGroundY.set(pl.id, topSnowY);
-            if (pl.isHuman) {
-              this.yaw = startYaw;
-              this.pitch = 0;
-              this.targetYaw = startYaw;
-              this.targetPitch = 0;
-              this.prevCameraYaw = startYaw;
-              this.prevCameraPitch = 0;
-              this.currentEyeHeight = 1.8;
-              this.playerJumpY = spawnClearanceY;
-              this.playerVelY = 0;
-            } else {
-              this.botDropY.set(pl.id, spawnClearanceY);
-              this.botVelY.set(pl.id, 0);
-            }
-            const rig = this.characterRigs.get(pl.id);
-            if (rig) rig.root.position.set(wx, topSnowY + spawnClearanceY, wz);
-          }
-        });
-        redPlayers.forEach((pl, idx) => {
-          const sp = res.redSpawns[idx % res.redSpawns.length];
-          if (sp) {
-            pl.spawnX = sp.x;
-            pl.spawnY = sp.y;
-            pl.x = sp.x;
-            pl.y = sp.y;
-            pl.aimAngle = Math.PI * 0.5;
-            const wx = toWorldX(pl.x);
-            const wz = toWorldZ(pl.y);
-            const topSnowY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
-            this.playerGroundY.set(pl.id, topSnowY);
-            this.botDropY.set(pl.id, spawnClearanceY);
-            this.botVelY.set(pl.id, 0);
-            const rig = this.characterRigs.get(pl.id);
-            if (rig) rig.root.position.set(wx, topSnowY + spawnClearanceY, wz);
-          }
-        });
-
-        // Re-ground power-up items on the upper GLB snow surface via Raycaster
-        this.powerUps.forEach((item, idx) => {
-          const pt = this.arena.powerUpSpawns[idx % this.arena.powerUpSpawns.length];
-          if (pt) {
-            item.x = pt.x;
-            item.y = pt.y;
-            const wx = toWorldX(pt.x);
-            const wz = toWorldZ(pt.y);
-            const gY = res.collider.raycastTopGroundY(wx, wz) ?? 0;
-            const rig = this.powerUpRigs.get(item.id);
-            if (rig) rig.group.position.set(wx, gY, wz);
-          }
-        });
-
-        // Immediately send bots behind real GLB bunkers & cover formations
-        for (const pl of this.players) {
-          if (!pl.isHuman) {
-            this.assignInitialCover(pl);
-          }
-        }
-
-        this.emitHud(true);
-      })
-      .catch(() => {
-        if (this.destroyed || token !== this.glbLoadToken || this.arena.id !== 'uludag_glb') {
-          return;
-        }
-        this.glbStatus = 'missing';
-        this.emitHud(true);
-      });
   }
 
   private buildArenaScene(): void {

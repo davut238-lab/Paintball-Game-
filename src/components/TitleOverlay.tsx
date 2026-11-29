@@ -35,7 +35,6 @@ interface TitleOverlayProps {
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   initialView,
   arenaId,
-  glbStatus = 'idle',
   spzStatus = 'idle',
   uludagLoadProgress = 0,
   uludagLoadLabel = null,
@@ -43,7 +42,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   muted,
   onSelectArena,
   onStartMatch,
-  onLoadGlbFile,
   onLoadSpzFiles,
   onBuyUpgrade,
   onSelectOrBuySkin,
@@ -52,7 +50,6 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 }) => {
   const [view, setView] = useState<MenuView>(initialView);
   const [shopTab, setShopTab] = useState<'upgrades' | 'skins' | 'weapons'>('upgrades');
-  const glbInputRef = useRef<HTMLInputElement | null>(null);
   const spzInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeArena = ARENA_LIST.find((a) => a.id === arenaId) ?? ARENA_LIST[0];
@@ -182,7 +179,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   {
                     id: 'uludag_glb' as ArenaId,
                     title: 'Uludağ 3D (SPZ)',
-                    meta: 'Spark.js .spz + gizli mesh.glb',
+                    meta: 'Spark.js 3D · Hızlı Arena',
                     image: '/assets/aistudio/uludag_sahne.jpg',
                     fallbackBg: 'from-indigo-950 via-sky-900 to-slate-900',
                   },
@@ -235,11 +232,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               })}
             </div>
 
-            {arenaId === 'uludag_glb' && (spzStatus === 'loading' || glbStatus === 'loading') && (
+            {arenaId === 'uludag_glb' && spzStatus === 'loading' && (
               <div className="mt-2 rounded-lg border border-sky-400/35 bg-sky-950/60 px-3.5 py-2.5 text-left">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-sky-100 font-medium truncate">
-                    {uludagLoadLabel || 'Uludağ 3D haritası indiriliyor...'}
+                    {uludagLoadLabel || 'Uludağ 3D (SPZ) yükleniyor...'}
                   </span>
                   <span className="font-mono-num shrink-0 font-bold text-sky-300">
                     %{Math.max(0, Math.min(100, Math.round(uludagLoadProgress)))}
@@ -254,26 +251,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </div>
             )}
 
-            {arenaId === 'uludag_glb' && (spzStatus === 'missing' || glbStatus === 'missing') && (
+            {arenaId === 'uludag_glb' && spzStatus === 'missing' && (
               <div className="mt-2 flex flex-col sm:flex-row items-center justify-between gap-2 rounded-lg border border-amber-400/35 bg-amber-950/45 px-3 py-2 text-left text-xs text-amber-100">
                 <span className="leading-snug">
-                  {spzStatus === 'missing' && glbStatus === 'missing' ? (
-                    <>
-                      <span className="font-semibold text-amber-300">kar_arenasi.spz.part1-3</span> ve{' '}
-                      <span className="font-semibold text-amber-300">mesh.glb</span> indirilemedi.
-                      Cihazınızdan seçip önbelleğe kaydedebilirsiniz.
-                    </>
-                  ) : spzStatus === 'missing' ? (
-                    <>
-                      <span className="font-semibold text-amber-300">kar_arenasi.spz.part1-3</span> indirilemedi.
-                      3 parçayı cihazınızdan seçebilirsiniz.
-                    </>
-                  ) : (
-                    <>
-                      <span className="font-semibold text-amber-300">mesh.glb</span> indirilemedi.
-                      Cihazınızdan seçebilirsiniz.
-                    </>
-                  )}
+                  <span className="font-semibold text-amber-300">kar_arenasi.spz.part1-3</span> indirilemedi.
+                  3 parçayı cihazınızdan seçip önbelleğe kaydedebilirsiniz.
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <input
@@ -292,50 +274,18 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                       e.currentTarget.value = '';
                     }}
                   />
-                  <input
-                    ref={glbInputRef}
-                    type="file"
-                    accept=".glb,.gltf"
-                    className="hidden"
+                  <button
+                    type="button"
                     onClick={(e) => {
-                      e.stopPropagation();
-                    }}
-                    onChange={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      const f = e.target.files?.[0];
-                      if (f) onLoadGlbFile(f);
-                      e.currentTarget.value = '';
+                      spzInputRef.current?.click();
                     }}
-                  />
-                  {spzStatus === 'missing' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        spzInputRef.current?.click();
-                      }}
-                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-sky-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-sky-300 cursor-pointer"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>.spz Parçaları Seç</span>
-                    </button>
-                  )}
-                  {glbStatus === 'missing' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        glbInputRef.current?.click();
-                      }}
-                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>mesh.glb Seç</span>
-                    </button>
-                  )}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-sky-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition-colors hover:bg-sky-300 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>.spz Parçaları Seç</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -351,10 +301,17 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           <div className="mx-auto flex w-full max-w-md flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
             <button
               type="button"
+              disabled={arenaId === 'uludag_glb' && spzStatus === 'loading'}
               onClick={() => onStartMatch(arenaId)}
-              className="min-h-[52px] flex-1 rounded-xl bg-sky-500 px-8 py-3 font-display text-3xl font-extrabold tracking-wide text-slate-950 transition-transform duration-150 hover:bg-sky-400 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+              className={`min-h-[52px] flex-1 rounded-xl px-8 py-3 font-display text-3xl font-extrabold tracking-wide transition-transform duration-150 whitespace-nowrap ${
+                arenaId === 'uludag_glb' && spzStatus === 'loading'
+                  ? 'bg-sky-500/45 text-slate-950/75 cursor-wait'
+                  : 'bg-sky-500 text-slate-950 hover:bg-sky-400 active:scale-[0.98] cursor-pointer'
+              }`}
             >
-              OYNA
+              {arenaId === 'uludag_glb' && spzStatus === 'loading'
+                ? `YÜKLENİYOR... %${Math.max(0, Math.min(100, Math.round(uludagLoadProgress)))}`
+                : 'OYNA'}
             </button>
           </div>
 

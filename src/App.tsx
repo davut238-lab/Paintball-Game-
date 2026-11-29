@@ -177,13 +177,14 @@ export default function App() {
       const tag = document.activeElement?.tagName;
       if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'LABEL') return;
       if (hud.gameState === 'TITLE_MENU') {
+        if (selectedArenaId === 'uludag_glb' && hud.spzStatus === 'loading') return;
         e.preventDefault();
         handleStartMatch(selectedArenaId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, selectedArenaId, handleStartMatch]);
+  }, [hud.gameState, hud.spzStatus, selectedArenaId, handleStartMatch]);
 
   const handleToggleMute = useCallback(() => {
     setMuted(paintballAudio.toggleMute());

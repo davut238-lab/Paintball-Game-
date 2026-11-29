@@ -146,7 +146,8 @@ export async function createSpzArenaVisual(
   if (alignTo) {
     applyTransform(alignTo);
   } else {
-    // Standalone alignment mirroring loadGlbArena 4x scale & native Atlas orientation (rotationY = 0)
+    // Standalone 4x alignment preserving native Atlas orientation (rotationY = 0)
+    // and estimating central snow floor Y via an instant (<0.5ms) 256-splat strided sample
     const rawBox = splatMesh.getBoundingBox(true);
     const rawSize = new THREE.Vector3();
     const rawCenter = new THREE.Vector3();
@@ -158,9 +159,43 @@ export async function createSpzArenaVisual(
     const targetHorizMeters = WORLD_WIDTH * WORLD_SCALE * 0.96 * 1.5 * 4.0;
     const uniformScale = targetHorizMeters / maxHoriz;
 
+    let floorRawY = rawBox.min.y + rawSize.y * 0.25;
+    try {
+      const packed = (
+        splatMesh as unknown as {
+          packedSplats?: {
+            numSplats?: number;
+            getSplat?: (idx: number) => { center?: { x: number; y: number; z: number } };
+          };
+        }
+      ).packedSplats;
+      const numSplats = packed?.numSplats ?? 0;
+      if (packed?.getSplat && numSplats > 64) {
+        const sampleCount = Math.min(256, numSplats);
+        const stride = Math.max(1, Math.floor(numSplats / sampleCount));
+        const halfCoreX = rawSize.x * 0.28;
+        const halfCoreZ = rawSize.z * 0.28;
+        const ySamples: number[] = [];
+        for (let i = 0; i < numSplats; i += stride) {
+          const sp = packed.getSplat(i);
+          const c = sp?.center;
+          if (!c || !Number.isFinite(c.y)) continue;
+          if (Math.abs(c.x - rawCenter.x) <= halfCoreX && Math.abs(c.z - rawCenter.z) <= halfCoreZ) {
+            ySamples.push(c.y);
+          }
+        }
+        if (ySamples.length >= 12) {
+          ySamples.sort((a, bVal) => a - bVal);
+          floorRawY = ySamples[Math.floor(ySamples.length * 0.2)];
+        }
+      }
+    } catch {
+      // Fall back safely to bounding-box floor estimate
+    }
+
     const fallbackPos = new THREE.Vector3(
       -rawCenter.x * uniformScale,
-      -rawBox.min.y * uniformScale,
+      -floorRawY * uniformScale,
       -rawCenter.z * uniformScale
     );
     applyTransform({
