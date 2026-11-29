@@ -11,14 +11,28 @@ import {
   getUpgradeCost,
 } from './game/arenas';
 import { paintballAudio } from './game/audio';
+import { TOURNAMENT_CUPS } from './game/botProfiles';
 import { PaintballEngine } from './game/engine';
-import { loadProfile, saveProfile } from './game/storage';
+import { OnlineLobbyClient } from './game/onlineClient';
+import {
+  loadBotDifficulty,
+  loadProfile,
+  loadTournamentState,
+  saveBotDifficulty,
+  saveProfile,
+  saveTournamentState,
+} from './game/storage';
 import {
   ArenaId,
+  BotDifficulty,
+  GameMode,
   HudSnapshot,
   MatchSummary,
+  OnlineRoomState,
   PaintSkinId,
   PlayerProfile,
+  TournamentState,
+  TournamentTier,
   UpgradeLevels,
   WeaponId,
 } from './game/types';
@@ -26,6 +40,14 @@ import {
 const INITIAL_HUD: HudSnapshot = {
   gameState: 'TITLE_MENU',
   arenaId: 'akdamar_van',
+  gameMode: 'quick',
+  botDifficulty: 'amateur',
+  activeWeaponId: 'standard',
+  playerTeam: 'blue',
+  onlineHumanCount: 1,
+  onlineBotCount: 7,
+  tournamentRoundLabel: null,
+  backfillNotice: null,
   blueScore: 0,
   redScore: 0,
   targetScore: 25,
@@ -69,15 +91,49 @@ const INITIAL_HUD: HudSnapshot = {
   matchSummary: null,
 };
 
+function useOnlineStatus(): boolean {
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+  return online;
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PaintballEngine | null>(null);
+  const onlineClientRef = useRef<OnlineLobbyClient | null>(null);
 
+  const isOnline = useOnlineStatus();
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [selectedArenaId, setSelectedArenaId] = useState<ArenaId>('akdamar_van');
   const [menuInitialView, setMenuInitialView] = useState<MenuView>('main');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [muted, setMuted] = useState<boolean>(() => paintballAudio.isMuted());
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>(() => loadBotDifficulty());
+  const [tournamentState, setTournamentState] = useState<TournamentState | null>(() =>
+    loadTournamentState()
+  );
+  const [activeMode, setActiveMode] = useState<GameMode>('quick');
+  const [trialWeaponId, setTrialWeaponId] = useState<WeaponId>('standard');
+
+  // Online Hybrid Lobby state
+  const [onlineStatus, setOnlineStatus] = useState<
+    'idle' | 'connecting' | 'lobby' | 'playing' | 'error'
+  >('idle');
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoomState | null>(null);
+  const [onlineLocalSlotId, setOnlineLocalSlotId] = useState<string | null>(null);
+
   const [lookSensitivity, setLookSensitivity] = useState<number>(() => {
     try {
       const saved = window.localStorage.getItem('paintball_arena_sens');
@@ -87,11 +143,36 @@ export default function App() {
       return 1.0;
     }
   });
+  const [gameSpeed, setGameSpeed] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem('paintball_arena_speed');
+      const parsed = saved ? parseFloat(saved) : 1.0;
+      return Number.isFinite(parsed) && parsed >= 0.7 && parsed <= 1.4 ? parsed : 1.0;
+    } catch {
+      return 1.0;
+    }
+  });
+  const [autoFire, setAutoFire] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('paintball_arena_autofire');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
   const sensRef = useRef(lookSensitivity);
   sensRef.current = lookSensitivity;
+  const speedRef = useRef(gameSpeed);
+  speedRef.current = gameSpeed;
+  const autoFireRef = useRef(autoFire);
+  autoFireRef.current = autoFire;
+  const botDiffRef = useRef(botDifficulty);
+  botDiffRef.current = botDifficulty;
+  const tournamentRef = useRef(tournamentState);
+  tournamentRef.current = tournamentState;
 
   const updateProfile = useCallback((updater: (prev: PlayerProfile) => PlayerProfile) => {
     setProfile((prev) => {
@@ -102,26 +183,72 @@ export default function App() {
     });
   }, []);
 
+  const updateTournament = useCallback((next: TournamentState | null) => {
+    setTournamentState(next);
+    saveTournamentState(next);
+  }, []);
+
   const handleMatchComplete = useCallback(
     (summary: MatchSummary) => {
+      const playerWon = summary.winner === summary.playerTeam;
+      const wonCupTier =
+        summary.gameMode === 'tournament' &&
+        summary.tournamentTier &&
+        summary.tournamentRoundIndex === 2 &&
+        playerWon
+          ? summary.tournamentTier
+          : null;
+
       updateProfile((prev) => {
         const completed =
-          summary.winner === 'blue' && !prev.completedArenas.includes(summary.arenaId)
+          playerWon && !prev.completedArenas.includes(summary.arenaId)
             ? [...prev.completedArenas, summary.arenaId]
             : prev.completedArenas;
+        const nextTrophies = wonCupTier
+          ? {
+              ...prev.trophies,
+              [wonCupTier]: (prev.trophies[wonCupTier] ?? 0) + 1,
+            }
+          : prev.trophies;
         return {
           ...prev,
           gold: prev.gold + summary.goldEarned,
           completedArenas: completed,
           totalEliminations: prev.totalEliminations + summary.playerEliminations,
-          matchesWon: prev.matchesWon + (summary.winner === 'blue' ? 1 : 0),
+          matchesWon: prev.matchesWon + (playerWon ? 1 : 0),
+          trophies: nextTrophies,
         };
       });
+
+      if (summary.gameMode === 'tournament' && summary.tournamentTier !== undefined) {
+        const rIdx = summary.tournamentRoundIndex ?? 0;
+        if (playerWon) {
+          if (rIdx < 2) {
+            updateTournament({
+              tier: summary.tournamentTier,
+              roundIndex: rIdx + 1,
+              status: 'in_progress',
+            });
+          } else {
+            updateTournament({
+              tier: summary.tournamentTier,
+              roundIndex: 2,
+              status: 'won',
+            });
+          }
+        } else {
+          updateTournament({
+            tier: summary.tournamentTier,
+            roundIndex: rIdx,
+            status: 'eliminated',
+          });
+        }
+      }
     },
-    [updateProfile]
+    [updateProfile, updateTournament]
   );
 
-  // Mount unified Three.js 3D FPS engine once (for Akdamar Adası, Uludağ, and all other 3D arenas)
+  // Mount unified Three.js 3D FPS engine once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -136,9 +263,56 @@ export default function App() {
       handleMatchComplete
     );
     engine.setLookSensitivity(sensRef.current);
+    engine.setGameSpeed(speedRef.current);
+    engine.setAutoFire(autoFireRef.current);
+    engine.setBotDifficulty(botDiffRef.current);
+    engine.setOnlineHandlers({
+      onLocalState: (state) => onlineClientRef.current?.sendPlayerState(state),
+      onLocalFire: (fire) => onlineClientRef.current?.sendPlayerFire(fire),
+      onScoreSync: (b, r, clk) => onlineClientRef.current?.sendScoreSync(b, r, clk),
+    });
     engineRef.current = engine;
 
+    const client = new OnlineLobbyClient({
+      onStatusChange: (status, errMsg) => {
+        setOnlineStatus(status);
+        setOnlineError(errMsg ?? null);
+      },
+      onRoomUpdate: (room, localSlotId) => {
+        setOnlineRoom(room);
+        setOnlineLocalSlotId(localSlotId);
+      },
+      onMatchStart: (room, localSlotId) => {
+        setActiveMode('online_hybrid');
+        setSelectedArenaId(room.arenaId);
+        engineRef.current?.startMatch(room.arenaId, {
+          mode: 'online_hybrid',
+          botDifficulty: room.botDifficulty,
+          onlineSlots: room.slots,
+          localSlotId,
+          initialBlueScore: room.blueScore,
+          initialRedScore: room.redScore,
+          initialClockSec: room.matchClockSec,
+        });
+      },
+      onBackfillJoin: (slot, replacedBotName) => {
+        engineRef.current?.applyRemoteBackfillJoin(slot, replacedBotName);
+      },
+      onBackfillLeave: (slot, departedName) => {
+        engineRef.current?.applyRemoteBackfillLeave(slot, departedName);
+      },
+      onRemoteState: (msg) => {
+        engineRef.current?.applyRemotePlayerState(msg);
+      },
+      onRemoteFire: (msg) => {
+        engineRef.current?.applyRemotePlayerFire(msg);
+      },
+    });
+    onlineClientRef.current = client;
+
     return () => {
+      client.disconnect();
+      onlineClientRef.current = null;
       engine.destroy();
       engineRef.current = null;
     };
@@ -149,30 +323,164 @@ export default function App() {
     engineRef.current?.setArena(id);
   }, []);
 
+  const handleChangeBotDifficulty = useCallback((diff: BotDifficulty) => {
+    setBotDifficulty(diff);
+    saveBotDifficulty(diff);
+    engineRef.current?.setBotDifficulty(diff);
+  }, []);
+
+  const handleChangePlayerName = useCallback(
+    (name: string) => {
+      updateProfile((prev) => ({
+        ...prev,
+        playerName: name.slice(0, 18),
+      }));
+    },
+    [updateProfile]
+  );
+
   const handleStartMatch = useCallback(
     (id?: ArenaId) => {
       paintballAudio.unlock();
+      onlineClientRef.current?.disconnect();
+      setOnlineStatus('idle');
+      setOnlineRoom(null);
       const target = id ?? selectedArenaId;
       setSelectedArenaId(target);
-      engineRef.current?.startMatch(target);
+      setActiveMode('quick');
+      engineRef.current?.startMatch(target, {
+        mode: 'quick',
+        botDifficulty: botDiffRef.current,
+      });
     },
     [selectedArenaId]
   );
+
+  const handleStartTraining = useCallback(
+    (arenaId: ArenaId, weaponId: WeaponId, diff: BotDifficulty) => {
+      paintballAudio.unlock();
+      onlineClientRef.current?.disconnect();
+      setOnlineStatus('idle');
+      setOnlineRoom(null);
+      setSelectedArenaId(arenaId);
+      setBotDifficulty(diff);
+      saveBotDifficulty(diff);
+      setTrialWeaponId(weaponId);
+      setActiveMode('training');
+      engineRef.current?.startMatch(arenaId, {
+        mode: 'training',
+        botDifficulty: diff,
+        trialWeaponId: weaponId,
+      });
+    },
+    []
+  );
+
+  const handleSelectTrialWeapon = useCallback((weaponId: WeaponId) => {
+    setTrialWeaponId(weaponId);
+    engineRef.current?.setTrialWeapon(weaponId);
+  }, []);
+
+  const handleStartTournament = useCallback(
+    (tier: TournamentTier, resumeExisting: boolean) => {
+      paintballAudio.unlock();
+      onlineClientRef.current?.disconnect();
+      setOnlineStatus('idle');
+      setOnlineRoom(null);
+
+      const cup = TOURNAMENT_CUPS[tier];
+      const existing = tournamentRef.current;
+      const roundIdx =
+        resumeExisting && existing && existing.tier === tier && existing.status === 'in_progress'
+          ? existing.roundIndex
+          : 0;
+      const nextState: TournamentState = {
+        tier,
+        roundIndex: roundIdx,
+        status: 'in_progress',
+      };
+      updateTournament(nextState);
+      const roundArena = cup.arenas[roundIdx];
+      setSelectedArenaId(roundArena);
+      setActiveMode('tournament');
+      engineRef.current?.startMatch(roundArena, {
+        mode: 'tournament',
+        botDifficulty: cup.difficulty,
+        tournamentTier: tier,
+        tournamentRoundIndex: roundIdx,
+      });
+    },
+    [updateTournament]
+  );
+
+  const handleNextTournamentRound = useCallback(() => {
+    const cur = tournamentRef.current;
+    if (!cur || cur.status !== 'in_progress') return;
+    handleStartTournament(cur.tier, true);
+  }, [handleStartTournament]);
+
+  const handleJoinOnlineLobby = useCallback(
+    (arenaId: ArenaId) => {
+      paintballAudio.unlock();
+      setSelectedArenaId(arenaId);
+      setOnlineError(null);
+      onlineClientRef.current?.joinMatchmaking({
+        arenaId,
+        botDifficulty: botDiffRef.current,
+        playerName: profileRef.current.playerName || 'Kaptan',
+        weaponId: profileRef.current.equippedWeapon,
+        skinId: profileRef.current.equippedSkin,
+      });
+    },
+    []
+  );
+
+  const handleStartOnlineNow = useCallback(() => {
+    onlineClientRef.current?.startNow();
+  }, []);
+
+  const handleLeaveOnlineLobby = useCallback(() => {
+    onlineClientRef.current?.disconnect();
+    setOnlineStatus('idle');
+    setOnlineRoom(null);
+    setOnlineLocalSlotId(null);
+    setOnlineError(null);
+  }, []);
+
+  const handleRestartCurrent = useCallback(() => {
+    if (activeMode === 'training') {
+      handleStartTraining(selectedArenaId, trialWeaponId, botDiffRef.current);
+      return;
+    }
+    if (activeMode === 'tournament' && tournamentRef.current) {
+      handleStartTournament(tournamentRef.current.tier, false);
+      return;
+    }
+    handleStartMatch(selectedArenaId);
+  }, [activeMode, selectedArenaId, trialWeaponId, handleStartTraining, handleStartTournament, handleStartMatch]);
 
   // Quick Enter/Space start on main title menu
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Enter' && e.code !== 'Space') return;
       const tag = document.activeElement?.tagName;
-      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'LABEL') return;
-      if (hud.gameState === 'TITLE_MENU') {
+      if (
+        tag === 'BUTTON' ||
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'LABEL' ||
+        tag === 'SELECT'
+      ) {
+        return;
+      }
+      if (hud.gameState === 'TITLE_MENU' && menuInitialView === 'main') {
         e.preventDefault();
         handleStartMatch(selectedArenaId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, selectedArenaId, handleStartMatch]);
+  }, [hud.gameState, menuInitialView, selectedArenaId, handleStartMatch]);
 
   const handleToggleMute = useCallback(() => {
     setMuted(paintballAudio.toggleMute());
@@ -188,16 +496,46 @@ export default function App() {
     }
   }, []);
 
+  const handleChangeGameSpeed = useCallback((val: number) => {
+    setGameSpeed(val);
+    engineRef.current?.setGameSpeed(val);
+    try {
+      window.localStorage.setItem('paintball_arena_speed', String(val));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleAutoFire = useCallback(() => {
+    setAutoFire((prev) => {
+      const next = !prev;
+      engineRef.current?.setAutoFire(next);
+      try {
+        window.localStorage.setItem('paintball_arena_autofire', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   const handleTogglePause = useCallback(() => {
     engineRef.current?.togglePause();
   }, []);
 
   const handleReturnToTitle = useCallback(() => {
+    onlineClientRef.current?.disconnect();
+    setOnlineStatus('idle');
+    setOnlineRoom(null);
+    setOnlineLocalSlotId(null);
     setMenuInitialView('main');
     engineRef.current?.returnToTitle();
   }, []);
 
   const handleOpenShopFromEnd = useCallback(() => {
+    onlineClientRef.current?.disconnect();
+    setOnlineStatus('idle');
+    setOnlineRoom(null);
     setMenuInitialView('shop');
     engineRef.current?.returnToTitle();
   }, []);
@@ -307,7 +645,7 @@ export default function App() {
       {/* Full-Viewport 3D Three.js WebGL Mount */}
       <div ref={mountRef} className="block h-full w-full touch-none" />
 
-      {/* Main Menu, Level Selector & Shop Overlay */}
+      {/* Main Menu, Hybrid Lobby, Offline Tournament/Training, Level Selector & Shop Overlay */}
       {hud.gameState === 'TITLE_MENU' && (
         <TitleOverlay
           key={menuInitialView}
@@ -315,8 +653,22 @@ export default function App() {
           arenaId={selectedArenaId}
           profile={profile}
           muted={muted}
+          isOnline={isOnline}
+          botDifficulty={botDifficulty}
+          tournamentState={tournamentState}
+          onlineStatus={onlineStatus}
+          onlineError={onlineError}
+          onlineRoom={onlineRoom}
+          onlineLocalSlotId={onlineLocalSlotId}
           onSelectArena={handleSelectArena}
+          onChangeBotDifficulty={handleChangeBotDifficulty}
+          onChangePlayerName={handleChangePlayerName}
           onStartMatch={handleStartMatch}
+          onStartTraining={handleStartTraining}
+          onStartTournament={handleStartTournament}
+          onJoinOnlineLobby={handleJoinOnlineLobby}
+          onStartOnlineNow={handleStartOnlineNow}
+          onLeaveOnlineLobby={handleLeaveOnlineLobby}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuySkin={handleSelectOrBuySkin}
           onSelectOrBuyWeapon={handleSelectOrBuyWeapon}
@@ -343,12 +695,14 @@ export default function App() {
               playerAlive={hud.playerAlive}
               isAiming={hud.isAiming}
               isCrouching={hud.isCrouching}
+              autoFire={autoFire}
               onMoveJoystick={handleMoveJoystick}
               onLookDelta={handleLookDelta}
               onTouchFire={handleTouchFire}
               onStageTapAim={handleStageTapAim}
               onToggleAds={handleToggleAds}
               onToggleCrouch={handleToggleCrouch}
+              onToggleAutoFire={handleToggleAutoFire}
               onReload={handleTouchReload}
               onSlide={handleTouchSlide}
             />
@@ -360,10 +714,18 @@ export default function App() {
       <MatchModal
         hud={hud}
         lookSensitivity={lookSensitivity}
+        gameSpeed={gameSpeed}
+        autoFire={autoFire}
+        botDifficulty={botDifficulty}
         onChangeSensitivity={handleChangeSensitivity}
+        onChangeGameSpeed={handleChangeGameSpeed}
+        onToggleAutoFire={handleToggleAutoFire}
+        onChangeBotDifficulty={handleChangeBotDifficulty}
+        onSelectTrialWeapon={handleSelectTrialWeapon}
         onResume={handleTogglePause}
-        onRestart={() => handleStartMatch(selectedArenaId)}
+        onRestart={handleRestartCurrent}
         onNextArena={(nextId) => handleStartMatch(nextId)}
+        onNextTournamentRound={handleNextTournamentRound}
         onOpenShop={handleOpenShopFromEnd}
         onReturnToTitle={handleReturnToTitle}
       />

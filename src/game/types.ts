@@ -6,8 +6,6 @@ export type ArenaId =
   | 'bursa_uludag'
   | 'akdamar_van'
   | 'training_yard'
-  | 'pro_speedball'
-  | 'woodland_fort'
   | 'cqb_hangar'
   | 'champions_dome';
 
@@ -26,6 +24,97 @@ export type PaintSkinId = 'cobalt' | 'aqua' | 'emerald' | 'gold' | 'violet';
 export type PowerUpKind = 'ammo' | 'speed' | 'rapid';
 
 export type BotRole = 'rusher' | 'support' | 'flanker';
+
+export type BotDifficulty = 'rookie' | 'amateur' | 'pro';
+
+export type GameMode = 'quick' | 'online_hybrid' | 'training' | 'tournament';
+
+export type TournamentTier = 'bronze' | 'silver' | 'gold';
+
+export interface PlayerTrophies {
+  bronze: number;
+  silver: number;
+  gold: number;
+}
+
+export interface BotDifficultyProfile {
+  id: BotDifficulty;
+  label: string;
+  shortDesc: string;
+  accuracyLabel: string;
+  aimJitterAdd: number;
+  aimTrackRate: number;
+  reactionMult: number;
+  fireRateMult: number;
+  speedMult: number;
+  flankChance: number;
+  lowAmmoReloadRatio: number;
+  leadFactor: number;
+  coverRelocateBaseSec: number;
+  peekBurstTolerance: number;
+}
+
+export interface TournamentCupConfig {
+  tier: TournamentTier;
+  name: string;
+  difficulty: BotDifficulty;
+  arenas: [ArenaId, ArenaId, ArenaId];
+  championGoldBonus: number;
+  targetScore: number;
+  subtitle: string;
+}
+
+export interface TournamentState {
+  tier: TournamentTier;
+  roundIndex: number; // 0 = Çeyrek Final, 1 = Yarı Final, 2 = Büyük Final
+  status: 'in_progress' | 'won' | 'eliminated';
+}
+
+export interface LobbySlot {
+  slotId: string; // e.g. 'blue_0' .. 'red_3'
+  team: TeamId;
+  index: number; // 0..3
+  kind: 'human' | 'bot';
+  clientId?: string;
+  name: string;
+  weaponId: WeaponId;
+  skinId: PaintSkinId;
+  role: BotRole;
+}
+
+export interface OnlineRoomState {
+  roomId: string;
+  arenaId: ArenaId;
+  botDifficulty: BotDifficulty;
+  status: 'MATCHMAKING' | 'PLAYING';
+  countdownSec: number;
+  maxCountdownSec: number;
+  blueScore: number;
+  redScore: number;
+  matchClockSec: number;
+  slots: LobbySlot[];
+}
+
+export interface RemotePlayerStateMsg {
+  slotId: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  aimAngle: number;
+  aimPitch: number;
+  crouching: boolean;
+  hp: number;
+  alive: boolean;
+  weaponId: WeaponId;
+}
+
+export interface RemotePlayerFireMsg {
+  slotId: string;
+  aimAngle: number;
+  aimPitch: number;
+  weaponId: WeaponId;
+}
 
 export interface Vec2 {
   x: number;
@@ -138,6 +227,7 @@ export interface UpgradeLevels {
 
 export interface PlayerProfile {
   gold: number;
+  playerName: string;
   upgrades: UpgradeLevels;
   unlockedSkins: PaintSkinId[];
   equippedSkin: PaintSkinId;
@@ -146,6 +236,7 @@ export interface PlayerProfile {
   completedArenas: ArenaId[];
   totalEliminations: number;
   matchesWon: number;
+  trophies: PlayerTrophies;
 }
 
 export interface PlayerEntity {
@@ -153,6 +244,11 @@ export interface PlayerEntity {
   name: string;
   team: TeamId;
   isHuman: boolean;
+  isRemoteHuman?: boolean;
+  remoteClientId?: string;
+  remoteTargetX?: number;
+  remoteTargetY?: number;
+  remoteTargetAim?: number;
   role: BotRole;
   weaponId: WeaponId;
   paintColor: string;
@@ -297,6 +393,12 @@ export interface MatchSummary {
   elimGold: number;
   matchBonusGold: number;
   arenaId: ArenaId;
+  gameMode: GameMode;
+  botDifficulty: BotDifficulty;
+  playerTeam: TeamId;
+  tournamentTier?: TournamentTier;
+  tournamentRoundIndex?: number;
+  tournamentChampionBonus?: number;
 }
 
 export interface VisorPaintDrip {
@@ -314,6 +416,14 @@ export interface VisorPaintDrip {
 export interface HudSnapshot {
   gameState: GameState;
   arenaId: ArenaId;
+  gameMode: GameMode;
+  botDifficulty: BotDifficulty;
+  activeWeaponId: WeaponId;
+  playerTeam: TeamId;
+  onlineHumanCount: number;
+  onlineBotCount: number;
+  tournamentRoundLabel: string | null;
+  backfillNotice: string | null;
   blueScore: number;
   redScore: number;
   targetScore: number;

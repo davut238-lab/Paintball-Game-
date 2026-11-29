@@ -4265,8 +4265,8 @@ export function createSkiSafetyNetTexture(anisotropy: number): THREE.CanvasTextu
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, size, size);
 
-  // High-visibility alpine safety orange diamond weave
-  ctx.strokeStyle = '#FF5500';
+  // Soft, eye-comfortable alpine terracotta-amber diamond safety weave
+  ctx.strokeStyle = '#D8966C';
   ctx.lineWidth = 7;
   const step = 32;
   for (let i = -size; i <= size * 2; i += step) {
@@ -4281,8 +4281,8 @@ export function createSkiSafetyNetTexture(anisotropy: number): THREE.CanvasTextu
     ctx.stroke();
   }
 
-  // Secondary interwoven dark charcoal reinforcement cords
-  ctx.strokeStyle = '#181C22';
+  // Secondary interwoven light frosted-slate reinforcement cords
+  ctx.strokeStyle = '#8FA3B8';
   ctx.lineWidth = 4;
   for (let i = -size + step * 0.5; i <= size * 2; i += step * 2) {
     ctx.beginPath();
@@ -4295,21 +4295,21 @@ export function createSkiSafetyNetTexture(anisotropy: number): THREE.CanvasTextu
     ctx.stroke();
   }
 
-  // Heavy matte-black ski-resort safety top/mid/bottom webbing bands
-  ctx.fillStyle = '#171A20';
+  // Soft frosted cool-slate ski-resort webbing bands (no harsh black)
+  ctx.fillStyle = '#73889E';
   ctx.fillRect(0, 0, size, 32);
   ctx.fillRect(0, size - 32, size, 32);
   ctx.fillRect(0, size * 0.47, size, 22);
 
-  // Orange hazard stripe down center of webbing
-  ctx.fillStyle = '#FF6A00';
+  // Soft warm amber stripe down center of webbing
+  ctx.fillStyle = '#E0A47A';
   ctx.fillRect(0, 10, size, 10);
   ctx.fillRect(0, size - 20, size, 10);
 
   // Metal grommet rings along top & bottom border
   for (let gx = 32; gx < size; gx += 64) {
     for (const gy of [16, size - 16]) {
-      ctx.strokeStyle = '#CBD5E1';
+      ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(gx, gy, 6, 0, Math.PI * 2);
@@ -4317,14 +4317,12 @@ export function createSkiSafetyNetTexture(anisotropy: number): THREE.CanvasTextu
     }
   }
 
-  paintNeonSplatters(ctx, size, size, 4, 21);
-
   return finalizeTexture(canvas, anisotropy, 2, 1, true);
 }
 
 /**
- * Heavy Orange/Yellow & Black Warning-Striped Snowplow / Ski-Slope Hazard Barrier Texture
- * complete with frost crust, metallic scratches & vibrant neon paintball splatters.
+ * Soft Frost-Washed Alpine Ski-Slope Barrier Texture (muted cream-ochre & weathered glacier-slate stripes)
+ * with snow-dusted rims and eye-comfortable winter contrast.
  */
 export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.CanvasTexture {
   const w = 512;
@@ -4334,12 +4332,12 @@ export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.Ca
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#F59E0B';
+  ctx.fillStyle = '#E2CBA0';
   ctx.fillRect(0, 0, w, h);
 
   const stripeW = 42;
   for (let x = -h; x < w + h; x += stripeW * 2) {
-    ctx.fillStyle = '#181C22';
+    ctx.fillStyle = '#7289A1';
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x + stripeW, 0);
@@ -4348,7 +4346,7 @@ export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.Ca
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#FF5E00';
+    ctx.fillStyle = '#D99E72';
     ctx.beginPath();
     ctx.moveTo(x + stripeW, 0);
     ctx.lineTo(x + stripeW + 14, 0);
@@ -4358,12 +4356,12 @@ export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.Ca
     ctx.fill();
   }
 
-  // Heavy top & bottom dark iron rail flanges with rivet bolts
-  ctx.fillStyle = '#252B33';
+  // Light galvanized silver-slate rail flanges with rivet bolts
+  ctx.fillStyle = '#9AAABA';
   ctx.fillRect(0, 0, w, 24);
   ctx.fillRect(0, h - 26, w, 26);
   for (let rx = 24; rx < w; rx += 48) {
-    ctx.fillStyle = '#64748B';
+    ctx.fillStyle = '#D4DFE8';
     ctx.beginPath();
     ctx.arc(rx, 12, 4, 0, Math.PI * 2);
     ctx.arc(rx, h - 13, 4, 0, Math.PI * 2);
@@ -4371,25 +4369,23 @@ export function createSnowplowHazardBarrierTexture(anisotropy: number): THREE.Ca
   }
 
   // Winter salt & frost crust along top & bottom rims
-  const topFrost = ctx.createLinearGradient(0, 0, 0, 58);
-  topFrost.addColorStop(0, 'rgba(235, 246, 255, 0.72)');
-  topFrost.addColorStop(1, 'rgba(235, 246, 255, 0)');
+  const topFrost = ctx.createLinearGradient(0, 0, 0, 64);
+  topFrost.addColorStop(0, 'rgba(240, 248, 255, 0.78)');
+  topFrost.addColorStop(1, 'rgba(240, 248, 255, 0)');
   ctx.fillStyle = topFrost;
-  ctx.fillRect(0, 0, w, 58);
+  ctx.fillRect(0, 0, w, 64);
 
-  const botFrost = ctx.createLinearGradient(0, h - 70, 0, h);
-  botFrost.addColorStop(0, 'rgba(220, 236, 252, 0)');
-  botFrost.addColorStop(1, 'rgba(225, 240, 255, 0.78)');
+  const botFrost = ctx.createLinearGradient(0, h - 76, 0, h);
+  botFrost.addColorStop(0, 'rgba(232, 242, 252, 0)');
+  botFrost.addColorStop(1, 'rgba(236, 246, 255, 0.82)');
   ctx.fillStyle = botFrost;
-  ctx.fillRect(0, h - 70, w, 70);
-
-  paintNeonSplatters(ctx, w, h, 7, 44);
+  ctx.fillRect(0, h - 76, w, 76);
 
   return finalizeTexture(canvas, anisotropy, 1, 1, false);
 }
 
 /**
- * Weathered Alpine Wooden Ski-Resort Equipment Crate Texture with frost rim, stenciled markings & neon paint splatters.
+ * Light Frosted Alpine Wooden Ski-Resort Equipment Crate Texture with snow rim & soft stenciled markings.
  */
 export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
   const size = 512;
@@ -4398,7 +4394,7 @@ export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#8C6B4A';
+  ctx.fillStyle = '#CAB79D';
   ctx.fillRect(0, 0, size, size);
 
   let s = 3311;
@@ -4409,10 +4405,10 @@ export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
   const planks = 6;
   const ph = size / planks;
   for (let i = 0; i < planks; i++) {
-    const shade = Math.floor((rnd() - 0.5) * 24);
-    ctx.fillStyle = `rgb(${138 + shade}, ${105 + shade}, ${72 + shade})`;
+    const shade = Math.floor((rnd() - 0.5) * 18);
+    ctx.fillStyle = `rgb(${198 + shade}, ${180 + shade}, ${156 + shade})`;
     ctx.fillRect(0, i * ph + 2, size, ph - 4);
-    ctx.strokeStyle = 'rgba(42, 28, 16, 0.22)';
+    ctx.strokeStyle = 'rgba(116, 98, 78, 0.16)';
     ctx.lineWidth = 1.5;
     for (let g = 0; g < 9; g++) {
       const gy = i * ph + 5 + rnd() * (ph - 10);
@@ -4421,14 +4417,14 @@ export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
       ctx.lineTo(size, gy + (rnd() - 0.5) * 5);
       ctx.stroke();
     }
-    ctx.fillStyle = '#3B2818';
-    ctx.fillRect(0, i * ph, size, 4);
+    ctx.fillStyle = '#927F68';
+    ctx.fillRect(0, i * ph, size, 3);
   }
 
-  ctx.fillStyle = '#EA580C';
+  ctx.fillStyle = '#D09468';
   ctx.fillRect(18, 18, 84, 18);
   ctx.fillRect(size - 102, size - 36, 84, 18);
-  ctx.fillStyle = 'rgba(24, 28, 34, 0.82)';
+  ctx.fillStyle = 'rgba(72, 82, 94, 0.68)';
   ctx.font = '800 44px "Barlow Condensed", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -4436,19 +4432,17 @@ export function createSkiCrateTexture(anisotropy: number): THREE.CanvasTexture {
   ctx.font = '700 24px monospace';
   ctx.fillText('PİST EKİPMAN · #04', size * 0.5, size * 0.58);
 
-  const frostTop = ctx.createLinearGradient(0, 0, 0, 56);
-  frostTop.addColorStop(0, 'rgba(232, 244, 255, 0.65)');
-  frostTop.addColorStop(1, 'rgba(232, 244, 255, 0)');
+  const frostTop = ctx.createLinearGradient(0, 0, 0, 68);
+  frostTop.addColorStop(0, 'rgba(238, 246, 255, 0.72)');
+  frostTop.addColorStop(1, 'rgba(238, 246, 255, 0)');
   ctx.fillStyle = frostTop;
-  ctx.fillRect(0, 0, size, 56);
-
-  paintNeonSplatters(ctx, size, size, 6, 77);
+  ctx.fillRect(0, 0, size, 68);
 
   return finalizeTexture(canvas, anisotropy, 1, 1, false);
 }
 
 /**
- * Frosted Snow-Dusted Mountain Fuel Barrel Texture with hazard band, ice drips & vibrant neon paintball splatters.
+ * Frosted Snow-Dusted Mountain Fuel Barrel Texture with soft alpine pastel-matte tones & ice rim.
  */
 export function createFrostedFuelDrumTexture(
   anisotropy: number,
@@ -4461,9 +4455,9 @@ export function createFrostedFuelDrumTexture(
   const ctx = canvas.getContext('2d')!;
 
   const baseHex =
-    variant === 'red' ? '#B93326' : variant === 'yellow' ? '#D99116' : '#2C5982';
+    variant === 'red' ? '#C9857D' : variant === 'yellow' ? '#D9C38F' : '#82A6C4';
   const bandHex =
-    variant === 'red' ? '#FACC15' : variant === 'yellow' ? '#1E242B' : '#F97316';
+    variant === 'red' ? '#ECE5D6' : variant === 'yellow' ? '#8598AB' : '#EBF1F7';
 
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
@@ -4473,30 +4467,30 @@ export function createFrostedFuelDrumTexture(
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 120; i++) {
     ctx.fillStyle =
-      rnd() > 0.5 ? 'rgba(20, 26, 34, 0.14)' : 'rgba(220, 236, 252, 0.12)';
+      rnd() > 0.5 ? 'rgba(92, 108, 126, 0.1)' : 'rgba(236, 246, 255, 0.16)';
     ctx.fillRect(rnd() * size, rnd() * size, 2 + rnd() * 6, 30 + rnd() * 140);
   }
 
   ctx.fillStyle = bandHex;
   ctx.fillRect(0, size * 0.42, size, size * 0.16);
-  ctx.fillStyle = '#181C22';
-  ctx.fillRect(0, size * 0.42, size, 5);
-  ctx.fillRect(0, size * 0.58 - 5, size, 5);
+  ctx.fillStyle = '#7C8E9F';
+  ctx.fillRect(0, size * 0.42, size, 4);
+  ctx.fillRect(0, size * 0.58 - 4, size, 4);
 
-  const topIce = ctx.createLinearGradient(0, 0, 0, 128);
-  topIce.addColorStop(0, 'rgba(240, 248, 255, 0.92)');
-  topIce.addColorStop(0.45, 'rgba(214, 234, 252, 0.48)');
-  topIce.addColorStop(1, 'rgba(214, 234, 252, 0)');
+  const topIce = ctx.createLinearGradient(0, 0, 0, 134);
+  topIce.addColorStop(0, 'rgba(244, 250, 255, 0.92)');
+  topIce.addColorStop(0.48, 'rgba(224, 238, 252, 0.52)');
+  topIce.addColorStop(1, 'rgba(224, 238, 252, 0)');
   ctx.fillStyle = topIce;
-  ctx.fillRect(0, 0, size, 128);
+  ctx.fillRect(0, 0, size, 134);
 
-  for (let d = 0; d < 28; d++) {
+  for (let d = 0; d < 24; d++) {
     const dx = rnd() * size;
-    const dl = 45 + rnd() * 145;
+    const dl = 45 + rnd() * 135;
     const dw = 5 + rnd() * 12;
-    ctx.fillStyle = 'rgba(226, 242, 255, 0.62)';
+    ctx.fillStyle = 'rgba(234, 245, 255, 0.65)';
     ctx.beginPath();
     ctx.moveTo(dx - dw * 0.5, 0);
     ctx.lineTo(dx + dw * 0.5, 0);
@@ -4505,19 +4499,17 @@ export function createFrostedFuelDrumTexture(
     ctx.fill();
   }
 
-  const botIce = ctx.createLinearGradient(0, size - 90, 0, size);
-  botIce.addColorStop(0, 'rgba(232, 244, 255, 0)');
-  botIce.addColorStop(1, 'rgba(236, 246, 255, 0.85)');
+  const botIce = ctx.createLinearGradient(0, size - 96, 0, size);
+  botIce.addColorStop(0, 'rgba(236, 246, 255, 0)');
+  botIce.addColorStop(1, 'rgba(240, 248, 255, 0.86)');
   ctx.fillStyle = botIce;
-  ctx.fillRect(0, size - 90, size, 90);
-
-  paintNeonSplatters(ctx, size, size, 6, variant === 'red' ? 11 : variant === 'yellow' ? 33 : 55);
+  ctx.fillRect(0, size - 96, size, 96);
 
   return finalizeTexture(canvas, anisotropy, 1, 1, true);
 }
 
 /**
- * Soft Feathered Contact AO Shadow Texture (cool alpine blue-gray on snow, dark earth on woodland).
+ * Soft Feathered Contact AO Shadow Texture (gentle cool snow shadow on Uludağ, soft earth on woodland).
  */
 export function createSoftContactShadowTexture(isSnow: boolean): THREE.CanvasTexture {
   const size = 256;
@@ -4531,11 +4523,11 @@ export function createSoftContactShadowTexture(isSnow: boolean): THREE.CanvasTex
   const cy = size * 0.5;
   const g = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size * 0.5);
   if (isSnow) {
-    // Rich alpine blue-slate crevice ambient occlusion under winter covers
-    g.addColorStop(0.0, 'rgba(24, 48, 86, 0.72)');
-    g.addColorStop(0.42, 'rgba(42, 72, 118, 0.46)');
-    g.addColorStop(0.76, 'rgba(72, 104, 150, 0.18)');
-    g.addColorStop(1.0, 'rgba(98, 128, 170, 0.0)');
+    // Gentle cool-sky ambient occlusion under winter barriers (no dark muddy ring!)
+    g.addColorStop(0.0, 'rgba(104, 132, 166, 0.34)');
+    g.addColorStop(0.45, 'rgba(122, 148, 180, 0.2)');
+    g.addColorStop(0.78, 'rgba(144, 168, 196, 0.08)');
+    g.addColorStop(1.0, 'rgba(164, 186, 210, 0.0)');
   } else {
     g.addColorStop(0.0, 'rgba(8, 12, 6, 0.58)');
     g.addColorStop(0.52, 'rgba(11, 15, 8, 0.3)');

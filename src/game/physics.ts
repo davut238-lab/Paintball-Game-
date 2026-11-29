@@ -49,7 +49,7 @@ function pointInTriangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
 }
 
 export const HUT_WALL_THICKNESS_2D = 5.0; // 0.20m thick real timber/log wall
-export const HUT_DOOR_HALF_RATIO = 0.31; // 62% wide rear doorway (~2.1m wide) for effortless walk-in
+export const HUT_DOOR_HALF_RATIO = 0.4; // 80% wide rear doorway (~2.6m wide) for snag-free walk-in/out
 export const HUT_WINDOW_HALF_RATIO = 0.28; // 56% wide battle windows on front, left & right walls (~1.9m wide)
 export const HUT_WINDOW_SILL_M = 1.06; // Chest/waist sill: crouching (eye 1.02m) gets full hard cover
 export const HUT_WINDOW_TOP_M = 1.92; // Tall window lintel: standing eye (1.62m) & muzzle (~1.52m) shoot cleanly out
@@ -419,6 +419,7 @@ export interface FindCoverOptions {
   claimedBunkerIds?: Set<string>;
   avoidBunkerId?: string | null;
   minEnemyDist?: number;
+  flankLaneSign?: -1 | 0 | 1;
 }
 
 export function findCoverPosition(
@@ -437,6 +438,7 @@ export function findCoverPosition(
   const avoidId = options?.avoidBunkerId ?? null;
   // Natural CQB standoff distance (~5.8m) so bots can push midfield and flank across the full arena
   const minEnemyDist = options?.minEnemyDist ?? 145;
+  const flankLaneSign = options?.flankLaneSign ?? 0;
 
   let bestScore = -Infinity;
   let bestX = botX;
@@ -475,6 +477,14 @@ export function findCoverPosition(
       const territoryScore =
         (1 - Math.abs(xFrac - idealFrontX) * 1.45) * (urgent ? 60 : 120);
       const crossedMidfieldPenalty = 0;
+
+      // Coordinated Wing / Flank Lane Bonus: steers flankers along top (y < 0.36*H) or bottom (y > 0.64*H) corridors
+      let flankBonus = 0;
+      if (flankLaneSign !== 0 && !urgent) {
+        const yNorm = (clamped.y / WORLD_HEIGHT - 0.5) * 2; // -1 (top) .. +1 (bottom)
+        const aligned = yNorm * flankLaneSign; // positive when on assigned wing
+        flankBonus = aligned > 0.22 ? 125 * aligned : -75;
+      }
 
       const distToThreat = Math.hypot(clamped.x - threatX, clamped.y - threatY);
       const idealDist = urgent ? 360 : aggression > 0.6 ? 260 : 340;
@@ -526,7 +536,8 @@ export function findCoverPosition(
       const proximityWeight = urgent ? 1.15 : 0.58;
 
       const score =
-        territoryScore -
+        territoryScore +
+        flankBonus -
         crossedMidfieldPenalty -
         tooClosePenalty -
         distFromBot * proximityWeight -

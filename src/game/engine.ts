@@ -23,6 +23,11 @@ import {
 import { AkdamarBoatIntro } from './akdamarBoatIntro';
 import { paintballAudio } from './audio';
 import {
+  BOT_DIFFICULTY_PROFILES,
+  TOURNAMENT_CUPS,
+  TOURNAMENT_ROUND_LABELS,
+} from './botProfiles';
+import {
   clampToField,
   findCoverPosition,
   findIncomingDodgeVector,
@@ -54,39 +59,46 @@ import {
 import {
   ArenaDef,
   ArenaId,
+  BotDifficulty,
   BotRole,
+  GameMode,
   GameState,
   HudSnapshot,
   KillFeedItem,
+  LobbySlot,
   MatchSummary,
   Paintball,
   PlayerEntity,
   PlayerProfile,
   PowerUpItem,
   PowerUpKind,
+  RemotePlayerFireMsg,
+  RemotePlayerStateMsg,
   TeamId,
+  TournamentTier,
   Vec2,
   VisorPaintDrip,
   WeaponId,
 } from './types';
 
-const PLAYER_RADIUS_2D = 16.5;
-const BASE_MOVE_SPEED_2D = 172; // ~6.9 m/s brisk athletic paintball pace (smooth & responsive without dizziness)
+const PLAYER_RADIUS_2D = 13.5;
+const BASE_MOVE_SPEED_2D = 152; // ~6.1 m/s natural tactical paintball pace (crisp & smooth without dizziness)
 const RESPAWN_SECONDS = 4.0;
 const ELIM_GOLD_REWARD = 18;
 const EYE_HEIGHT_STAND = 1.62;
 const EYE_HEIGHT_CROUCH = 1.02;
 
 /**
- * Lightweight AMD FidelityFX-style Contrast-Adaptive Sharpening (CAS) post-pass.
- * Runs in perceptual sRGB space right after OutputPass with local neighborhood clamping
- * so edges & micro-textures stay razor-sharp without ringing or halos.
+ * Gentle Contrast-Adaptive Sharpening + Soft Perceptual Color-Grade post-pass.
+ * Slightly reduces harsh contrast, saturation, and edge ringing for eye-comfortable visuals.
  */
 const CAS_SHARPEN_SHADER = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uSharpness: { value: 0.22 },
+    uSharpness: { value: 0.05 },
+    uContrast: { value: 0.93 },
+    uSaturation: { value: 0.91 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -99,6 +111,8 @@ const CAS_SHARPEN_SHADER = {
     uniform sampler2D tDiffuse;
     uniform vec2 uResolution;
     uniform float uSharpness;
+    uniform float uContrast;
+    uniform float uSaturation;
     varying vec2 vUv;
 
     void main() {
@@ -114,11 +128,14 @@ const CAS_SHARPEN_SHADER = {
       vec3 maxRgb = max(c, max(max(n, s), max(e, w)));
 
       vec3 amp = sqrt(clamp(min(minRgb, 1.0 - maxRgb) / max(maxRgb, vec3(1e-4)), 0.0, 1.0));
-      float peak = mix(-0.125, -0.2, clamp(uSharpness, 0.0, 1.0));
+      float peak = mix(0.0, -0.09, clamp(uSharpness, 0.0, 1.0));
       vec3 weight = amp * peak;
 
-      vec3 sharpened = (c + (n + s + e + w) * weight) / max(vec3(1e-4), 1.0 + 4.0 * weight);
-      gl_FragColor = vec4(clamp(sharpened, minRgb, maxRgb), center.a);
+      vec3 col = clamp((c + (n + s + e + w) * weight) / max(vec3(1e-4), 1.0 + 4.0 * weight), minRgb, maxRgb);
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, uSaturation);
+      col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
+      gl_FragColor = vec4(col, center.a);
     }
   `,
 };
@@ -414,99 +431,71 @@ function getArenaAtmosphere(arena: ArenaDef): {
   hemiIntensity: number;
 } {
   if (arena.id === 'bursa_uludag') {
-    // Soft, Eye-Comfortable Uludağ Winter Daylight — balanced shadow fill & low glare
+    // Soft, Eye-Comfortable Uludağ Winter Daylight — bright snow bounce fill so barriers never look dark
     return {
-      skyColor: 0x94bce2,
-      fogColor: 0xdce8f4,
-      fogDensity: 0.0022,
-      sunColor: 0xfff5e8,
-      sunIntensity: 1.72,
-      sunPos: [-38, 24, 16],
-      hemiSky: 0xd4e5f7,
-      hemiGround: 0xb0c4da,
-      hemiIntensity: 1.26,
+      skyColor: 0xa4c3e0,
+      fogColor: 0xdfe9f3,
+      fogDensity: 0.002,
+      sunColor: 0xfff8ee,
+      sunIntensity: 1.24,
+      sunPos: [-38, 28, 18],
+      hemiSky: 0xe6f0fa,
+      hemiGround: 0xd0ddec,
+      hemiIntensity: 1.56,
     };
   }
   if (arena.id === 'akdamar_van') {
-    // Photo-matched Anatolian spring sunlight from upper-front-right (matching church roof & rock shadows in the photo)
+    // Soft Anatolian spring daylight — lower sun-to-fill contrast so 3D bunkers blend naturally with the photo
     return {
-      skyColor: 0xa8cbe7,
-      fogColor: 0xc2ddf2,
+      skyColor: 0xabc8e0,
+      fogColor: 0xc5dced,
       fogDensity: 0,
-      sunColor: 0xfff5e4,
-      sunIntensity: 2.45,
+      sunColor: 0xfef4e6,
+      sunIntensity: 1.62,
       sunPos: [22, 42, 34],
-      hemiSky: 0xb8dcf5,
-      hemiGround: 0x9c8e6b,
-      hemiIntensity: 1.28,
+      hemiSky: 0xc2def2,
+      hemiGround: 0xa49878,
+      hemiIntensity: 1.4,
     };
   }
   if (arena.id === 'cqb_hangar') {
     return {
-      skyColor: 0x222c38,
-      fogColor: 0x222c38,
-      fogDensity: 0.013,
-      sunColor: 0xfff2dc,
-      sunIntensity: 1.48,
+      skyColor: 0x26303c,
+      fogColor: 0x26303c,
+      fogDensity: 0.012,
+      sunColor: 0xfdf2e0,
+      sunIntensity: 1.26,
       sunPos: [18, 28, 14],
-      hemiSky: 0xdbeafe,
-      hemiGround: 0x475569,
-      hemiIntensity: 1.18,
-    };
-  }
-  if (arena.id === 'woodland_fort') {
-    // Soft filtered pine-forest overcast daylight
-    return {
-      skyColor: 0xc8d5d8,
-      fogColor: 0xc8d4d6,
-      fogDensity: 0.0052,
-      sunColor: 0xfff0d8,
-      sunIntensity: 1.88,
-      sunPos: [24, 34, 18],
-      hemiSky: 0xdce9ee,
-      hemiGround: 0x615140,
-      hemiIntensity: 1.22,
+      hemiSky: 0xdce8f8,
+      hemiGround: 0x526072,
+      hemiIntensity: 1.3,
     };
   }
   if (arena.id === 'champions_dome') {
     // Soft golden-hour warm sunset pine summit
     return {
-      skyColor: 0xdda27c,
-      fogColor: 0xd9a07b,
+      skyColor: 0xd4a486,
+      fogColor: 0xd1a284,
       fogDensity: 0.0052,
-      sunColor: 0xffd29a,
-      sunIntensity: 1.98,
+      sunColor: 0xf8d4a6,
+      sunIntensity: 1.52,
       sunPos: [38, 18, 22],
-      hemiSky: 0xffe0bf,
-      hemiGround: 0x5c4f3d,
-      hemiIntensity: 1.16,
-    };
-  }
-  if (arena.id === 'pro_speedball') {
-    // Balanced sunlit Turkish pine-grove afternoon
-    return {
-      skyColor: 0xd2e1ea,
-      fogColor: 0xcfdde4,
-      fogDensity: 0.0044,
-      sunColor: 0xfff3de,
-      sunIntensity: 2.0,
-      sunPos: [-26, 33, -20],
-      hemiSky: 0xeaf2f8,
-      hemiGround: 0x646049,
-      hemiIntensity: 1.22,
+      hemiSky: 0xfbe2c8,
+      hemiGround: 0x665947,
+      hemiIntensity: 1.3,
     };
   }
   // Natural soft woodland daylight for Pine-Forest Paintball Park
   return {
-    skyColor: 0xd4dfe2,
-    fogColor: 0xd1dcdb,
+    skyColor: 0xd2dcdf,
+    fogColor: 0xd0dad9,
     fogDensity: 0.0046,
-    sunColor: 0xfff1da,
-    sunIntensity: 1.95,
+    sunColor: 0xfef1de,
+    sunIntensity: 1.5,
     sunPos: [-26, 31, -20],
-    hemiSky: 0xedf4f7,
-    hemiGround: 0x675542,
-    hemiIntensity: 1.22,
+    hemiSky: 0xebf2f5,
+    hemiGround: 0x705f4c,
+    hemiIntensity: 1.34,
   };
 }
 
@@ -536,7 +525,9 @@ export class PaintballEngine {
   private rafId = 0;
   private timerId = 0;
   private lastFrameMs = 0;
+  private gameSpeed = 1.0;
   private hudEmitAccum = 0;
+  private lastHudKey = '';
 
   private profile: PlayerProfile;
   private arena: ArenaDef;
@@ -555,6 +546,11 @@ export class PaintballEngine {
       legsYaw: number;
       stuckTimer: number;
       avoidSign: number;
+      avoidHoldTimer: number;
+      visWx: number;
+      visWz: number;
+      visInit: boolean;
+      prevMoveAngle: number;
       backpedaling: boolean;
       springY: number;
       springVel: number;
@@ -700,6 +696,25 @@ export class PaintballEngine {
   private weaponLagRoll = 0;
   private enemyOnCrosshair = false;
   private enemyTargetLock = 0;
+  private autoFireEnabled = true;
+  private autoFireReady = false;
+  private autoFireTargetYawDiff = 0;
+  private autoFireTargetPitchDiff = 0;
+  private gameMode: GameMode = 'quick';
+  private botDifficulty: BotDifficulty = 'amateur';
+  private trialWeaponId: WeaponId | null = null;
+  private tournamentTier: TournamentTier | null = null;
+  private tournamentRoundIndex = 0;
+  private matchTargetScoreOverride: number | null = null;
+  private onlineSlots: LobbySlot[] | null = null;
+  private localSlotId: string | null = null;
+  private playerTeam: TeamId = 'blue';
+  private backfillNotice: string | null = null;
+  private backfillNoticeTimer = 0;
+  private netSyncTimer = 0;
+  private onOnlineLocalState?: (state: Omit<RemotePlayerStateMsg, 'slotId'>) => void;
+  private onOnlineLocalFire?: (fire: Omit<RemotePlayerFireMsg, 'slotId'>) => void;
+  private onOnlineScoreSync?: (blue: number, red: number, clockSec: number) => void;
   private hitMarkerTimer = 0;
   private hitMarkerElim = false;
   private damageFlash = 0;
@@ -712,12 +727,12 @@ export class PaintballEngine {
   private mouseDownLeft = false;
   private mouseDownRight = false;
   private mouseDraggingFallback = false;
+  private mouseCapturePointerId: number | null = null;
   private lastDragX = 0;
   private lastDragY = 0;
-  private lastHoverX = 0;
-  private lastHoverY = 0;
-  private lastHoverValid = false;
-  private hoverEdgeTurn = 0; // -1..1 gentle 360° edge turn for free-cursor aiming
+  private isPointerLocked = false;
+  private pointerLockEnteredMs = 0;
+  private lastPointerLockExitMs = 0;
   private canvasLookPointerId: number | null = null;
   private lastCanvasLookX = 0;
   private lastCanvasLookY = 0;
@@ -757,7 +772,7 @@ export class PaintballEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 0.94;
     const initialDpr = Math.min(window.devicePixelRatio || 1, this.isSoftwareGl ? 1.0 : 1.5);
     this.renderer.setPixelRatio(initialDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -1213,6 +1228,7 @@ export class PaintballEngine {
     const isIndoor = this.arena.id === 'cqb_hangar';
     const isSnow = this.arena.id === 'bursa_uludag';
     const isAkdamar = this.arena.id === 'akdamar_van';
+    const isSunset = this.arena.id === 'champions_dome';
     paintballAudio.setAcousticSpace(isIndoor);
 
     const atmo = getArenaAtmosphere(this.arena);
@@ -1225,7 +1241,7 @@ export class PaintballEngine {
     this.scene.backgroundRotation.set(0, 0, 0);
     this.scene.fog = isAkdamar ? null : new THREE.FogExp2(atmo.fogColor, atmo.fogDensity);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = isSnow ? 0.95 : 1.0;
+    this.renderer.toneMappingExposure = isSnow ? 0.98 : 0.94;
     const desiredFar = 760;
     if (this.camera.far !== desiredFar) {
       this.camera.far = desiredFar;
@@ -1242,13 +1258,13 @@ export class PaintballEngine {
     this.sunLight.shadow.camera.far = isAkdamar ? 114 : 96;
     this.sunLight.shadow.bias = -0.00035;
     this.sunLight.shadow.normalBias = 0.022;
-    this.sunLight.shadow.radius = this.isCompactDevice ? 2.2 : 3.0;
+    this.sunLight.shadow.radius = isSunset ? 2.0 : this.isCompactDevice ? 2.6 : 3.6;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.hemiLight.color.setHex(atmo.hemiSky);
     this.hemiLight.groundColor.setHex(atmo.hemiGround);
     this.hemiLight.intensity = atmo.hemiIntensity;
-    this.fillLight.color.setHex(isAkdamar ? 0xc8e4f8 : 0xd6e6f6);
-    this.fillLight.intensity = isAkdamar ? 0.62 : 0.78;
+    this.fillLight.color.setHex(isAkdamar ? 0xcde4f6 : 0xdbe8f5);
+    this.fillLight.intensity = isAkdamar ? 0.88 : 0.9;
     this.fillLight.position.set(isAkdamar ? -24 : 24, 18, isAkdamar ? -22 : 16);
 
     if (this.snowPoints) {
@@ -1259,27 +1275,27 @@ export class PaintballEngine {
     }
     if (this.pollenPoints && this.pollenMat) {
       this.pollenPoints.visible = !isSnow;
-      if (this.dustPoints2) this.dustPoints2.visible = !isSnow && !isAkdamar;
+      if (this.dustPoints2) this.dustPoints2.visible = !isSnow && !isAkdamar && !isSunset;
       if (isIndoor) {
         this.pollenMat.color.setHex(0xfef3c7);
-        this.pollenMat.opacity = 0.52;
+        this.pollenMat.opacity = 0.45;
         this.pollenMat.size = 0.13;
       } else if (isAkdamar) {
         // Delicate pale pink-white spring almond petals drifting over the Akdamar Island courtyard
         this.pollenMat.color.setHex(0xffdce8);
-        this.pollenMat.opacity = 0.36;
+        this.pollenMat.opacity = 0.34;
         this.pollenMat.size = 0.12;
       } else if (!isSnow) {
-        this.pollenMat.color.setHex(this.arena.id === 'champions_dome' ? 0xffe4b0 : 0xfff8dc);
-        this.pollenMat.opacity = 0.42;
+        this.pollenMat.color.setHex(isSunset ? 0xffe4b0 : 0xfff8dc);
+        this.pollenMat.opacity = isSunset ? 0.32 : 0.38;
         this.pollenMat.size = 0.11;
       }
     }
 
     if (this.bloomPass) {
-      this.bloomPass.threshold = isSnow ? 1.32 : isAkdamar ? 1.3 : isIndoor ? 0.9 : 1.02;
-      this.bloomPass.strength = isSnow ? 0.04 : isAkdamar ? 0.035 : isIndoor ? 0.2 : 0.11;
-      this.bloomPass.radius = isSnow ? 0.2 : isAkdamar ? 0.18 : isIndoor ? 0.42 : 0.3;
+      this.bloomPass.threshold = isSnow ? 1.38 : isAkdamar ? 1.36 : isIndoor ? 1.02 : 1.14;
+      this.bloomPass.strength = isSnow ? 0.02 : isAkdamar ? 0.02 : isIndoor ? 0.11 : 0.055;
+      this.bloomPass.radius = isSnow ? 0.18 : isAkdamar ? 0.18 : isIndoor ? 0.36 : 0.25;
     }
 
     this.arenaRig = createArenaEnvironment(this.arena, anisotropy, atmo.sunPos);
@@ -1292,17 +1308,29 @@ export class PaintballEngine {
       this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
       roomEnv.dispose();
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = isAkdamar ? 0.76 : 0.72;
+      this.scene.environmentIntensity = isAkdamar ? 0.62 : 0.6;
     } else {
       this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.arenaRig.skyTexture);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = 0.92;
+      this.scene.environmentIntensity = 0.74;
     }
+  }
+
+  private getActiveHumanWeaponId(): WeaponId {
+    if (this.gameMode === 'training' && this.trialWeaponId && WEAPONS[this.trialWeaponId]) {
+      return this.trialWeaponId;
+    }
+    return this.profile.equippedWeapon;
+  }
+
+  private getEffectiveTargetScore(): number {
+    return this.matchTargetScoreOverride ?? this.arena.targetScore;
   }
 
   private rebuildFirstPersonWeapon(): void {
     const skin = PAINT_SKINS[this.profile.equippedSkin] ?? PAINT_SKINS.cobalt;
-    const key = `${this.profile.equippedWeapon}_${skin.id}`;
+    const activeWeapon = this.getActiveHumanWeaponId();
+    const key = `${activeWeapon}_${skin.id}`;
     if (key === this.fpWeaponKey && this.fpWeaponRig) return;
 
     if (this.fpWeaponRig) {
@@ -1314,7 +1342,7 @@ export class PaintballEngine {
     this.fpWeaponKey = key;
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     this.fpWeaponRig = createFirstPersonMarker(
-      this.profile.equippedWeapon,
+      activeWeapon,
       skin.paint,
       skin.paintLight,
       anisotropy
@@ -1430,9 +1458,181 @@ export class PaintballEngine {
     this.emitHud(true);
   }
 
-  public startMatch(arenaId?: ArenaId): void {
+  private clearAllInputs(): void {
+    this.keys.clear();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+    this.mouseDraggingFallback = false;
+    if (this.mouseCapturePointerId !== null) {
+      try {
+        if (this.renderer.domElement.hasPointerCapture(this.mouseCapturePointerId)) {
+          this.renderer.domElement.releasePointerCapture(this.mouseCapturePointerId);
+        }
+      } catch {
+        // ignore
+      }
+      this.mouseCapturePointerId = null;
+    }
+    this.canvasLookPointerId = null;
+    this.touchFiring = false;
+    this.moveJoyX = 0;
+    this.moveJoyY = 0;
+  }
+
+  public requestPointerLock(): void {
+    if (this.destroyed || this.gameState !== 'PLAYING') return;
+    // Do not request pointer lock during active touch play
+    if (performance.now() - this.lastTouchInputMs < 1500) return;
+    const canvas = this.renderer.domElement;
+    if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
+    if (document.pointerLockElement === canvas) return;
+    try {
+      const maybePromise = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Ignore rejected lock requests (e.g. non-gesture call or sandboxed iframe)
+        });
+      }
+    } catch {
+      // Ignore pointer lock errors gracefully
+    }
+  }
+
+  public exitPointerLock(): void {
+    try {
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        document.exitPointerLock();
+      }
+    } catch {
+      // ignore
+    }
+    this.isPointerLocked = false;
+  }
+
+  public setBotDifficulty(diff: BotDifficulty): void {
+    this.botDifficulty = diff;
+    this.emitHud(true);
+  }
+
+  public setOnlineHandlers(handlers: {
+    onLocalState?: (state: Omit<RemotePlayerStateMsg, 'slotId'>) => void;
+    onLocalFire?: (fire: Omit<RemotePlayerFireMsg, 'slotId'>) => void;
+    onScoreSync?: (blue: number, red: number, clockSec: number) => void;
+  }): void {
+    this.onOnlineLocalState = handlers.onLocalState;
+    this.onOnlineLocalFire = handlers.onLocalFire;
+    this.onOnlineScoreSync = handlers.onScoreSync;
+  }
+
+  public setTrialWeapon(weaponId: WeaponId): void {
+    if (!WEAPONS[weaponId]) return;
+    this.trialWeaponId = weaponId;
+    this.rebuildFirstPersonWeapon();
+    const human = this.players.find((p) => p.isHuman);
+    if (human) {
+      human.weaponId = weaponId;
+      const spec = WEAPONS[weaponId];
+      const baseCap = getUpgradedHopper(this.profile.upgrades);
+      human.maxAmmo = Math.round(baseCap * (spec.ammoMult ?? 1));
+      human.ammo = human.maxAmmo;
+      human.reloadTimer = 0;
+      human.fireCooldown = 0;
+    }
+    this.emitHud(true);
+  }
+
+  public applyRemoteBackfillJoin(slot: LobbySlot, replacedBotName: string): void {
+    const entity = this.players.find((p) => p.id === slot.slotId);
+    if (!entity || entity.isHuman) return;
+    entity.isRemoteHuman = true;
+    entity.remoteClientId = slot.clientId;
+    entity.name = slot.name;
+    entity.weaponId = slot.weaponId;
+    entity.remoteTargetX = entity.x;
+    entity.remoteTargetY = entity.y;
+    entity.remoteTargetAim = entity.aimAngle;
+    this.backfillNotice = `${slot.name} maça bağlandı (${replacedBotName} yerine geçti)`;
+    this.backfillNoticeTimer = 4.2;
+    this.emitHud(true);
+  }
+
+  public applyRemoteBackfillLeave(slot: LobbySlot, departedName: string): void {
+    const entity = this.players.find((p) => p.id === slot.slotId);
+    if (!entity || entity.isHuman) return;
+    entity.isRemoteHuman = false;
+    entity.remoteClientId = undefined;
+    entity.name = slot.name;
+    entity.weaponId = slot.weaponId;
+    this.assignInitialCover(entity);
+    this.backfillNotice = `${departedName} ayrıldı · ${slot.name} devraldı`;
+    this.backfillNoticeTimer = 4.2;
+    this.emitHud(true);
+  }
+
+  public applyRemotePlayerState(msg: RemotePlayerStateMsg): void {
+    const entity = this.players.find((p) => p.id === msg.slotId);
+    if (!entity || entity.isHuman) return;
+    entity.isRemoteHuman = true;
+    entity.remoteTargetX = msg.x;
+    entity.remoteTargetY = msg.y;
+    entity.remoteTargetAim = msg.aimAngle;
+    entity.vx = msg.vx;
+    entity.vy = msg.vy;
+    entity.aimPitch = msg.aimPitch;
+    entity.crouching = msg.crouching;
+    entity.hp = msg.hp;
+    entity.alive = msg.alive;
+    if (WEAPONS[msg.weaponId]) {
+      entity.weaponId = msg.weaponId;
+    }
+  }
+
+  public applyRemotePlayerFire(msg: RemotePlayerFireMsg): void {
+    const entity = this.players.find((p) => p.id === msg.slotId);
+    if (!entity || entity.isHuman || !entity.alive) return;
+    entity.aimAngle = msg.aimAngle;
+    entity.aimPitch = msg.aimPitch;
+    if (WEAPONS[msg.weaponId]) {
+      entity.weaponId = msg.weaponId;
+    }
+    entity.fireCooldown = 0;
+    this.tryFireWeapon(entity);
+  }
+
+  public startMatch(
+    arenaId?: ArenaId,
+    options?: {
+      mode?: GameMode;
+      botDifficulty?: BotDifficulty;
+      trialWeaponId?: WeaponId | null;
+      tournamentTier?: TournamentTier | null;
+      tournamentRoundIndex?: number;
+      onlineSlots?: LobbySlot[] | null;
+      localSlotId?: string | null;
+      initialBlueScore?: number;
+      initialRedScore?: number;
+      initialClockSec?: number;
+    }
+  ): void {
     paintballAudio.unlock();
     this.clearBoatIntro();
+
+    this.gameMode = options?.mode ?? 'quick';
+    if (options?.botDifficulty) {
+      this.botDifficulty = options.botDifficulty;
+    }
+    this.trialWeaponId = this.gameMode === 'training' ? (options?.trialWeaponId ?? this.profile.equippedWeapon) : null;
+    this.tournamentTier = this.gameMode === 'tournament' ? (options?.tournamentTier ?? 'bronze') : null;
+    this.tournamentRoundIndex = this.gameMode === 'tournament' ? (options?.tournamentRoundIndex ?? 0) : 0;
+    this.onlineSlots = this.gameMode === 'online_hybrid' ? (options?.onlineSlots ?? null) : null;
+    this.localSlotId = this.gameMode === 'online_hybrid' ? (options?.localSlotId ?? 'blue_0') : null;
+    this.matchTargetScoreOverride =
+      this.gameMode === 'tournament' && this.tournamentTier
+        ? TOURNAMENT_CUPS[this.tournamentTier].targetScore
+        : this.gameMode === 'training'
+          ? 99
+          : null;
+
     if (arenaId && arenaId !== this.arena.id) {
       this.arena = ARENAS[arenaId];
       this.buildArenaScene();
@@ -1444,14 +1644,10 @@ export class PaintballEngine {
     this.playerHits = 0;
     this.shotsFired = 0;
     this.killFeed = [];
+    this.backfillNotice = null;
+    this.backfillNoticeTimer = 0;
     this.adsToggled = false;
-    this.mouseDownLeft = false;
-    this.mouseDownRight = false;
-    this.mouseDraggingFallback = false;
-    this.lastHoverValid = false;
-    this.hoverEdgeTurn = 0;
-    this.canvasLookPointerId = null;
-    this.touchFiring = false;
+    this.clearAllInputs();
     this.damageFlash = 0;
     this.hitMarkerTimer = 0;
     this.suppression = 0;
@@ -1463,10 +1659,42 @@ export class PaintballEngine {
     this.visorWipeProgress = 0;
     this.setupMatchEntities(true);
 
+    if (typeof options?.initialBlueScore === 'number') {
+      this.blueScore = options.initialBlueScore;
+    }
+    if (typeof options?.initialRedScore === 'number') {
+      this.redScore = options.initialRedScore;
+    }
+    if (typeof options?.initialClockSec === 'number' && options.initialClockSec > 10) {
+      this.matchClockSec = options.initialClockSec;
+    }
+
     this.gameState = 'PLAYING';
-    this.bannerText = this.arena.name;
-    this.bannerSubtext = `İlk ${this.arena.targetScore} puana ulaşan takım kazanır!`;
-    this.bannerTimer = 2.6;
+    const diffLabel = BOT_DIFFICULTY_PROFILES[this.botDifficulty].label;
+    if (this.gameMode === 'tournament' && this.tournamentTier) {
+      const cup = TOURNAMENT_CUPS[this.tournamentTier];
+      const roundLabel = TOURNAMENT_ROUND_LABELS[this.tournamentRoundIndex] ?? 'Tur';
+      this.bannerText = `${cup.name.toUpperCase()} · ${roundLabel.toUpperCase()}`;
+      this.bannerSubtext = `${this.arena.name} · İlk ${this.getEffectiveTargetScore()} puana ulaşan tur atlar!`;
+    } else if (this.gameMode === 'training') {
+      const wName = WEAPONS[this.getActiveHumanWeaponId()]?.name ?? 'Silah';
+      this.bannerText = 'ANTRENMAN · SİLAH DENEME';
+      this.bannerSubtext = `${wName} · ${diffLabel} Botlar · Duraklat menüsünden silah değiştir`;
+    } else if (this.gameMode === 'online_hybrid') {
+      const humanCount = this.players.filter((p) => p.isHuman || p.isRemoteHuman).length;
+      const botCount = Math.max(0, this.players.length - humanCount);
+      this.bannerText = 'HİBRİT ONLİNE MAÇ';
+      this.bannerSubtext = `${humanCount} Oyuncu · ${botCount} Akıllı Bot (${diffLabel}) · Gerçek oyuncular katıldıkça botların yerini alır`;
+    } else {
+      this.bannerText = this.arena.name;
+      this.bannerSubtext = `${diffLabel} Botlar · İlk ${this.getEffectiveTargetScore()} puana ulaşan takım kazanır!`;
+    }
+    this.bannerTimer = 3.0;
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    this.requestPointerLock();
 
     if (this.arena.id !== 'cqb_hangar') {
       paintballAudio.startNatureAmbience();
@@ -1483,17 +1711,12 @@ export class PaintballEngine {
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
     this.gameState = 'TITLE_MENU';
+    this.exitPointerLock();
     this.matchSummary = null;
     this.bannerText = null;
     this.bannerSubtext = null;
     this.adsToggled = false;
-    this.mouseDownLeft = false;
-    this.mouseDownRight = false;
-    this.mouseDraggingFallback = false;
-    this.lastHoverValid = false;
-    this.hoverEdgeTurn = 0;
-    this.canvasLookPointerId = null;
-    this.touchFiring = false;
+    this.clearAllInputs();
     this.suppression = 0;
     this.adrenaline = 0;
     this.breathPulse = 0;
@@ -1508,18 +1731,18 @@ export class PaintballEngine {
   public togglePause(): void {
     if (this.gameState === 'PLAYING') {
       this.gameState = 'PAUSED';
-      this.mouseDownLeft = false;
-      this.mouseDownRight = false;
-      this.mouseDraggingFallback = false;
-      this.hoverEdgeTurn = 0;
-      this.canvasLookPointerId = null;
-      this.touchFiring = false;
+      this.clearAllInputs();
+      this.exitPointerLock();
       paintballAudio.stopNatureAmbience();
       paintballAudio.setActionMusicDucked(true);
       this.emitHud(true);
     } else if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
-      this.lastHoverValid = false;
+      this.clearAllInputs();
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      this.requestPointerLock();
       if (this.arena.id !== 'cqb_hangar') {
         paintballAudio.startNatureAmbience();
       }
@@ -1535,6 +1758,14 @@ export class PaintballEngine {
 
   public getLookSensitivity(): number {
     return this.lookSensitivity;
+  }
+
+  public setGameSpeed(mult: number): void {
+    this.gameSpeed = Math.max(0.7, Math.min(1.4, mult));
+  }
+
+  public getGameSpeed(): number {
+    return this.gameSpeed;
   }
 
   public setMoveJoystick(dx: number, dy: number): void {
@@ -1561,6 +1792,13 @@ export class PaintballEngine {
   public setTouchFiring(firing: boolean): void {
     if (firing) paintballAudio.unlock();
     this.touchFiring = firing;
+  }
+
+  public setAutoFire(enabled: boolean): void {
+    this.autoFireEnabled = enabled;
+    if (!enabled) {
+      this.autoFireReady = false;
+    }
   }
 
   public tapAimAndShoot(clientX: number, clientY: number): void {
@@ -1631,6 +1869,7 @@ export class PaintballEngine {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.timerId);
+    this.exitPointerLock();
     this.unbindEvents();
     this.clearBoatIntro();
     paintballAudio.stopNatureAmbience();
@@ -1725,27 +1964,41 @@ export class PaintballEngine {
     const roles: BotRole[] = ['rusher', 'flanker', 'support', 'flanker'];
     const skin = PAINT_SKINS[this.profile.equippedSkin] ?? PAINT_SKINS.cobalt;
     const humanHopper = getUpgradedHopper(this.profile.upgrades);
+    const activeHumanWeapon = this.getActiveHumanWeaponId();
     const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
-    // Blue Team (4 players: index 0 = Human player during match + 3 teammates)
+    const localSlot = this.localSlotId ?? 'blue_0';
+    this.playerTeam = localSlot.startsWith('red_') ? 'red' : 'blue';
+
+    const findOnlineSlot = (slotId: string): LobbySlot | undefined =>
+      this.onlineSlots?.find((s) => s.slotId === slotId);
+
+    // Blue Team (4 players)
     for (let i = 0; i < 4; i++) {
-      const isHuman = isLiveMatch && i === 0;
+      const slotId = `blue_${i}`;
+      const onlineSlot = findOnlineSlot(slotId);
+      const isHuman = isLiveMatch && slotId === localSlot;
+      const isRemoteHuman = isLiveMatch && !isHuman && onlineSlot?.kind === 'human';
       const weaponId: WeaponId = isHuman
-        ? this.profile.equippedWeapon
-        : i === 2
-          ? 'sniper'
-          : i === 1
-            ? 'smg'
-            : 'burst';
+        ? activeHumanWeapon
+        : onlineSlot && WEAPONS[onlineSlot.weaponId]
+          ? onlineSlot.weaponId
+          : i === 2
+            ? 'sniper'
+            : i === 1
+              ? 'smg'
+              : 'burst';
       const wSpec = WEAPONS[weaponId] ?? WEAPONS.standard;
       const baseCap = isHuman ? humanHopper : BASE_HOPPER_SIZE;
       const maxAmmo = Math.round(baseCap * (wSpec.ammoMult ?? 1));
       const p = this.createPlayerEntity({
-        id: `blue_${i}`,
-        name: BLUE_NAMES[i] ?? `Mavi ${i + 1}`,
+        id: slotId,
+        name: isHuman
+          ? this.profile.playerName || 'Sen'
+          : onlineSlot?.name ?? BLUE_NAMES[i] ?? `Mavi ${i + 1}`,
         team: 'blue',
         isHuman,
-        role: roles[i],
+        role: onlineSlot?.role ?? roles[i],
         weaponId,
         paintColor: isHuman ? skin.paint : TEAM_PALETTE.blue.paint,
         paintLight: isHuman ? skin.paintLight : TEAM_PALETTE.blue.paintLight,
@@ -1753,6 +2006,13 @@ export class PaintballEngine {
         spawnY: blueSpawns[i].y,
         maxAmmo,
       });
+      if (isRemoteHuman) {
+        p.isRemoteHuman = true;
+        p.remoteClientId = onlineSlot?.clientId;
+        p.remoteTargetX = p.x;
+        p.remoteTargetY = p.y;
+        p.remoteTargetAim = p.aimAngle;
+      }
       this.players.push(p);
 
       const wx = toWorldX(p.x);
@@ -1768,7 +2028,7 @@ export class PaintballEngine {
       this.characterRigs.set(p.id, rig);
     }
 
-    // Red Team (4 realistic AI opponent bots in red uniforms)
+    // Red Team (4 players)
     const redWeapons: WeaponId[] =
       this.arena.levelNumber >= 4
         ? ['lmg', 'rail', 'dual', 'smg']
@@ -1777,20 +2037,39 @@ export class PaintballEngine {
           : ['standard', 'smg', 'burst', 'standard'];
 
     for (let i = 0; i < 4; i++) {
-      const rwSpec = WEAPONS[redWeapons[i]] ?? WEAPONS.standard;
+      const slotId = `red_${i}`;
+      const onlineSlot = findOnlineSlot(slotId);
+      const isHuman = isLiveMatch && slotId === localSlot;
+      const isRemoteHuman = isLiveMatch && !isHuman && onlineSlot?.kind === 'human';
+      const weaponId: WeaponId = isHuman
+        ? activeHumanWeapon
+        : onlineSlot && WEAPONS[onlineSlot.weaponId]
+          ? onlineSlot.weaponId
+          : redWeapons[i];
+      const rwSpec = WEAPONS[weaponId] ?? WEAPONS.standard;
+      const baseCap = isHuman ? humanHopper : BASE_HOPPER_SIZE;
       const p = this.createPlayerEntity({
-        id: `red_${i}`,
-        name: RED_NAMES[i] ?? `Kırmızı ${i + 1}`,
+        id: slotId,
+        name: isHuman
+          ? this.profile.playerName || 'Sen'
+          : onlineSlot?.name ?? RED_NAMES[i] ?? `Kırmızı ${i + 1}`,
         team: 'red',
-        isHuman: false,
-        role: roles[i],
-        weaponId: redWeapons[i],
-        paintColor: TEAM_PALETTE.red.paint,
-        paintLight: TEAM_PALETTE.red.paintLight,
+        isHuman,
+        role: onlineSlot?.role ?? roles[i],
+        weaponId,
+        paintColor: isHuman ? skin.paint : TEAM_PALETTE.red.paint,
+        paintLight: isHuman ? skin.paintLight : TEAM_PALETTE.red.paintLight,
         spawnX: redSpawns[i].x,
         spawnY: redSpawns[i].y,
-        maxAmmo: Math.round(BASE_HOPPER_SIZE * (rwSpec.ammoMult ?? 1)),
+        maxAmmo: Math.round(baseCap * (rwSpec.ammoMult ?? 1)),
       });
+      if (isRemoteHuman) {
+        p.isRemoteHuman = true;
+        p.remoteClientId = onlineSlot?.clientId;
+        p.remoteTargetX = p.x;
+        p.remoteTargetY = p.y;
+        p.remoteTargetAim = p.aimAngle;
+      }
       this.players.push(p);
 
       const wx = toWorldX(p.x);
@@ -1798,15 +2077,16 @@ export class PaintballEngine {
       const gY = this.getTerrainGroundY(wx, wz);
       this.playerGroundY.set(p.id, gY);
 
-      const rig = createCharacterModel('red', redWeapons[i], p.paintColor, i, anisotropy);
+      const rig = createCharacterModel('red', weaponId, p.paintColor, i, anisotropy);
       rig.root.position.set(wx, gY, wz);
+      rig.root.visible = !isHuman;
       this.scene.add(rig.root);
       this.characterRigs.set(p.id, rig);
     }
 
     // Rule 3: Immediately assign each bot its own nearest unclaimed cover bunker at match start
     for (const p of this.players) {
-      if (!p.isHuman) {
+      if (!p.isHuman && !p.isRemoteHuman) {
         this.assignInitialCover(p);
       }
     }
@@ -1835,12 +2115,13 @@ export class PaintballEngine {
       return item;
     });
 
-    // Orient player camera straight down the field toward Red Team
-    this.yaw = -Math.PI * 0.5;
+    // Orient player camera straight down the field toward opposing team
+    const startYaw = this.playerTeam === 'red' ? Math.PI * 0.5 : -Math.PI * 0.5;
+    this.yaw = startYaw;
     this.pitch = 0;
-    this.targetYaw = -Math.PI * 0.5;
+    this.targetYaw = startYaw;
     this.targetPitch = 0;
-    this.prevCameraYaw = -Math.PI * 0.5;
+    this.prevCameraYaw = startYaw;
     this.prevCameraPitch = 0;
     this.currentEyeHeight = EYE_HEIGHT_STAND;
     this.playerJumpY = 0;
@@ -1885,14 +2166,14 @@ export class PaintballEngine {
       return;
     }
 
-    // Pre-seed vibrant neon paintball splatters (Uludağ) & authentic team splatters onto cover faces & floor
+    // Pre-seed soft alpine paintball splatters (Uludağ) & authentic team splatters onto cover faces & floor
     const isUludag = this.arena.id === 'bursa_uludag';
     const seedColors = isUludag
-      ? ['#00F0FF', '#FF2A85', '#B8FF00', '#FF6B00', '#E879F9']
+      ? ['#68B5D8', '#D986A0', '#9DC46A', '#DFA168', '#AE90C4']
       : ['#D4E458', '#B8D44C', '#00E5FF', '#FF6A14'];
     let seedIdx = 0;
     for (const b of this.arena.bunkers) {
-      if (seedIdx >= (isUludag ? 26 : 18)) break;
+      if (seedIdx >= (isUludag ? 14 : 18)) break;
       const wx = toWorldX(b.x);
       const wz = toWorldZ(b.y);
       const bw = b.w * WORLD_SCALE;
@@ -1985,8 +2266,8 @@ export class PaintballEngine {
         seedIdx++;
       }
     }
-    // Scattered ground neon paint splatters on snow / pine-needle floor
-    const floorSplatCount = isUludag ? 16 : 12;
+    // Scattered ground paint splatters on snow / pine-needle floor
+    const floorSplatCount = isUludag ? 8 : 12;
     for (let i = 0; i < floorSplatCount; i++) {
       const bx = 220 + ((i * 197 + 83) % (WORLD_WIDTH - 440));
       const by = 130 + ((i * 149 + 61) % (WORLD_HEIGHT - 260));
@@ -2127,6 +2408,8 @@ export class PaintballEngine {
     }
     this.keys.add(code);
 
+    if (e.repeat) return;
+
     if (code === 'KeyP') {
       if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED') {
         this.togglePause();
@@ -2135,6 +2418,8 @@ export class PaintballEngine {
     }
 
     if (code === 'Escape') {
+      // Avoid double-toggling when browser fires Escape right after exiting Pointer Lock
+      if (performance.now() - this.lastPointerLockExitMs < 180) return;
       if (this.gameState === 'PLAYING' || this.gameState === 'PAUSED') {
         this.togglePause();
       }
@@ -2167,11 +2452,51 @@ export class PaintballEngine {
     this.keys.delete(e.code);
   };
 
+  private handleWindowBlur = (): void => {
+    this.clearAllInputs();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.clearAllInputs();
+      this.exitPointerLock();
+    }
+  };
+
+  private handlePointerLockChange = (): void => {
+    const wasLocked = this.isPointerLocked;
+    const nowLocked = document.pointerLockElement === this.renderer.domElement;
+    this.isPointerLocked = nowLocked;
+
+    if (nowLocked) {
+      this.pointerLockEnteredMs = performance.now();
+      // Release fallback drag capture so pointermove & mousemove never double-apply look deltas
+      if (this.mouseCapturePointerId !== null) {
+        try {
+          if (this.renderer.domElement.hasPointerCapture(this.mouseCapturePointerId)) {
+            this.renderer.domElement.releasePointerCapture(this.mouseCapturePointerId);
+          }
+        } catch {
+          // ignore
+        }
+        this.mouseCapturePointerId = null;
+      }
+      this.mouseDraggingFallback = false;
+    } else if (wasLocked) {
+      this.lastPointerLockExitMs = performance.now();
+      this.mouseDownLeft = false;
+      this.mouseDownRight = false;
+      this.mouseDraggingFallback = false;
+      if (this.gameState === 'PLAYING') {
+        this.togglePause();
+      }
+    }
+  };
+
   private handleGlobalTouchActivity = (): void => {
     this.lastTouchInputMs = performance.now();
     this.mouseDraggingFallback = false;
-    this.lastHoverValid = false;
-    this.hoverEdgeTurn = 0;
+    this.mouseCapturePointerId = null;
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
@@ -2189,39 +2514,38 @@ export class PaintballEngine {
     // Ignore emulated compatibility mousemove events fired after touchscreen input
     if (performance.now() - this.lastTouchInputMs < 750) return;
 
-    // 1. Drag-to-look while holding Left or Right mouse button — direct zero-latency response!
-    if (this.mouseDraggingFallback || this.mouseDownRight) {
-      const dx = THREE.MathUtils.clamp(e.clientX - this.lastDragX, -260, 260);
-      const dy = THREE.MathUtils.clamp(e.clientY - this.lastDragY, -260, 260);
-      this.lastDragX = e.clientX;
-      this.lastDragY = e.clientY;
-      this.lastHoverX = e.clientX;
-      this.lastHoverY = e.clientY;
-      this.lastHoverValid = true;
-      const sens = (this.isPlayerAiming() ? 0.00205 : 0.00375) * this.lookSensitivity;
+    // 1. Primary Desktop FPS Mode: Pointer Lock active (cursor stays inside the game!)
+    if (this.isPointerLocked) {
+      const mx = e.movementX || 0;
+      const my = e.movementY || 0;
+      // Ignore rare browser pointer-lock entry jump spikes in the first 120ms
+      if (
+        performance.now() - this.pointerLockEnteredMs < 120 &&
+        (Math.abs(mx) > 160 || Math.abs(my) > 160)
+      ) {
+        return;
+      }
+      const dx = THREE.MathUtils.clamp(mx, -220, 220);
+      const dy = THREE.MathUtils.clamp(my, -220, 220);
+      if (dx === 0 && dy === 0) return;
+      const sens = (this.isPlayerAiming() ? 0.00175 : 0.0028) * this.lookSensitivity;
       this.yaw -= dx * sens;
-      this.pitch = Math.max(-1.28, Math.min(0.95, this.pitch - dy * sens));
+      this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
       this.targetPitch = this.pitch;
-      this.swayX = Math.max(-0.02, Math.min(0.02, this.swayX - dx * 0.00013));
-      this.swayY = Math.max(-0.015, Math.min(0.015, this.swayY + dy * 0.00011));
+      this.swayX = Math.max(-0.018, Math.min(0.018, this.swayX - dx * 0.00011));
+      this.swayY = Math.max(-0.014, Math.min(0.014, this.swayY + dy * 0.00009));
       return;
     }
 
-    // 3. Seamless Free-Mouse FPS Look when Pointer Lock is blocked/unavailable (e.g., sandboxed iframe)
-    const targetEl = e.target as HTMLElement | null;
-    const overUiControl =
-      e.clientY < 56 || Boolean(targetEl?.closest('button, [role="application"]'));
-    if (overUiControl) {
-      this.lastHoverValid = false;
-      this.hoverEdgeTurn = 0;
-      return;
-    }
-
-    if (this.lastHoverValid) {
-      const dx = THREE.MathUtils.clamp(e.clientX - this.lastHoverX, -260, 260);
-      const dy = THREE.MathUtils.clamp(e.clientY - this.lastHoverY, -260, 260);
-      const sens = (this.isPlayerAiming() ? 0.0018 : 0.00325) * this.lookSensitivity;
+    // 2. Fallback when Pointer Lock is not active: ONLY rotate while actively holding Left or Right click
+    //    (Zero free-hover drift and zero edge-spinning when standing still!)
+    if ((this.mouseDraggingFallback || this.mouseDownRight) && this.mouseCapturePointerId === null) {
+      const dx = THREE.MathUtils.clamp(e.clientX - this.lastDragX, -220, 220);
+      const dy = THREE.MathUtils.clamp(e.clientY - this.lastDragY, -220, 220);
+      this.lastDragX = e.clientX;
+      this.lastDragY = e.clientY;
+      const sens = (this.isPlayerAiming() ? 0.0019 : 0.0032) * this.lookSensitivity;
       this.yaw -= dx * sens;
       this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
       this.targetYaw = this.yaw;
@@ -2229,25 +2553,6 @@ export class PaintballEngine {
       this.swayX = Math.max(-0.018, Math.min(0.018, this.swayX - dx * 0.00011));
       this.swayY = Math.max(-0.014, Math.min(0.014, this.swayY + dy * 0.00009));
     }
-    this.lastHoverX = e.clientX;
-    this.lastHoverY = e.clientY;
-    this.lastHoverValid = true;
-
-    // Smooth outer-6% edge turn when pointer lock is unavailable
-    const vw = Math.max(320, window.innerWidth);
-    const edgePx = vw * 0.06;
-    if (e.clientX < edgePx) {
-      this.hoverEdgeTurn = (edgePx - e.clientX) / edgePx;
-    } else if (e.clientX > vw - edgePx) {
-      this.hoverEdgeTurn = -(e.clientX - (vw - edgePx)) / edgePx;
-    } else {
-      this.hoverEdgeTurn = 0;
-    }
-  };
-
-  private handleMouseLeave = (): void => {
-    this.lastHoverValid = false;
-    this.hoverEdgeTurn = 0;
   };
 
   private handleCanvasPointerDown = (e: PointerEvent): void => {
@@ -2293,7 +2598,18 @@ export class PaintballEngine {
     // Ignore emulated mouse events shortly after touch
     if (performance.now() - this.lastTouchInputMs < 750) return;
 
-    // Desktop Mouse clicks on canvas (free cursor, no pointer lock)
+    // Desktop Mouse clicks on canvas: lock pointer inside the game so cursor cannot escape!
+    if (!this.isPointerLocked) {
+      this.requestPointerLock();
+      this.mouseCapturePointerId = e.pointerId;
+      try {
+        this.renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Fallback to window mousemove drag
+        this.mouseCapturePointerId = null;
+      }
+    }
+
     if (e.button === 0) {
       this.mouseDraggingFallback = true;
       this.lastDragX = e.clientX;
@@ -2320,6 +2636,28 @@ export class PaintballEngine {
       return;
     }
     if (this.gameState !== 'PLAYING') return;
+
+    // Captured desktop mouse drag fallback when Pointer Lock is unavailable
+    if (
+      !this.isPointerLocked &&
+      e.pointerType === 'mouse' &&
+      this.mouseCapturePointerId === e.pointerId &&
+      (this.mouseDraggingFallback || this.mouseDownRight)
+    ) {
+      const dx = THREE.MathUtils.clamp(e.clientX - this.lastDragX, -220, 220);
+      const dy = THREE.MathUtils.clamp(e.clientY - this.lastDragY, -220, 220);
+      this.lastDragX = e.clientX;
+      this.lastDragY = e.clientY;
+      const sens = (this.isPlayerAiming() ? 0.0019 : 0.0032) * this.lookSensitivity;
+      this.yaw -= dx * sens;
+      this.pitch = Math.max(-1.26, Math.min(0.95, this.pitch - dy * sens));
+      this.targetYaw = this.yaw;
+      this.targetPitch = this.pitch;
+      this.swayX = Math.max(-0.018, Math.min(0.018, this.swayX - dx * 0.00011));
+      this.swayY = Math.max(-0.014, Math.min(0.014, this.swayY + dy * 0.00009));
+      return;
+    }
+
     if (e.pointerType !== 'mouse' && this.canvasLookPointerId === e.pointerId) {
       const dx = e.clientX - this.lastCanvasLookX;
       const dy = e.clientY - this.lastCanvasLookY;
@@ -2332,6 +2670,16 @@ export class PaintballEngine {
   private handleCanvasPointerUp = (e: PointerEvent): void => {
     if (this.canvasLookPointerId === e.pointerId) {
       this.canvasLookPointerId = null;
+    }
+    if (this.mouseCapturePointerId === e.pointerId) {
+      this.mouseCapturePointerId = null;
+      try {
+        if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+          this.renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -2355,30 +2703,36 @@ export class PaintballEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleWindowBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    document.addEventListener('pointerlockchange', this.handlePointerLockChange);
     window.addEventListener('touchstart', this.handleGlobalTouchActivity, { passive: true });
     window.addEventListener('mousemove', this.handleMouseMove);
-    document.addEventListener('mouseleave', this.handleMouseLeave);
     this.renderer.domElement.addEventListener('pointerdown', this.handleCanvasPointerDown);
     this.renderer.domElement.addEventListener('pointermove', this.handleCanvasPointerMove);
     this.renderer.domElement.addEventListener('pointerup', this.handleCanvasPointerUp);
     this.renderer.domElement.addEventListener('pointercancel', this.handleCanvasPointerUp);
+    this.renderer.domElement.addEventListener('lostpointercapture', this.handleCanvasPointerUp);
     window.addEventListener('mouseup', this.handleMouseUp);
-    this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
+    window.addEventListener('contextmenu', this.handleContextMenu);
   }
 
   private unbindEvents(): void {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    document.removeEventListener('pointerlockchange', this.handlePointerLockChange);
     window.removeEventListener('touchstart', this.handleGlobalTouchActivity);
     window.removeEventListener('mousemove', this.handleMouseMove);
-    document.removeEventListener('mouseleave', this.handleMouseLeave);
     this.renderer.domElement.removeEventListener('pointerdown', this.handleCanvasPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this.handleCanvasPointerMove);
     this.renderer.domElement.removeEventListener('pointerup', this.handleCanvasPointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.handleCanvasPointerUp);
+    this.renderer.domElement.removeEventListener('lostpointercapture', this.handleCanvasPointerUp);
     window.removeEventListener('mouseup', this.handleMouseUp);
-    this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
+    window.removeEventListener('contextmenu', this.handleContextMenu);
   }
 
   // ---- Frame Loop with Software WebGL Fence Pacing ----
@@ -2427,10 +2781,11 @@ export class PaintballEngine {
   private tick(): void {
     if (this.destroyed || this.suspended) return;
     const now = performance.now();
-    const rawFrameMs = Math.min(120, Math.max(4, now - this.lastFrameMs));
-    // Strict 33ms dt cap prevents sudden camera/movement jumps on transient frame hitches
-    const dt = Math.min(0.033, Math.max(0.001, rawFrameMs / 1000));
+    const rawFrameMs = Math.min(80, Math.max(1, now - this.lastFrameMs));
     this.lastFrameMs = now;
+    // Use real clamped frame delta (no artificial dt smoothing lag!) so walking glides smoothly at any refresh rate
+    const clampedDt = Math.min(0.04, rawFrameMs / 1000);
+    const simDt = Math.min(0.05, clampedDt * this.gameSpeed);
 
     // Adaptive Real-Time Performance Watchdog: keeps gameplay locked smooth on every GPU!
     const sampledFrameMs = Math.min(rawFrameMs, 100);
@@ -2450,12 +2805,15 @@ export class PaintballEngine {
     }
 
     if (this.gameState !== 'PAUSED') {
-      this.update(dt);
+      // Single clean update per rendered frame (collision integration sub-steps internally inside updatePlayer)
+      this.update(simDt);
     }
 
-    // Direct hardware-AA render (no EffectComposer/bloom blur) on 360° photo & alpine arenas for razor-sharp visuals
+    // Direct hardware-AA render (no EffectComposer/bloom blur) on heavy/alpine arenas for smooth high FPS
     const bypassPostProcessing =
-      this.arena.id === 'akdamar_van' || this.arena.id === 'bursa_uludag';
+      this.arena.id === 'akdamar_van' ||
+      this.arena.id === 'bursa_uludag' ||
+      this.arena.id === 'champions_dome';
     if (this.composer && this.qualityTier >= 2 && !bypassPostProcessing) {
       this.composer.render();
     } else {
@@ -2618,10 +2976,43 @@ export class PaintballEngine {
       }
     }
 
+    if (this.backfillNoticeTimer > 0) {
+      this.backfillNoticeTimer = Math.max(0, this.backfillNoticeTimer - dt);
+      if (this.backfillNoticeTimer === 0 && this.backfillNotice) {
+        this.backfillNotice = null;
+        this.emitHud(true);
+      }
+    }
+
     if (this.gameState === 'PLAYING') {
-      this.matchClockSec = Math.max(0, this.matchClockSec - dt);
-      if (this.matchClockSec <= 0) {
-        this.finishMatch();
+      if (this.gameMode !== 'training') {
+        this.matchClockSec = Math.max(0, this.matchClockSec - dt);
+        if (this.matchClockSec <= 0) {
+          this.finishMatch();
+        }
+      }
+
+      // Broadcast local player transform to connected peers in Hybrid Online mode (~16 Hz)
+      if (this.gameMode === 'online_hybrid' && this.onOnlineLocalState) {
+        this.netSyncTimer += dt;
+        if (this.netSyncTimer >= 0.062) {
+          this.netSyncTimer = 0;
+          const human = this.players.find((pl) => pl.isHuman);
+          if (human) {
+            this.onOnlineLocalState({
+              x: human.x,
+              y: human.y,
+              vx: human.vx,
+              vy: human.vy,
+              aimAngle: human.aimAngle,
+              aimPitch: human.aimPitch,
+              crouching: human.crouching,
+              hp: human.hp,
+              alive: human.alive,
+              weaponId: human.weaponId,
+            });
+          }
+        }
       }
     }
 
@@ -2636,7 +3027,7 @@ export class PaintballEngine {
       this.updatePlayer(p, dt);
     }
 
-    // Rule 4: Enforce personal-space separation between teammates & standoff between opposing bots
+    // Rule 4: Smooth, time-damped separation so teammates step out of the player's way without causing walking stutter
     for (let i = 0; i < this.players.length; i++) {
       const a = this.players[i];
       if (!a.alive) continue;
@@ -2646,21 +3037,29 @@ export class PaintballEngine {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
-        const bothBotsOpposite = !a.isHuman && !b.isHuman && a.team !== b.team;
+        const involvesHuman = a.isHuman || b.isHuman;
+        const bothBotsOpposite = !involvesHuman && a.team !== b.team;
         const minDist = bothBotsOpposite
           ? 240
-          : a.team === b.team
-            ? a.radius + b.radius + 18
-            : a.radius + b.radius + 10;
+          : involvesHuman
+            ? a.radius + b.radius + 4
+            : a.team === b.team
+              ? a.radius + b.radius + 14
+              : a.radius + b.radius + 8;
         if (dist > 0.001 && dist < minDist) {
-          const pushFactor = bothBotsOpposite ? 0.12 : 0.5;
+          const pushFactor = bothBotsOpposite
+            ? Math.min(0.14, dt * 6)
+            : Math.min(0.28, dt * 11);
           const push = (minDist - dist) * pushFactor;
           const nx = dx / dist;
           const ny = dy / dist;
-          const nextAx = a.x - nx * push;
-          const nextAy = a.y - ny * push;
-          const nextBx = b.x + nx * push;
-          const nextBy = b.y + ny * push;
+          // Bots smoothly yield space to the human player instead of snapping the camera backward
+          const weightA = a.isHuman ? 0.15 : b.isHuman ? 0.85 : 0.5;
+          const weightB = 1 - weightA;
+          const nextAx = a.x - nx * push * weightA * 2;
+          const nextAy = a.y - ny * push * weightA * 2;
+          const nextBx = b.x + nx * push * weightB * 2;
+          const nextBy = b.y + ny * push * weightB * 2;
           if (!pointHitsAnyBunker(nextAx, nextAy, a.radius, this.arena.bunkers)) {
             const cA = clampToField(nextAx, nextAy, a.radius);
             a.x = cA.x;
@@ -2691,7 +3090,7 @@ export class PaintballEngine {
     }
 
     this.hudEmitAccum += dt;
-    const hudInterval = this.visorWipeProgress > 0 ? 0.032 : 0.1;
+    const hudInterval = this.visorWipeProgress > 0 ? 0.032 : 0.15;
     if (this.hudEmitAccum >= hudInterval) {
       this.hudEmitAccum = 0;
       this.emitHud(false);
@@ -2731,42 +3130,73 @@ export class PaintballEngine {
 
     if (p.isHuman && this.gameState === 'PLAYING') {
       this.updateHumanControls(p, dt);
+    } else if (p.isRemoteHuman && this.gameState === 'PLAYING') {
+      // Smooth network interpolation for connected real players replacing bots
+      const tx = p.remoteTargetX ?? p.x;
+      const ty = p.remoteTargetY ?? p.y;
+      const tAim = p.remoteTargetAim ?? p.aimAngle;
+      const netBlend = 1 - Math.exp(-14 * dt);
+      p.x += (tx - p.x) * netBlend;
+      p.y += (ty - p.y) * netBlend;
+      const aimDiff = Math.atan2(Math.sin(tAim - p.aimAngle), Math.cos(tAim - p.aimAngle));
+      p.aimAngle = Math.atan2(
+        Math.sin(p.aimAngle + aimDiff * netBlend),
+        Math.cos(p.aimAngle + aimDiff * netBlend)
+      );
     } else {
       this.updateBotAI(p, dt);
     }
 
-    // Apply movement & resolve bunker + teammate body collisions
+    // Apply movement & resolve character + bunker collisions with sub-stepped tangent sliding (zero wall snagging!)
     const prevX = p.x;
     const prevY = p.y;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+    const moveSteps = dt > 0.022 ? 2 : 1;
+    const moveSubDt = dt / moveSteps;
 
-    for (const bunker of this.arena.bunkers) {
-      const col = resolveCircleBunkerCollision(p.x, p.y, p.radius, bunker);
-      if (col.hit) {
-        p.x += col.pushX;
-        p.y += col.pushY;
+    for (let ms = 0; ms < moveSteps; ms++) {
+      p.x += p.vx * moveSubDt;
+      p.y += p.vy * moveSubDt;
+
+      // Pass 1: Gentle damped character-to-character separation BEFORE bunker solve (bots yield to human)
+      if (!p.isHuman) {
+        for (const other of this.players) {
+          if (other === p || !other.alive) continue;
+          const sx = p.x - other.x;
+          const sy = p.y - other.y;
+          const dSq = sx * sx + sy * sy;
+          const minSep = p.radius + other.radius + 3;
+          if (dSq > 1e-4 && dSq < minSep * minSep) {
+            const d = Math.sqrt(dSq);
+            const push = (minSep - d) * Math.min(0.35, moveSubDt * 12);
+            p.x += (sx / d) * push;
+            p.y += (sy / d) * push;
+          }
+        }
+      }
+
+      // Pass 2 & 3: 2-iteration bunker + field boundary solve with clean surface-tangent velocity sliding
+      for (let iter = 0; iter < 2; iter++) {
+        let anyHit = false;
+        for (const bunker of this.arena.bunkers) {
+          const col = resolveCircleBunkerCollision(p.x, p.y, p.radius, bunker);
+          if (col.hit) {
+            anyHit = true;
+            p.x += col.pushX;
+            p.y += col.pushY;
+            // Project velocity smoothly along obstacle tangent so players glide past corners & doorways
+            const vn = p.vx * col.nx + p.vy * col.ny;
+            if (vn < 0) {
+              p.vx -= vn * col.nx;
+              p.vy -= vn * col.ny;
+            }
+          }
+        }
+        const clamped = clampToField(p.x, p.y, p.radius);
+        p.x = clamped.x;
+        p.y = clamped.y;
+        if (!anyHit) break;
       }
     }
-
-    // Soft character-to-character separation so operators never stack or slide inside each other
-    for (const other of this.players) {
-      if (other === p || !other.alive) continue;
-      const sx = p.x - other.x;
-      const sy = p.y - other.y;
-      const dSq = sx * sx + sy * sy;
-      const minSep = p.radius + other.radius + 4;
-      if (dSq > 1e-4 && dSq < minSep * minSep) {
-        const d = Math.sqrt(dSq);
-        const push = (minSep - d) * 0.5;
-        p.x += (sx / d) * push;
-        p.y += (sy / d) * push;
-      }
-    }
-
-    const clamped = clampToField(p.x, p.y, p.radius);
-    p.x = clamped.x;
-    p.y = clamped.y;
 
     // Measure ACTUAL post-collision ground velocity so blocked characters never run/slide in place!
     const invDt = dt > 1e-4 ? 1 / dt : 60;
@@ -2778,7 +3208,7 @@ export class PaintballEngine {
     loco.actualVy += (rawVy - loco.actualVy) * velSmooth;
 
     const actualSpeed = Math.hypot(loco.actualVx, loco.actualVy);
-    if (actualSpeed > 8) {
+    if (actualSpeed > 4) {
       const fwdDot =
         (loco.actualVx * Math.cos(p.aimAngle) + loco.actualVy * Math.sin(p.aimAngle)) /
         actualSpeed;
@@ -2832,6 +3262,11 @@ export class PaintballEngine {
         legsYaw: Math.atan2(-Math.cos(p.aimAngle), -Math.sin(p.aimAngle)),
         stuckTimer: 0,
         avoidSign: sideInit,
+        avoidHoldTimer: 0,
+        visWx: toWorldX(p.x),
+        visWz: toWorldZ(p.y),
+        visInit: false,
+        prevMoveAngle: p.aimAngle,
         backpedaling: false,
         springY: 0,
         springVel: 0,
@@ -2933,6 +3368,8 @@ export class PaintballEngine {
     const camX = toWorldX(p.x);
     const camY = this.getPlayerGroundY(p) + this.currentEyeHeight + this.playerJumpY;
     const camZ = toWorldZ(p.y);
+    const weapon = WEAPONS[p.weaponId];
+    const maxAutoRange = Math.min(44, weapon.range * WORLD_SCALE);
 
     const aimingOrFiring =
       this.isPlayerAiming() || this.mouseDownLeft || this.touchFiring || this.keys.has('KeyF');
@@ -2943,6 +3380,11 @@ export class PaintballEngine {
     let bestPitchDiff = 0;
     let bestFound = false;
 
+    let bestAutoAngle = Infinity;
+    let bestAutoYawDiff = 0;
+    let bestAutoPitchDiff = 0;
+    let bestAutoReady = false;
+
     for (const other of this.players) {
       if (!other.alive || other.team === p.team) continue;
       const ex = toWorldX(other.x);
@@ -2952,7 +3394,7 @@ export class PaintballEngine {
       const dy = ey - camY;
       const dz = ez - camZ;
       const horizDist = Math.hypot(dx, dz);
-      if (horizDist < 0.6 || horizDist > 38) continue;
+      if (horizDist < 0.6 || horizDist > 44) continue;
 
       const fullLos = hasLineOfSight(p.x, p.y, other.x, other.y, this.arena.bunkers);
       const standLos =
@@ -2974,31 +3416,48 @@ export class PaintballEngine {
         bestPitchDiff = pitchDiff;
         bestFound = true;
       }
+
+      // Distance-scaled silhouette cone for responsive auto-fire whenever a visible enemy enters crosshair
+      if (horizDist <= maxAutoRange && other.spawnProtectionTimer <= 0.25) {
+        const yawTol = THREE.MathUtils.clamp(0.85 / Math.max(2.2, horizDist), 0.068, 0.19);
+        const pitchTol = THREE.MathUtils.clamp(1.1 / Math.max(2.2, horizDist), 0.08, 0.24);
+        if (Math.abs(yawDiff) <= yawTol && Math.abs(pitchDiff) <= pitchTol && totalAng < bestAutoAngle) {
+          bestAutoAngle = totalAng;
+          bestAutoYawDiff = yawDiff;
+          bestAutoPitchDiff = pitchDiff;
+          bestAutoReady = true;
+        }
+      }
     }
 
+    const isRecentTouch = performance.now() - this.lastTouchInputMs < 3500;
     if (bestFound) {
-      const proximity = Math.max(0, 1 - bestAngle / coneRad);
-      const trackRate = (aimingOrFiring ? 12.2 : 8.4) * (0.45 + 0.55 * proximity);
-      const step = 1 - Math.exp(-trackRate * dt);
-      this.yaw += bestYawDiff * step;
-      this.pitch = THREE.MathUtils.clamp(this.pitch + bestPitchDiff * step * 0.9, -1.25, 0.92);
+      // Only apply gentle camera aim-assist during active touch aiming/firing;
+      // never rotate the camera automatically on desktop mouse + keyboard!
+      if (isRecentTouch && aimingOrFiring) {
+        const proximity = Math.max(0, 1 - bestAngle / coneRad);
+        const trackRate = 9.5 * (0.45 + 0.55 * proximity);
+        const step = 1 - Math.exp(-trackRate * dt);
+        this.yaw += bestYawDiff * step;
+        this.pitch = THREE.MathUtils.clamp(this.pitch + bestPitchDiff * step * 0.85, -1.25, 0.92);
+      }
       this.enemyTargetLock = THREE.MathUtils.damp(this.enemyTargetLock, 1, 18, dt);
-      this.enemyOnCrosshair = bestAngle < 0.08;
+      this.enemyOnCrosshair = bestAutoReady || bestAngle < 0.08;
     } else {
       this.enemyTargetLock = THREE.MathUtils.damp(this.enemyTargetLock, 0, 14, dt);
       this.enemyOnCrosshair = false;
     }
+
+    this.autoFireReady = bestAutoReady;
+    this.autoFireTargetYawDiff = bestAutoReady ? bestAutoYawDiff : 0;
+    this.autoFireTargetPitchDiff = bestAutoReady ? bestAutoPitchDiff : 0;
   }
 
   private updateHumanControls(p: PlayerEntity, dt: number): void {
-    // Agile keyboard turn fallback + smooth outer-edge 360° turn when pointer lock is unavailable
-    const turnSpeed = (this.isPlayerAiming() ? 1.8 : 2.75) * this.lookSensitivity;
+    // Keyboard turning ONLY when ArrowLeft / ArrowRight are explicitly pressed
+    const turnSpeed = (this.isPlayerAiming() ? 1.8 : 2.65) * this.lookSensitivity;
     if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
     if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
-    if (Math.abs(this.hoverEdgeTurn) > 0.02) {
-      this.yaw +=
-        this.hoverEdgeTurn * (this.isPlayerAiming() ? 1.15 : 2.2) * this.lookSensitivity * dt;
-    }
     this.applyAgileEnemyTargetAssist(p, dt);
     this.targetYaw = this.yaw;
     this.targetPitch = this.pitch;
@@ -3097,30 +3556,34 @@ export class PaintballEngine {
     p.aimPitch = this.pitch;
 
     const weapon = WEAPONS[p.weaponId];
+    const arenaSpeedMult = this.arena.id === 'bursa_uludag' ? 1.24 : 1.0;
     let speed =
       BASE_MOVE_SPEED_2D *
+      arenaSpeedMult *
       weapon.moveSpeedMult *
       getUpgradedMoveSpeedMult(this.profile.upgrades);
-    if (this.isSprinting) speed *= 1.34;
-    if (p.speedBoostTimer > 0) speed *= 1.24;
-    if (p.crouching) speed *= 0.66;
-    if (this.isPlayerAiming()) speed *= 0.76;
+    if (this.isSprinting) speed *= 1.28;
+    if (p.speedBoostTimer > 0) speed *= 1.22;
+    if (p.crouching) speed *= 0.68;
+    if (this.isPlayerAiming()) speed *= 0.8;
 
     if (p.slideTimer > 0) {
       p.slideTimer = Math.max(0, p.slideTimer - dt);
-      p.vx = p.slideDirX * speed * 1.5;
-      p.vy = p.slideDirY * speed * 1.5;
+      p.vx = p.slideDirX * speed * 1.44;
+      p.vy = p.slideDirY * speed * 1.44;
     } else {
       const targetVx = (fwdX * forwardIn + rightX * strafeIn) * speed;
       const targetVy = (fwdY * forwardIn + rightY * strafeIn) * speed;
-      // Snappy athletic acceleration & crisp directional strafing
-      const blend = 1 - Math.exp(-16.5 * dt);
+      // Snappy, fluid athletic acceleration & smooth directional reversals
+      const blend = 1 - Math.exp(-15.5 * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
     }
 
-    // Firing (with smart nearest-enemy assist when holding touch ATEŞ button!)
-    const wantsFire = this.mouseDownLeft || this.touchFiring || this.keys.has('KeyF');
+    // Firing (manual fire OR automatic fire whenever a visible enemy enters the crosshair!)
+    const autoFireTrigger = this.autoFireEnabled && this.autoFireReady;
+    const wantsFire =
+      this.mouseDownLeft || this.touchFiring || this.keys.has('KeyF') || autoFireTrigger;
     if (this.touchFiring && performance.now() - this.lastTouchInputMs > 450) {
       let nearestEnemy: PlayerEntity | null = null;
       let nearestDist = Infinity;
@@ -3148,8 +3611,15 @@ export class PaintballEngine {
 
   private updateBotAI(p: PlayerEntity, dt: number): void {
     const weapon = WEAPONS[p.weaponId];
-    // Realistic human tactical pace: ~4.5 m/s jog, ~5.6 m/s urgent sprint-to-cover, ~2.9 m/s tactical strafe
-    const speedBase = BASE_MOVE_SPEED_2D * 0.68 * weapon.moveSpeedMult * this.arena.aiSpeedMult;
+    const diffProfile = BOT_DIFFICULTY_PROFILES[this.botDifficulty];
+    // Balanced tactical bot pace modulated by AI difficulty profile (Çaylak / Amatör / Turnuva Pro)
+    const botPaceFactor = this.arena.id === 'bursa_uludag' ? 0.9 : 0.78;
+    const speedBase =
+      BASE_MOVE_SPEED_2D *
+      botPaceFactor *
+      weapon.moveSpeedMult *
+      this.arena.aiSpeedMult *
+      diffProfile.speedMult;
     const speed = p.speedBoostTimer > 0 ? speedBase * 1.18 : speedBase;
     p.aiDodgeCooldown = Math.max(0, p.aiDodgeCooldown - dt);
 
@@ -3196,6 +3666,76 @@ export class PaintballEngine {
       loco.threatY = enemy.y;
     }
 
+    // Determine squad flank lane for coordinated crossfire pincer attacks
+    const computeSquadFlankLane = (): -1 | 0 | 1 => {
+      if (p.role !== 'flanker' && Math.random() > diffProfile.flankChance) {
+        return 0;
+      }
+      if (p.role === 'flanker' && Math.random() > Math.min(0.95, diffProfile.flankChance + 0.18)) {
+        return 0;
+      }
+      // Check which vertical half allies currently occupy & pick the opposite open wing!
+      let allyYSum = 0;
+      let allyCount = 0;
+      for (const ally of this.players) {
+        if (ally === p || !ally.alive || ally.team !== p.team) continue;
+        allyYSum += ally.y;
+        allyCount += 1;
+      }
+      if (allyCount > 0) {
+        const avgAllyY = allyYSum / allyCount;
+        return avgAllyY < WORLD_HEIGHT * 0.5 ? 1 : -1;
+      }
+      return p.y < WORLD_HEIGHT * 0.5 ? -1 : 1;
+    };
+
+    // 0. TACTICAL HOPPER RELOAD BEHIND COVER: when out of paintballs (or low hopper), retreat to safe cover to reload!
+    const lowAmmoThreshold = Math.max(1, Math.ceil(p.maxAmmo * diffProfile.lowAmmoReloadRatio));
+    const needsCoverReload =
+      (p.ammo <= 0 || (p.ammo <= lowAmmoThreshold && p.reloadTimer <= 0 && enemyDist > 180)) &&
+      p.reloadTimer <= 0;
+    const reloadingExposed = p.reloadTimer > 0 && fullLos;
+    const atSafeCover = p.aiState === 'cover' && distToTarget <= 30 && !fullLos;
+
+    if ((needsCoverReload || reloadingExposed) && !atSafeCover && p.aiDodgeCooldown <= 0) {
+      const occupied = this.collectTeammateCoverPositions(p);
+      const claimedBunkerIds = this.collectClaimedBunkerIds(p);
+      const reloadCover = findCoverPosition(
+        p.x,
+        p.y,
+        enemy.x,
+        enemy.y,
+        this.arena.bunkers,
+        p.team,
+        0.18,
+        {
+          urgentUnderFire: true,
+          occupiedPositions: occupied,
+          claimedBunkerIds,
+          avoidBunkerId: null,
+          minEnemyDist: 195,
+        }
+      );
+      p.aiState = 'cover';
+      p.aiTargetX = reloadCover.x;
+      p.aiTargetY = reloadCover.y;
+      p.aiStateTimer = 2.6;
+      p.aiDodgeCooldown = 1.4;
+      p.aiPeekCount = 0;
+      loco.claimedBunkerId = reloadCover.bunkerId;
+      loco.urgentSprint = true;
+      loco.coverIsLow = !reloadCover.isTallCover;
+      loco.coverCyclePhase = 'duck';
+      loco.coverCycleTimer = 1.25;
+      p.crouching = false;
+    } else if (needsCoverReload && atSafeCover) {
+      // Safely concealed behind cover -> duck low and reload hopper!
+      p.crouching = true;
+      loco.coverCyclePhase = 'duck';
+      loco.coverCycleTimer = Math.max(loco.coverCycleTimer, weapon.reloadTime + 0.2);
+      this.startReload(p);
+    }
+
     // 1. UNDER-FIRE OR TOO-CLOSE (<15m) COVER REFLEX: Immediately sprint to nearest empty cover bunker!
     const tooCloseToEnemy = enemyDist < MIN_ENEMY_STANDOFF_2D && p.aiDodgeCooldown <= 0;
     const exposedUnderFire =
@@ -3226,25 +3766,26 @@ export class PaintballEngine {
       p.aiState = 'cover';
       p.aiTargetX = safeCover.x;
       p.aiTargetY = safeCover.y;
-      p.aiStateTimer = 2.6 + Math.random() * 1.4;
-      p.aiDodgeCooldown = 1.8;
+      p.aiStateTimer = 2.4 + Math.random() * 1.2;
+      p.aiDodgeCooldown = 1.6;
       p.aiPeekCount = 0;
       loco.claimedBunkerId = safeCover.bunkerId;
       loco.urgentSprint = true;
       loco.coverIsLow = !safeCover.isTallCover;
       loco.coverCyclePhase = 'duck';
-      loco.coverCycleTimer = 0.75 + Math.random() * 0.55;
-      loco.coverRelocateTimer = 5.0 + Math.random() * 3.0;
+      loco.coverCycleTimer = 0.72 + Math.random() * 0.5;
+      loco.coverRelocateTimer = diffProfile.coverRelocateBaseSec + Math.random() * 2.4;
       p.crouching = false;
     }
 
-    // 2. HIGH-LEVEL TACTICAL STATE TRANSITIONS (COVER-TO-COVER RELOCATION + CONTROLLED PEEKING)
+    // 2. HIGH-LEVEL TACTICAL STATE TRANSITIONS (COVER-TO-COVER BOUNDING + COORDINATED SQUAD FLANKING)
     p.aiStateTimer -= dt;
     const shouldRelocateCover =
       loco.coverRelocateTimer <= 0 &&
       p.aiState === 'cover' &&
       distToTarget <= 30 &&
-      p.reloadTimer <= 0;
+      p.reloadTimer <= 0 &&
+      p.ammo > lowAmmoThreshold;
 
     if (p.aiStateTimer <= 0 || shouldRelocateCover) {
       const nearbyPu = this.powerUps.find(
@@ -3257,7 +3798,7 @@ export class PaintballEngine {
         !shouldRelocateCover &&
         nearbyPu &&
         loco.underFireTimer <= 0 &&
-        (p.ammo < 12 || Math.random() < 0.18)
+        (p.ammo < lowAmmoThreshold || Math.random() < 0.18)
       ) {
         p.aiState = 'powerup';
         p.aiTargetX = nearbyPu.x;
@@ -3271,6 +3812,7 @@ export class PaintballEngine {
         distToTarget <= 30 &&
         p.aiPeekCount < 2 &&
         p.reloadTimer <= 0 &&
+        p.ammo > 0 &&
         enemyDist >= MIN_ENEMY_STANDOFF_2D
       ) {
         // Side-step slightly past bunker edge to fire a controlled burst, then return behind cover
@@ -3302,11 +3844,13 @@ export class PaintballEngine {
         }
         p.aiTargetX = peekPos.x;
         p.aiTargetY = peekPos.y;
-        p.aiStateTimer = 1.45 + Math.random() * 0.75;
+        p.aiStateTimer = 1.4 + Math.random() * 0.7;
         p.crouching = false;
       } else {
-        // Tactical cover-to-cover repositioning to an unclaimed bunker (preferring a new bunker on relocate!)
-        const aggression = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.55 : 0.38;
+        // Tactical cover-to-cover bounding & coordinated opposite-wing flanking!
+        const flankLaneSign = computeSquadFlankLane();
+        const baseAggr = p.role === 'rusher' ? 0.68 : p.role === 'flanker' ? 0.62 : 0.4;
+        const aggression = flankLaneSign !== 0 ? Math.min(0.84, baseAggr + 0.14) : baseAggr;
         const occupied = this.collectTeammateCoverPositions(p);
         const claimedBunkerIds = this.collectClaimedBunkerIds(p);
         const cover = findCoverPosition(
@@ -3323,19 +3867,20 @@ export class PaintballEngine {
             claimedBunkerIds,
             avoidBunkerId: shouldRelocateCover ? loco.claimedBunkerId : null,
             minEnemyDist: MIN_ENEMY_STANDOFF_2D,
+            flankLaneSign,
           }
         );
         p.aiState = 'cover';
         p.aiTargetX = cover.x;
         p.aiTargetY = cover.y;
-        p.aiStateTimer = 2.8 + Math.random() * 1.6;
+        p.aiStateTimer = 2.5 + Math.random() * 1.4;
         p.aiPeekCount = 0;
         loco.claimedBunkerId = cover.bunkerId;
-        loco.urgentSprint = shouldRelocateCover || loco.underFireTimer > 0.2;
+        loco.urgentSprint = shouldRelocateCover || flankLaneSign !== 0 || loco.underFireTimer > 0.2;
         loco.coverIsLow = !cover.isTallCover;
         loco.coverCyclePhase = 'duck';
-        loco.coverCycleTimer = 0.7 + Math.random() * 0.55;
-        loco.coverRelocateTimer = 5.5 + Math.random() * 3.0;
+        loco.coverCycleTimer = 0.65 + Math.random() * 0.5;
+        loco.coverRelocateTimer = diffProfile.coverRelocateBaseSec + Math.random() * 2.5;
       }
     }
 
@@ -3419,10 +3964,10 @@ export class PaintballEngine {
 
       if (loco.strafeSwitchTimer <= 0) {
         loco.strafeDir = -loco.strafeDir;
-        loco.strafeSwitchTimer = 0.65 + Math.random() * 0.65;
+        loco.strafeSwitchTimer = 1.1 + Math.random() * 0.75;
         // Occasional mid-strafe tactical crouch-dip when exchanging fire!
         if (
-          (loco.underFireTimer > 0 || Math.random() < 0.32) &&
+          (loco.underFireTimer > 0 || Math.random() < 0.28) &&
           loco.evadeCrouchTimer <= 0
         ) {
           loco.evadeCrouchTimer = 0.42 + Math.random() * 0.32;
@@ -3442,7 +3987,7 @@ export class PaintballEngine {
         pointHitsAnyBunker(strafeProbeX, strafeProbeY, p.radius + 4, this.arena.bunkers)
       ) {
         loco.strafeDir = -loco.strafeDir;
-        loco.strafeSwitchTimer = 0.7 + Math.random() * 0.5;
+        loco.strafeSwitchTimer = 1.0 + Math.random() * 0.65;
       }
 
       // Blend perpendicular strafe with natural combat distance maintenance across the full arena
@@ -3455,23 +4000,24 @@ export class PaintballEngine {
       moveY /= mLen;
 
       p.crouching = loco.evadeCrouchTimer > 0;
-      const strafeSpeed = speed * (p.crouching ? 0.52 : 0.74);
-      const blend = 1 - Math.exp(-7.2 * dt);
+      const strafeSpeed = speed * (p.crouching ? 0.55 : 0.76);
+      const blend = 1 - Math.exp(-8.5 * dt);
       p.vx += (moveX * strafeSpeed - p.vx) * blend;
       p.vy += (moveY * strafeSpeed - p.vy) * blend;
     } else if (dist > 16) {
       loco.aiLeanTarget = 0;
+      loco.avoidHoldTimer = Math.max(0, loco.avoidHoldTimer - dt);
       // Tactical advance or urgent sprint to cover (with smooth evasive weave if exposed under fire)
       let dirX = dx / dist;
       let dirY = dy / dist;
 
       // Subtle lateral evasive weave while crossing open ground under fire so bots don't run straight into bullets
-      if (fullLos && dist > 65 && (loco.underFireTimer > 0 || p.aiState === 'cover')) {
+      if (fullLos && dist > 75 && (loco.underFireTimer > 0 || p.aiState === 'cover')) {
         if (loco.strafeSwitchTimer <= 0) {
           loco.strafeDir = -loco.strafeDir;
-          loco.strafeSwitchTimer = 0.75 + Math.random() * 0.55;
+          loco.strafeSwitchTimer = 1.15 + Math.random() * 0.7;
         }
-        const weaveAmt = loco.urgentSprint ? 0.24 : 0.32;
+        const weaveAmt = loco.urgentSprint ? 0.2 : 0.26;
         const baseDirX = dirX;
         const baseDirY = dirY;
         dirX = baseDirX - baseDirY * loco.strafeDir * weaveAmt;
@@ -3481,67 +4027,101 @@ export class PaintballEngine {
         dirY /= wLen;
       }
 
-      const probeDist = Math.min(34, dist * 0.8);
-      if (
-        pointHitsAnyBunker(
-          p.x + dirX * probeDist,
-          p.y + dirY * probeDist,
+      // Smooth multi-feeler obstacle steering with hysteresis memory so bots curve fluidly around bunkers (zero twitching!)
+      const probeNear = Math.min(28, dist * 0.65);
+      const probeFar = Math.min(52, dist * 0.92);
+      const blockedAhead =
+        !!pointHitsAnyBunker(
+          p.x + dirX * probeNear,
+          p.y + dirY * probeNear,
           p.radius + 4,
           this.arena.bunkers
-        )
-      ) {
+        ) ||
+        !!pointHitsAnyBunker(
+          p.x + dirX * probeFar,
+          p.y + dirY * probeFar,
+          p.radius + 3,
+          this.arena.bunkers
+        );
+
+      if (blockedAhead || loco.avoidHoldTimer > 0) {
         const leftX = -dirY;
         const leftY = dirX;
         const rightX = dirY;
         const rightY = -dirX;
-        const leftBlocked = !!pointHitsAnyBunker(
-          p.x + (dirX * 0.38 + leftX * 0.92) * 34,
-          p.y + (dirY * 0.38 + leftY * 0.92) * 34,
-          p.radius + 2,
-          this.arena.bunkers
-        );
-        const rightBlocked = !!pointHitsAnyBunker(
-          p.x + (dirX * 0.38 + rightX * 0.92) * 34,
-          p.y + (dirY * 0.38 + rightY * 0.92) * 34,
-          p.radius + 2,
-          this.arena.bunkers
-        );
-        if (!leftBlocked && rightBlocked) loco.avoidSign = 1;
-        else if (!rightBlocked && leftBlocked) loco.avoidSign = -1;
+        if (blockedAhead) {
+          const leftBlocked =
+            !!pointHitsAnyBunker(
+              p.x + (dirX * 0.55 + leftX * 0.84) * 40,
+              p.y + (dirY * 0.55 + leftY * 0.84) * 40,
+              p.radius + 3,
+              this.arena.bunkers
+            );
+          const rightBlocked =
+            !!pointHitsAnyBunker(
+              p.x + (dirX * 0.55 + rightX * 0.84) * 40,
+              p.y + (dirY * 0.55 + rightY * 0.84) * 40,
+              p.radius + 3,
+              this.arena.bunkers
+            );
+          if (!leftBlocked && rightBlocked) loco.avoidSign = 1;
+          else if (!rightBlocked && leftBlocked) loco.avoidSign = -1;
+          loco.avoidHoldTimer = 0.38;
+        }
 
         const sx = loco.avoidSign > 0 ? leftX : rightX;
         const sy = loco.avoidSign > 0 ? leftY : rightY;
-        const steerX = dirX * 0.35 + sx * 0.94;
-        const steerY = dirY * 0.35 + sy * 0.94;
+        const avoidWeight = blockedAhead ? 0.88 : Math.min(0.65, (loco.avoidHoldTimer / 0.38) * 0.65);
+        const steerX = dirX * (1 - avoidWeight * 0.52) + sx * avoidWeight;
+        const steerY = dirY * (1 - avoidWeight * 0.52) + sy * avoidWeight;
         const sLen = Math.hypot(steerX, steerY) || 1;
         dirX = steerX / sLen;
         dirY = steerY / sLen;
       }
 
-      if (actualSpeed < 18) {
+      if (actualSpeed < 22) {
         loco.stuckTimer += dt;
-        if (loco.stuckTimer > 0.55) {
+        if (loco.stuckTimer > 0.35) {
           loco.stuckTimer = 0;
           loco.avoidSign = -loco.avoidSign;
-          const escAngle = Math.atan2(dy, dx) + loco.avoidSign * 1.35;
-          const esc = clampToField(
-            p.x + Math.cos(escAngle) * 76,
-            p.y + Math.sin(escAngle) * 76,
-            p.radius + 4
-          );
-          p.aiTargetX = esc.x;
-          p.aiTargetY = esc.y;
-          p.aiStateTimer = 0.9;
+          loco.avoidHoldTimer = 0.45;
+          const baseAng = Math.atan2(dy, dx);
+          const offsets = [
+            loco.avoidSign * 1.15,
+            -loco.avoidSign * 1.15,
+            loco.avoidSign * 1.85,
+            -loco.avoidSign * 1.85,
+            Math.PI * 0.85,
+            -Math.PI * 0.85,
+          ];
+          let chosenEsc: Vec2 | null = null;
+          for (const off of offsets) {
+            const ang = baseAng + off;
+            const cand = clampToField(
+              p.x + Math.cos(ang) * 84,
+              p.y + Math.sin(ang) * 84,
+              p.radius + 4
+            );
+            if (!pointHitsAnyBunker(cand.x, cand.y, p.radius + 4, this.arena.bunkers)) {
+              chosenEsc = cand;
+              break;
+            }
+          }
+          if (chosenEsc) {
+            p.aiTargetX = chosenEsc.x;
+            p.aiTargetY = chosenEsc.y;
+            p.aiStateTimer = 0.85;
+          }
         }
       } else {
-        loco.stuckTimer = Math.max(0, loco.stuckTimer - dt * 2);
+        loco.stuckTimer = Math.max(0, loco.stuckTimer - dt * 2.5);
       }
 
       const arrivalScale = dist < 44 ? 0.55 + (dist / 44) * 0.45 : 1.0;
-      const sprintMult = loco.urgentSprint ? 1.24 : p.aiState === 'peek' ? 0.72 : 1.0;
+      const sprintMult = loco.urgentSprint ? 1.22 : p.aiState === 'peek' ? 0.76 : 1.0;
       const targetVx = dirX * speed * sprintMult * arrivalScale;
       const targetVy = dirY * speed * sprintMult * arrivalScale;
-      const blend = 1 - Math.exp(-(loco.urgentSprint ? 8.5 : 6.8) * dt);
+      const blend = 1 - Math.exp(-(loco.urgentSprint ? 9.5 : 8.2) * dt);
       p.vx += (targetVx - p.vx) * blend;
       p.vy += (targetVy - p.vy) * blend;
       p.crouching = false;
@@ -3580,12 +4160,15 @@ export class PaintballEngine {
       p.vy += sepVy * sepBlend;
     }
 
-    // Smooth human aim tracking toward enemy (never instant robotic snapping)
-    const desiredAngle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+    // Smooth human aim tracking with difficulty-scaled target velocity leading (Pro leads moving targets!)
+    const travelTimeSec = Math.min(0.45, enemyDist / Math.max(240, weapon.projectileSpeed));
+    const leadX = enemy.x + enemy.vx * travelTimeSec * diffProfile.leadFactor;
+    const leadY = enemy.y + enemy.vy * travelTimeSec * diffProfile.leadFactor;
+    const desiredAngle = Math.atan2(leadY - p.y, leadX - p.x);
     let diff = desiredAngle - p.aimAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    p.aimAngle += diff * Math.min(1, dt * 5.6);
+    p.aimAngle += diff * Math.min(1, dt * diffProfile.aimTrackRate);
     p.aimPitch = 0;
 
     // Rule 3: Reach cover first instead of standing in the open shooting; fire bursts when at cover/peeking!
@@ -3593,8 +4176,9 @@ export class PaintballEngine {
     const canShootTarget =
       !loco.urgentSprint &&
       !runningToCover &&
+      p.ammo > 0 &&
       enemyDist < weapon.range * 1.06 &&
-      Math.abs(diff) < 0.36 &&
+      Math.abs(diff) < diffProfile.peekBurstTolerance &&
       (fullLos || (!p.crouching && standingLos));
 
     if (canShootTarget) {
@@ -3603,10 +4187,12 @@ export class PaintballEngine {
         this.tryFireWeapon(p);
       }
     } else {
-      p.aiReactionTimer = this.arena.aiReactionTime;
+      p.aiReactionTimer = this.arena.aiReactionTime * diffProfile.reactionMult;
     }
 
-    if (p.ammo <= 0 && p.reloadTimer <= 0) {
+    // Only start reload immediately when empty AND already behind cover (otherwise cover-retreat handles it!)
+    if (p.ammo <= 0 && p.reloadTimer <= 0 && (atCover || !fullLos)) {
+      p.crouching = true;
       this.startReload(p);
     }
   }
@@ -3649,9 +4235,10 @@ export class PaintballEngine {
     }
 
     const spec = WEAPONS[p.weaponId];
+    const diffProfile = BOT_DIFFICULTY_PROFILES[this.botDifficulty];
     const rateMult = p.isHuman
       ? getUpgradedFireRateMult(this.profile.upgrades)
-      : this.arena.aiFireRateMult;
+      : this.arena.aiFireRateMult * diffProfile.fireRateMult;
     const rapidMult = p.rapidFireTimer > 0 ? 1.55 : 1.0;
 
     p.fireCooldown = spec.fireInterval / (rateMult * rapidMult);
@@ -3660,6 +4247,13 @@ export class PaintballEngine {
     p.recoilOffset = 1;
 
     if (p.isHuman) {
+      if (this.gameMode === 'online_hybrid' && this.onOnlineLocalFire) {
+        this.onOnlineLocalFire({
+          aimAngle: p.aimAngle,
+          aimPitch: p.aimPitch,
+          weaponId: p.weaponId,
+        });
+      }
       this.shotsFired += 1;
       this.playerHpaPsi = Math.max(180, this.playerHpaPsi - (spec.id === 'smg' ? 7 : 10));
       const kickAmt =
@@ -3703,8 +4297,15 @@ export class PaintballEngine {
                 : 0.22;
       this.firingSpreadBloom = Math.min(1, this.firingSpreadBloom + bloomAmt);
       this.adrenaline = Math.min(1, this.adrenaline + 0.055);
+      const isAutoOnlyShot =
+        this.autoFireEnabled &&
+        this.autoFireReady &&
+        !this.mouseDownLeft &&
+        !this.touchFiring &&
+        !this.keys.has('KeyF');
       const pitchKick =
-        spec.id === 'smg' ? 0.0022 : spec.id === 'rail' ? 0.0038 : this.isPlayerAiming() ? 0.0028 : 0.0044;
+        (spec.id === 'smg' ? 0.0022 : spec.id === 'rail' ? 0.0038 : this.isPlayerAiming() ? 0.0028 : 0.0044) *
+        (isAutoOnlyShot ? 0.6 : 1.0);
       this.pitch = Math.min(0.88, this.pitch + pitchKick);
       this.targetPitch = this.pitch;
       paintballAudio.playShot(p.weaponId, true);
@@ -3721,9 +4322,12 @@ export class PaintballEngine {
     }
 
     const pelletCount = spec.pellets;
+    const botJitter = Math.max(0.014, this.arena.aiAimJitter + diffProfile.aimJitterAdd);
     const baseSpread = p.isHuman
       ? spec.spreadRad * (this.isPlayerAiming() ? 0.26 : 0.8) * (this.enemyOnCrosshair ? 0.72 : 1.0)
-      : spec.spreadRad + this.arena.aiAimJitter;
+      : p.isRemoteHuman
+        ? spec.spreadRad * 0.85
+        : spec.spreadRad + botJitter;
 
     const speedMeters = spec.projectileSpeed * WORLD_SCALE; // ~27 - 48 m/s realistic marker FPS!
 
@@ -3747,9 +4351,17 @@ export class PaintballEngine {
       let dirZ: number;
 
       if (p.isHuman) {
-        // Compute exact 3D aim ray from camera forward (honoring Q/E cover lean & jump height!)
-        const shotYaw = this.yaw + yawSpread;
-        const shotPitch = this.pitch + pitchSpread;
+        // Compute exact 3D aim ray from camera forward (with subtle shot convergence on locked auto-fire target, never rotating camera!)
+        const magnetYaw =
+          this.autoFireEnabled && this.autoFireReady
+            ? THREE.MathUtils.clamp(this.autoFireTargetYawDiff, -0.09, 0.09) * 0.72
+            : 0;
+        const magnetPitch =
+          this.autoFireEnabled && this.autoFireReady
+            ? THREE.MathUtils.clamp(this.autoFireTargetPitchDiff, -0.09, 0.09) * 0.72
+            : 0;
+        const shotYaw = this.yaw + magnetYaw + yawSpread;
+        const shotPitch = this.pitch + magnetPitch + pitchSpread;
         const cosP = Math.cos(shotPitch);
         dirX = -Math.sin(shotYaw) * cosP;
         dirY = Math.sin(shotPitch);
@@ -4303,7 +4915,12 @@ export class PaintballEngine {
       }
     }
 
-    if (this.blueScore >= this.arena.targetScore || this.redScore >= this.arena.targetScore) {
+    if (this.gameMode === 'online_hybrid' && this.onOnlineScoreSync) {
+      this.onOnlineScoreSync(this.blueScore, this.redScore, Math.ceil(this.matchClockSec));
+    }
+
+    const effectiveTarget = this.getEffectiveTargetScore();
+    if (this.gameMode !== 'training' && (this.blueScore >= effectiveTarget || this.redScore >= effectiveTarget)) {
       this.finishMatch();
     } else {
       this.emitHud(true);
@@ -4376,9 +4993,8 @@ export class PaintballEngine {
   private finishMatch(): void {
     if (this.gameState === 'GAME_OVER') return;
     this.gameState = 'GAME_OVER';
-    this.mouseDownLeft = false;
-    this.mouseDownRight = false;
-    this.touchFiring = false;
+    this.clearAllInputs();
+    this.exitPointerLock();
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
 
@@ -4388,11 +5004,18 @@ export class PaintballEngine {
         : this.redScore > this.blueScore
           ? 'red'
           : 'draw';
+    const playerWon = winner === this.playerTeam;
 
-    const matchBonusGold =
-      winner === 'blue' ? this.arena.winGoldBonus : winner === 'draw' ? 50 : 35;
+    const matchBonusGold = playerWon ? this.arena.winGoldBonus : winner === 'draw' ? 50 : 35;
     const elimGold = this.playerEliminations * ELIM_GOLD_REWARD;
-    const goldEarned = elimGold + matchBonusGold;
+    const isCupFinalWin =
+      this.gameMode === 'tournament' &&
+      this.tournamentTier !== null &&
+      this.tournamentRoundIndex === 2 &&
+      playerWon;
+    const tournamentChampionBonus =
+      isCupFinalWin && this.tournamentTier ? TOURNAMENT_CUPS[this.tournamentTier].championGoldBonus : 0;
+    const goldEarned = elimGold + matchBonusGold + tournamentChampionBonus;
 
     this.matchSummary = {
       winner,
@@ -4405,9 +5028,15 @@ export class PaintballEngine {
       elimGold,
       matchBonusGold,
       arenaId: this.arena.id,
+      gameMode: this.gameMode,
+      botDifficulty: this.botDifficulty,
+      playerTeam: this.playerTeam,
+      tournamentTier: this.tournamentTier ?? undefined,
+      tournamentRoundIndex: this.gameMode === 'tournament' ? this.tournamentRoundIndex : undefined,
+      tournamentChampionBonus: tournamentChampionBonus > 0 ? tournamentChampionBonus : undefined,
     };
 
-    paintballAudio.playMatchEnd(winner === 'blue');
+    paintballAudio.playMatchEnd(playerWon);
     this.onMatchComplete(this.matchSummary);
     this.emitHud(true);
   }
@@ -4877,6 +5506,18 @@ export class PaintballEngine {
         rootWz = rootWz + camRightZ * leanMeters - camFwdZ * backOffset;
         rootWy += this.playerJumpY;
       } else {
+        // High-response exponential smoothing eliminates micro-stutter on bot visual positions while walking back and forth
+        if (!loco.visInit || Math.hypot(rootWx - loco.visWx, rootWz - loco.visWz) > 2.2) {
+          loco.visWx = rootWx;
+          loco.visWz = rootWz;
+          loco.visInit = true;
+        } else {
+          const posAlpha = 1 - Math.exp(-28 * dt);
+          loco.visWx += (rootWx - loco.visWx) * posAlpha;
+          loco.visWz += (rootWz - loco.visWz) * posAlpha;
+        }
+        rootWx = loco.visWx;
+        rootWz = loco.visWz;
         rootWy += this.botDropY.get(p.id) ?? 0;
       }
       rig.root.position.set(rootWx, rootWy, rootWz);
@@ -4905,6 +5546,12 @@ export class PaintballEngine {
       let targetLegsAngle = p.aimAngle;
       if (actualSpeed > 18) {
         const moveAngle = Math.atan2(loco.actualVy, loco.actualVx);
+        // Release planted foot locks cleanly on sharp direction reversals so back-and-forth movement never snags legs
+        if (Math.abs(wrapAngle(moveAngle - loco.prevMoveAngle)) > 1.15) {
+          loco.leftPlanted = false;
+          loco.rightPlanted = false;
+        }
+        loco.prevMoveAngle = moveAngle;
         const relMove = wrapAngle(moveAngle - p.aimAngle);
         if (loco.backpedaling && Math.abs(relMove) > Math.PI * 0.65) {
           targetLegsAngle = wrapAngle(moveAngle + Math.PI);
@@ -4914,7 +5561,7 @@ export class PaintballEngine {
       }
       const targetLegsYaw = Math.atan2(-Math.cos(targetLegsAngle), -Math.sin(targetLegsAngle));
       const yawDiff = wrapAngle(targetLegsYaw - loco.legsYaw);
-      loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-15 * dt)));
+      loco.legsYaw = wrapAngle(loco.legsYaw + yawDiff * (1 - Math.exp(-13 * dt)));
       rig.root.rotation.y = isFpHuman ? this.yaw : loco.legsYaw;
 
       const phase = p.walkPhase;
@@ -5164,26 +5811,20 @@ export class PaintballEngine {
         targetRPitch
       );
 
-      // 4. SHOULDER-BRACED AIMING POSE & ANALYTICAL 3D 2-BONE ARM INVERSE KINEMATICS
+      // 4. STRAIGHT SHOULDER-BRACED AIMING POSE & ANALYTICAL 3D 2-BONE ARM INVERSE KINEMATICS
       rig.weaponPivot.position.set(
-        -weightPhase * (0.014 + 0.012 * sprintB) * swayAmp + aimBrace * 0.022,
-        (isJoggingBetweenCover ? 0.455 : 0.51 + aimBrace * 0.022) + breath * 1.15 + loco.springY * 0.34,
-        -0.03 + aimBrace * 0.082 + p.recoilOffset * 0.062
+        aimBrace * 0.018,
+        0.515 + aimBrace * 0.018 + breath * 0.7 + loco.springY * 0.24,
+        -0.02 + aimBrace * 0.075 + p.recoilOffset * 0.055
       );
       rig.weaponPivot.rotation.x = THREE.MathUtils.damp(
         rig.weaponPivot.rotation.x,
-        (isJoggingBetweenCover ? -0.24 - 0.1 * sprintB : 0) + p.recoilOffset * 0.19,
-        12,
+        p.recoilOffset * 0.14,
+        14,
         dt
       );
-      rig.weaponPivot.rotation.y = THREE.MathUtils.damp(
-        rig.weaponPivot.rotation.y,
-        isJoggingBetweenCover ? rightLead * (0.14 + 0.1 * sprintB) * stride : -aimBrace * 0.06,
-        12,
-        dt
-      );
-      rig.weaponPivot.rotation.z =
-        weightPhase * (0.032 + 0.025 * sprintB) * swayAmp + loco.strafeBank * 0.06;
+      rig.weaponPivot.rotation.y = THREE.MathUtils.damp(rig.weaponPivot.rotation.y, 0, 14, dt);
+      rig.weaponPivot.rotation.z = loco.strafeBank * 0.025;
 
       // Transform right & left weapon grip points into upperBody local space & solve exact 3D Arm IK!
       _ikWeaponQuat.setFromEuler(rig.weaponPivot.rotation);
@@ -5326,32 +5967,24 @@ export class PaintballEngine {
     this.landSpringY = THREE.MathUtils.clamp(this.landSpringY + this.landSpringVel * dt, -0.22, 0.09);
     this.landPitchKick = THREE.MathUtils.damp(this.landPitchKick, 0, 12, dt);
 
-    // Natural vestibular-stabilized walking/running head motion (smooth glide, ZERO bouncy squirrel hopping!)
-    const adsHeadScale = 1 - this.adsBlend * 0.88;
+    // Silky-smooth, rock-steady FPS walking glide (zero choppy head-bob or horizon wobble!)
+    const adsHeadScale = 1 - this.adsBlend * 0.9;
     const isSliding = human.slideTimer > 0;
     const slideFrac = isSliding ? Math.min(1, human.slideTimer / 0.55) : 0;
-    const bobWeight = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * adsHeadScale : 0;
+    const bobWeight = grounded && !isSliding && moveRatio > 0.06 ? Math.min(1, moveRatio) * adsHeadScale : 0;
     const targetBobY =
       bobWeight > 0
         ? Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-          (this.isSprinting ? 0.028 : human.crouching ? 0.009 : 0.0185) *
+          (this.isSprinting ? 0.0075 : human.crouching ? 0.0025 : 0.0045) *
           bobWeight
         : isSliding
           ? -0.055 * slideFrac
           : 0;
-    const targetBobX =
-      bobWeight > 0
-        ? Math.cos(human.walkPhase) * (this.isSprinting ? 0.016 : 0.0105) * bobWeight
-        : 0;
-    const targetBobRoll =
-      bobWeight > 0
-        ? Math.sin(human.walkPhase) * (this.isSprinting ? 0.0105 : 0.0052) * bobWeight
-        : 0;
-    this.headBobX = THREE.MathUtils.damp(this.headBobX, targetBobX, 11, dt);
-    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 11, dt);
-    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, targetBobRoll, 11, dt);
+    this.headBobX = THREE.MathUtils.damp(this.headBobX, 0, 14, dt);
+    this.headBobY = THREE.MathUtils.damp(this.headBobY, targetBobY, 14, dt);
+    this.headBobRoll = THREE.MathUtils.damp(this.headBobRoll, 0, 14, dt);
 
-    // Measure angular camera rotation velocity for snappy, agile weapon handling
+    // Measure angular camera rotation velocity for crisp, minimal weapon translation inertia
     const dYaw = this.yaw - this.prevCameraYaw;
     const dPitch = this.pitch - this.prevCameraPitch;
     this.prevCameraYaw = this.yaw;
@@ -5360,26 +5993,21 @@ export class PaintballEngine {
     const yawRate = THREE.MathUtils.clamp(dYaw * invDt, -9, 9);
     const pitchRate = THREE.MathUtils.clamp(dPitch * invDt, -7, 7);
 
-    // Agile, ultra-responsive rifle handling — minimal lag, rapid snap recovery & extra stability when locked on enemy
-    const inertiaScale = (1 - this.adsBlend * 0.8) * (1 - this.enemyTargetLock * 0.52);
+    // Subtle translation-only weapon inertia so the barrel stays dead-straight at all times
+    const inertiaScale = (1 - this.adsBlend * 0.85) * (1 - this.enemyTargetLock * 0.55);
     this.weaponLagX = THREE.MathUtils.damp(
       this.weaponLagX,
-      THREE.MathUtils.clamp(-yawRate * 0.0072, -0.034, 0.034) * inertiaScale,
-      15.5,
+      THREE.MathUtils.clamp(-yawRate * 0.002, -0.01, 0.01) * inertiaScale,
+      18,
       dt
     );
     this.weaponLagY = THREE.MathUtils.damp(
       this.weaponLagY,
-      THREE.MathUtils.clamp(-pitchRate * 0.006, -0.026, 0.026) * inertiaScale,
-      15.5,
+      THREE.MathUtils.clamp(-pitchRate * 0.0018, -0.008, 0.008) * inertiaScale,
+      18,
       dt
     );
-    this.weaponLagRoll = THREE.MathUtils.damp(
-      this.weaponLagRoll,
-      THREE.MathUtils.clamp(yawRate * 0.019, -0.09, 0.09) * inertiaScale,
-      14.5,
-      dt
-    );
+    this.weaponLagRoll = THREE.MathUtils.damp(this.weaponLagRoll, 0, 18, dt);
 
     // Compute dynamic crosshair spread (0..1) reacting to movement, sprint, jump, crouch, ADS, target lock & firing recoil
     const moveSpread = Math.min(0.45, moveRatio * 0.28);
@@ -5401,22 +6029,21 @@ export class PaintballEngine {
     const shakeY = totalShake > 0.0005 ? (Math.random() - 0.5) * totalShake * 0.52 : 0;
     const shakeRoll = totalShake > 0.0005 ? (Math.random() - 0.5) * totalShake * 0.38 : 0;
 
-    // Apply Q/E Cover Lean lateral camera shift (clamped against bunkers), sprint head-bob, slide bank & landing spring
+    // Apply Q/E Cover Lean lateral camera shift (clamped against bunkers), slide bank & landing spring
     const leanMeters = this.getSafeLeanWorldOffset(human);
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const strafeDot = (human.vx * rightX + human.vy * (-Math.sin(this.yaw))) / BASE_MOVE_SPEED_2D;
-    const strafeBank = THREE.MathUtils.clamp(-strafeDot * 0.016, -0.022, 0.022) * adsHeadScale;
+    const strafeBank = THREE.MathUtils.clamp(-strafeDot * 0.004, -0.006, 0.006) * adsHeadScale;
     const slideRoll = isSliding ? -0.095 * Math.sin(slideFrac * Math.PI) : 0;
     const slidePitch = isSliding ? 0.032 * Math.sin(slideFrac * Math.PI) : 0;
-    const rollTilt =
-      slideRoll - this.leanAmount * 0.125 + this.headBobRoll + strafeBank + shakeRoll;
+    const rollTilt = slideRoll - this.leanAmount * 0.125 + strafeBank + shakeRoll;
 
     const humanGroundY = this.getPlayerGroundY(human);
     this.camera.position.set(
-      toWorldX(human.x) + rightX * (leanMeters + this.headBobX) + shakeX,
+      toWorldX(human.x) + rightX * leanMeters + shakeX,
       humanGroundY + this.currentEyeHeight + this.playerJumpY + this.landSpringY + this.headBobY + shakeY,
-      toWorldZ(human.y) + rightZ * (leanMeters + this.headBobX)
+      toWorldZ(human.y) + rightZ * leanMeters
     );
     this.camera.rotation.set(
       this.pitch - this.landPitchKick + slidePitch + this.fireShake * 0.35,
@@ -5451,27 +6078,24 @@ export class PaintballEngine {
       this.swayX = THREE.MathUtils.damp(this.swayX, 0, 8.5, dt);
       this.swayY = THREE.MathUtils.damp(this.swayY, 0, 8.5, dt);
 
-      // Hip-fire framing shows full forged receiver, M-LOK handguard, holographic optic & both gloved hands;
-      // Right-click ADS centers the glowing holographic reticle / sniper scope dead-center at eye level (-0.082)!
-      const baseX = THREE.MathUtils.lerp(0.194, 0.0, this.adsBlend);
-      const baseY = THREE.MathUtils.lerp(-0.158, -0.082, this.adsBlend);
+      // Clean straight shoulder-tucked hip-fire framing; right-click ADS centers the optic at eye level (-0.082)
+      const baseX = THREE.MathUtils.lerp(0.168, 0.0, this.adsBlend);
+      const baseY = THREE.MathUtils.lerp(-0.148, -0.082, this.adsBlend);
       const baseZ = THREE.MathUtils.lerp(-0.34, -0.235, this.adsBlend);
 
-      // Smooth step-synced figure-8 heavy rifle sway matching realistic walking & sprinting cadence
-      const wBobScale = grounded && !isSliding && moveRatio > 0.08 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.85) : 0;
-      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.0175 : 0.0085) * wBobScale;
+      // Ultra-subtle straight rifle translation micro-glide while walking (zero sideways cant or roll wobble)
+      const wBobScale = grounded && !isSliding && moveRatio > 0.06 ? Math.min(1, moveRatio) * (1 - this.adsBlend * 0.88) : 0;
+      const wBobX = Math.cos(human.walkPhase) * (this.isSprinting ? 0.0032 : 0.0018) * wBobScale;
       const wBobY =
         Math.sin(human.walkPhase * 2 - Math.PI * 0.5) *
-        (this.isSprinting ? 0.0155 : 0.0076) *
+        (this.isSprinting ? 0.0038 : 0.0022) *
         wBobScale;
-      const wBobRoll = Math.sin(human.walkPhase) * (this.isSprinting ? 0.036 : 0.015) * wBobScale;
 
-      // Realistic organic figure-8 rifle breathing rhythm (speeds up naturally with sprint/combat adrenaline)
-      const breathFreq = 1.9 + this.adrenaline * 2.2;
-      const breathScale = 1 - this.adsBlend * 0.68;
-      const idleBreathY = Math.sin(this.elapsedTime * breathFreq) * 0.0036 * breathScale;
-      const idleBreathX = Math.cos(this.elapsedTime * breathFreq * 0.5) * 0.0018 * breathScale;
-      const idleBreathPitch = Math.sin(this.elapsedTime * breathFreq - 0.5) * 0.0042 * breathScale;
+      // Subtle breathing stabilization (keeps barrel dead-level and straight forward)
+      const breathFreq = 1.85 + this.adrenaline * 1.6;
+      const breathScale = 1 - this.adsBlend * 0.78;
+      const idleBreathY = Math.sin(this.elapsedTime * breathFreq) * 0.0016 * breathScale;
+      const idleBreathX = Math.cos(this.elapsedTime * breathFreq * 0.5) * 0.0008 * breathScale;
 
       // 5-Phase Tactical Magazine Swap + Charging Handle Bolt-Rack Reload Animation!
       let reloadDrop = 0;
@@ -5582,11 +6206,8 @@ export class PaintballEngine {
       this.fpWeaponRig.boltCarrier.position.z = -0.034 + boltBlowback;
       this.fpWeaponRig.chargingHandle.position.z = 0.106 + reloadBoltPull;
 
-      const sprintDipY = this.isSprinting ? -0.028 : 0;
-      const sprintPitch = this.isSprinting ? -0.095 : 0;
-      const sprintYaw = this.isSprinting ? 0.145 : 0;
-      const slideWeaponRoll = isSliding ? -0.2 * Math.sin(slideFrac * Math.PI) : 0;
-      const landMarkerDrop = this.landSpringY * 0.5;
+      const slideWeaponRoll = isSliding ? -0.14 * Math.sin(slideFrac * Math.PI) : 0;
+      const landMarkerDrop = this.landSpringY * 0.25;
       const wipeDropY = -0.046 * wipeArc;
       const wipeRoll = -0.15 * wipeArc;
 
@@ -5595,38 +6216,23 @@ export class PaintballEngine {
           wBobX +
           idleBreathX +
           this.weaponLagX +
-          this.swayX * (1 - this.adsBlend * 0.65) +
+          this.swayX * 0.25 * (1 - this.adsBlend * 0.75) +
           wipeArc * 0.032,
         baseY +
           wBobY +
           idleBreathY +
-          sprintDipY +
           landMarkerDrop +
           wipeDropY +
           this.weaponLagY +
-          this.swayY * (1 - this.adsBlend * 0.65) +
+          this.swayY * 0.25 * (1 - this.adsBlend * 0.75) +
           reloadDrop,
-        baseZ + this.recoilKick * 0.082
+        baseZ + this.recoilKick * 0.058
       );
+      // Hold weapon strictly straight and level forward (zero hip-fire yaw tilt, zero sprint twist, zero crouch cant!)
       this.fpWeaponRig.root.rotation.set(
-        this.recoilKick * 0.148 +
-          idleBreathPitch +
-          reloadPitch +
-          sprintPitch +
-          this.weaponLagY * 2.0 -
-          this.landPitchKick * 0.78,
-        THREE.MathUtils.lerp(0.085, 0.0, this.adsBlend) +
-          sprintYaw +
-          this.weaponLagX * 2.25 +
-          this.swayX * 0.75,
-        reloadRoll +
-          wipeRoll +
-          slideWeaponRoll +
-          wBobRoll +
-          this.recoilRoll +
-          this.weaponLagRoll -
-          this.leanAmount * 0.085 +
-          (human.crouching && !aiming ? -0.07 : 0)
+        this.recoilKick * 0.065 + reloadPitch - this.landPitchKick * 0.22,
+        0,
+        reloadRoll + wipeRoll + slideWeaponRoll - this.leanAmount * 0.04
       );
 
       // Explosive animated compressed-air + paint mist muzzle blast flash
@@ -5677,14 +6283,51 @@ export class PaintballEngine {
         : 0;
 
     const slideReady = human ? Math.max(0, 1 - human.slideCooldown / 1.9) : 1;
+    const clockSec = Math.ceil(this.matchClockSec);
+    const spreadQ = Math.round(this.crosshairSpread * 25) / 25;
+    const fogQ = Math.round(this.maskFog * 20) / 20;
+    const supQ = Math.round(this.suppression * 20) / 20;
+    const adrQ = Math.round(this.adrenaline * 20) / 20;
+    const dmgQ = Math.round(this.damageFlash * 20) / 20;
+    const leanQ = Math.round(this.leanAmount * 10) / 10;
+    const wipeQ = Math.round(this.visorWipeProgress * 50) / 50;
+    const reloadQ = Math.round(reloadProg * 25) / 25;
+    const slideQ = Math.round(slideReady * 10) / 10;
+
+    const onlineHumanCount = this.players.filter((p) => p.isHuman || p.isRemoteHuman).length;
+    const onlineBotCount = Math.max(0, this.players.length - onlineHumanCount);
+    const activeWeaponId = this.getActiveHumanWeaponId();
+    const tournamentRoundLabel =
+      this.gameMode === 'tournament' && this.tournamentTier
+        ? `${TOURNAMENT_CUPS[this.tournamentTier].name} · ${TOURNAMENT_ROUND_LABELS[this.tournamentRoundIndex] ?? ''}`
+        : null;
+
+    // Skip redundant React HUD/SVG re-renders during steady walking when nothing visible changed
+    if (!force && this.visorDrips.length === 0 && this.gameState === 'PLAYING') {
+      const hudKey = `${this.gameState}|${this.arena.id}|${this.gameMode}|${this.botDifficulty}|${activeWeaponId}|${onlineHumanCount}|${this.backfillNotice ?? ''}|${this.blueScore}|${this.redScore}|${clockSec}|${human?.alive}|${human?.hp}|${human?.ammo}|${Math.round(this.playerHpaPsi)}|${reloadQ}|${slideQ}|${fogQ}|${supQ}|${adrQ}|${spreadQ}|${dmgQ}|${leanQ}|${wipeQ}|${this.isSprinting}|${this.isPlayerAiming()}|${human?.crouching}|${this.enemyOnCrosshair}|${this.hitMarkerTimer > 0}|${this.sessionGoldEarned}|${this.killFeed.length}|${this.bannerText ?? ''}|${blueTeam.map((p) => (p.alive ? '1' : '0')).join('')}|${redTeam.map((p) => (p.alive ? '1' : '0')).join('')}`;
+      if (hudKey === this.lastHudKey) {
+        return;
+      }
+      this.lastHudKey = hudKey;
+    } else {
+      this.lastHudKey = '';
+    }
 
     this.onHudUpdate({
       gameState: this.gameState,
       arenaId: this.arena.id,
+      gameMode: this.gameMode,
+      botDifficulty: this.botDifficulty,
+      activeWeaponId,
+      playerTeam: this.playerTeam,
+      onlineHumanCount,
+      onlineBotCount,
+      tournamentRoundLabel,
+      backfillNotice: this.backfillNotice,
       blueScore: this.blueScore,
       redScore: this.redScore,
-      targetScore: this.arena.targetScore,
-      matchClockSec: Math.ceil(this.matchClockSec),
+      targetScore: this.getEffectiveTargetScore(),
+      matchClockSec: clockSec,
       blueAlive: blueTeam.map((p) => p.alive),
       redAlive: redTeam.map((p) => p.alive),
       playerAlive: human ? human.alive : true,
@@ -5698,22 +6341,22 @@ export class PaintballEngine {
       playerReloadProgress: reloadProg,
       playerSlideReady: slideReady,
       playerStainLevel: human ? Math.max(0, human.maxHp - human.hp) : 0,
-      maskFog: this.maskFog,
-      breathPulse: this.breathPulse,
-      suppression: this.suppression,
-      adrenaline: this.adrenaline,
-      crosshairSpread: this.crosshairSpread,
+      maskFog: fogQ,
+      breathPulse: Math.round(this.breathPulse * 20) / 20,
+      suppression: supQ,
+      adrenaline: adrQ,
+      crosshairSpread: spreadQ,
       visorDrips: this.visorDrips.map((d) => ({ ...d })),
       visorWipeProgress: this.visorWipeProgress,
       visorWipeDir: this.visorWipeDir,
       isSprinting: this.isSprinting,
-      leanDir: this.leanAmount,
+      leanDir: leanQ,
       isAiming: this.isPlayerAiming(),
       isCrouching: human ? human.crouching : false,
       enemyOnCrosshair: this.enemyOnCrosshair,
       hitMarkerActive: this.hitMarkerTimer > 0,
       hitMarkerElim: this.hitMarkerElim,
-      damageFlash: this.damageFlash,
+      damageFlash: dmgQ,
       speedBoostSec: human ? Math.ceil(human.speedBoostTimer) : 0,
       rapidFireSec: human ? Math.ceil(human.rapidFireTimer) : 0,
       sessionGoldEarned: this.sessionGoldEarned,

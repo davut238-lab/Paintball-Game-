@@ -707,14 +707,7 @@ class PaintballAudio {
     const spd = Math.max(0.3, Math.min(1.45, speedRatio));
     const sprintMult = isSprinting ? 1.32 : 1.0;
 
-    const mixBus = ctx.createGain();
-    mixBus.gain.value = 1.0;
-    this.routeOutput(
-      ctx,
-      mixBus,
-      undefined,
-      surface === 'concrete' || this.isIndoorSpace ? 0.42 : 0.09
-    );
+    const dest = this.masterGain ?? ctx.destination;
 
     // 1. Sole grit / surface scuff noise (crisp crystalline crunch on snow)
     const noise = ctx.createBufferSource();
@@ -745,7 +738,7 @@ class PaintballAudio {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(mixBus);
+    gain.connect(dest);
     noise.start(now, Math.random() * 0.6);
     noise.stop(now + dur + 0.015);
 
@@ -768,7 +761,7 @@ class PaintballAudio {
     hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
 
     heel.connect(hGain);
-    hGain.connect(mixBus);
+    hGain.connect(dest);
     heel.start(now);
     heel.stop(now + 0.055);
   }

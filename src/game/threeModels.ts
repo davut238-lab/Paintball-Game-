@@ -4041,7 +4041,7 @@ export function createArenaEnvironment(
     })
   );
   if (isSnow) {
-    applySnowCrystalSparkle(snowCapMat, 0.22, 18.0);
+    applySnowCrystalSparkle(snowCapMat, 0.09, 18.0);
   }
   const sharedPineTierGeos = [
     trackGeo(createOrganicPineTierGeo(0.7, 2.95, 2.6, 10)),
@@ -4056,18 +4056,14 @@ export function createArenaEnvironment(
 
   // 0. Natural Sun-Aligned 2K Sky Dome + Two Layered Textured Alpine Mountain Ranges (outdoor arenas)
   if (!isIndoor) {
-    // Horizon colors matched 1:1 with engine.ts scene.fog so distant ranges melt seamlessly into sky haze
+    // Horizon colors matched 1:1 with engine.ts scene.fog — softly desaturated & eye-comfortable
     const skyColors: [string, string, string, string, string] = isSnow
-      ? ['#3A72C0', '#7AB0E6', '#DCEAF8', '#D0E2F5', '#FFFFFF']
+      ? ['#547EB0', '#8AB4DC', '#DAE6F2', '#CEDEEB', '#F7FAFD']
       : isAkdamar
-        ? ['#286EC4', '#6AAAE8', '#CDE3F7', '#298DB8', '#FFFDF4']
+        ? ['#487BB8', '#7FAFD9', '#CDE0F0', '#4A89A8', '#FBF8EF']
         : isSunset
-          ? ['#24375C', '#6E6185', '#DF986A', '#2B3325', '#FFE2A0']
-          : arena.id === 'woodland_fort'
-            ? ['#28598A', '#679BC0', '#C2D7DC', '#263622', '#FFF5D8']
-            : arena.id === 'pro_speedball'
-              ? ['#1B58A6', '#589BE0', '#CBE2F2', '#2E4A29', '#FFFCE8']
-              : ['#215CA6', '#619FD8', '#CDDDE2', '#2D3B24', '#FFF5D6'];
+          ? ['#3A4A68', '#7A6F8C', '#D69E7A', '#3B4236', '#F5DCAC']
+          : ['#3D6BA4', '#72A2CC', '#CDD9DE', '#3A4633', '#F7F0DB'];
 
     const skyTex = trackTex(
       createNaturalSkyTexture(
@@ -4152,16 +4148,16 @@ export function createArenaEnvironment(
       const featherAlphaTex = trackTex(new THREE.CanvasTexture(featherCanvas));
       featherAlphaTex.needsUpdate = true;
 
-      // Match toneMapped: false with the crisp 360° photo sphere so ground & horizon colors match 1:1!
+      // Gentle NeutralToneMapping & soft tint keeps Akdamar photo ground crisp while lowering harsh glare/contrast
       akdamarPhotoGroundMat = trackMat(
         new THREE.MeshBasicMaterial({
-          color: 0xffffff,
+          color: 0xf2f1ee,
           alphaMap: featherAlphaTex,
           transparent: true,
           opacity: 0,
           depthWrite: true,
           fog: false,
-          toneMapped: false,
+          toneMapped: true,
         })
       );
 
@@ -4223,11 +4219,12 @@ export function createArenaEnvironment(
 
       const akSkyMat = trackMat(
         new THREE.MeshBasicMaterial({
+          color: 0xf2f1ee,
           map: akSkyTex,
           side: THREE.BackSide,
           depthWrite: false,
           fog: false,
-          toneMapped: false,
+          toneMapped: true,
         })
       );
       const akSkyDome = new THREE.Mesh(akSkyGeo, akSkyMat);
@@ -4349,8 +4346,9 @@ export function createArenaEnvironment(
         tintHex: number,
         baseYOffset: number
       ) => {
-        const segs = 96;
-        const geo = trackGeo(new THREE.CylinderGeometry(innerRad, outerRad, maxHeight, segs, 6, true));
+        const segs = isSunset ? 56 : 96;
+        const heightSegs = isSunset ? 4 : 6;
+        const geo = trackGeo(new THREE.CylinderGeometry(innerRad, outerRad, maxHeight, segs, heightSegs, true));
         const rPos = geo.attributes.position as THREE.BufferAttribute;
         const rColors = new Float32Array(rPos.count * 3);
         const baseTint = new THREE.Color(tintHex);
@@ -4388,13 +4386,19 @@ export function createArenaEnvironment(
         geo.computeVertexNormals();
 
         const mat = trackMat(
-          new THREE.MeshStandardMaterial({
-            map: mountainTex,
-            vertexColors: true,
-            roughness: 0.98,
-            metalness: 0.0,
-            side: THREE.BackSide,
-          })
+          isSunset
+            ? new THREE.MeshLambertMaterial({
+                map: mountainTex,
+                vertexColors: true,
+                side: THREE.BackSide,
+              })
+            : new THREE.MeshStandardMaterial({
+                map: mountainTex,
+                vertexColors: true,
+                roughness: 0.98,
+                metalness: 0.0,
+                side: THREE.BackSide,
+              })
         );
         const mesh = new THREE.Mesh(geo, mat);
         group.add(mesh);
@@ -4411,7 +4415,8 @@ export function createArenaEnvironment(
   // On Akdamar, skip the 320m outer terrain completely so ONLY the flat playable PlaneGeometry occupies the lower half!
   if (!isIndoor && !isAkdamar) {
     const terrainDetailTex = isSnow ? null : trackTex(createTerrainDetailTexture(anisotropy));
-    const terrainGeo = trackGeo(new THREE.PlaneGeometry(320, 320, 112, 112));
+    const terrainSegs = isSunset ? 64 : 112;
+    const terrainGeo = trackGeo(new THREE.PlaneGeometry(320, 320, terrainSegs, terrainSegs));
     terrainGeo.rotateX(-Math.PI * 0.5);
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(posAttr.count * 3);
@@ -4487,7 +4492,7 @@ export function createArenaEnvironment(
     const terrainMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: terrainDetailTex,
-        bumpMap: floorBump,
+        bumpMap: isSunset ? null : floorBump,
         bumpScale: isSnow ? 0.025 : 0.095,
         vertexColors: true,
         roughness: isSnow ? 0.78 : 0.96,
@@ -4554,13 +4559,13 @@ export function createArenaEnvironment(
         map: floorTex,
         bumpMap: floorBump,
         bumpScale: isIndoor ? 0 : isSnow ? 0.024 : 0.075,
-        roughness: arena.theme.surfaceType === 'snow' ? 0.86 : arena.theme.surfaceType === 'concrete' ? 0.86 : 0.94,
-        metalness: isSnow ? 0.03 : 0.02,
-        envMapIntensity: isSnow ? 0.68 : 0.88,
+        roughness: arena.theme.surfaceType === 'snow' ? 0.9 : arena.theme.surfaceType === 'concrete' ? 0.88 : 0.95,
+        metalness: isSnow ? 0.02 : 0.02,
+        envMapIntensity: isSnow ? 0.52 : 0.72,
       })
     );
     if (isSnow) {
-      applySnowCrystalSparkle(floorMat, 0.25, 24.0);
+      applySnowCrystalSparkle(floorMat, 0.1, 24.0);
     }
     const floorMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(fieldW, fieldD)), floorMat);
     floorMesh.rotation.x = -Math.PI * 0.5;
@@ -4794,16 +4799,16 @@ export function createArenaEnvironment(
     const dummy = new THREE.Object3D();
     const skiBlueMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
-        roughness: 0.48,
-        metalness: 0.12,
+        color: 0x5c96c2,
+        roughness: 0.56,
+        metalness: 0.08,
       })
     );
     const skiRedMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xdc2626,
-        roughness: 0.48,
-        metalness: 0.12,
+        color: 0xcc7878,
+        roughness: 0.56,
+        metalness: 0.08,
       })
     );
 
@@ -4860,28 +4865,28 @@ export function createArenaEnvironment(
     // 2. Shared Uludağ Ski-Resort Architectural & Mechanical PBR Materials
     const roofSlateMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.78,
-        metalness: 0.14,
+        color: 0x5c6e82,
+        roughness: 0.8,
+        metalness: 0.1,
       })
     );
     const roofRustMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x6b3a2e,
-        roughness: 0.76,
-        metalness: 0.12,
+        color: 0x946458,
+        roughness: 0.78,
+        metalness: 0.08,
       })
     );
     const alpinePlinthMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x5c6674,
+        color: 0x8692a0,
         roughness: 0.92,
-        metalness: 0.04,
+        metalness: 0.03,
       })
     );
     const alpineTimberMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x5d422c,
+        color: 0x967c63,
         map: barkTex,
         roughness: 0.88,
         metalness: 0.03,
@@ -4889,24 +4894,24 @@ export function createArenaEnvironment(
     );
     const liftYellowMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        roughness: 0.38,
-        metalness: 0.42,
-        envMapIntensity: 1.05,
+        color: 0xe3c368,
+        roughness: 0.46,
+        metalness: 0.25,
+        envMapIntensity: 0.85,
       })
     );
     const liftDarkSteelMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1e2530,
-        roughness: 0.45,
-        metalness: 0.68,
+        color: 0x5d6b7a,
+        roughness: 0.56,
+        metalness: 0.42,
       })
     );
     const cableMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x181e27,
-        roughness: 0.4,
-        metalness: 0.75,
+        color: 0x566270,
+        roughness: 0.5,
+        metalness: 0.48,
       })
     );
     const snowTrunkMat = trackMat(
@@ -5959,21 +5964,28 @@ export function createArenaEnvironment(
       })
     );
     const beamGeo = trackGeo(new THREE.PlaneGeometry(7.8, 27));
-    const beamSpecs: Array<[number, number, number, number, number]> = [
-      [-17, 9.6, -11, 0.24, 1.08],
-      [-9, 9.2, -3, 0.14, 0.94],
-      [-2, 10.2, -10, 0.06, 1.12],
-      [0, 9.4, 1, 0.02, 0.96],
-      [5, 9.0, 4, -0.08, 0.88],
-      [11, 9.8, -9, -0.14, 1.06],
-      [18, 9.3, -6, -0.22, 0.98],
-      [-13, 9.0, 8, 0.18, 0.9],
-      [14, 9.1, 9, -0.18, 0.88],
-      [-5, 9.5, 6, 0.1, 0.86],
-    ];
+    const beamSpecs: Array<[number, number, number, number, number]> = isSunset
+      ? [
+          [-15, 9.6, -10, 0.22, 1.04],
+          [-2, 10.0, -9, 0.06, 1.06],
+          [12, 9.6, -8, -0.14, 1.02],
+          [4, 9.2, 6, -0.08, 0.92],
+        ]
+      : [
+          [-17, 9.6, -11, 0.24, 1.08],
+          [-9, 9.2, -3, 0.14, 0.94],
+          [-2, 10.2, -10, 0.06, 1.12],
+          [0, 9.4, 1, 0.02, 0.96],
+          [5, 9.0, 4, -0.08, 0.88],
+          [11, 9.8, -9, -0.14, 1.06],
+          [18, 9.3, -6, -0.22, 0.98],
+          [-13, 9.0, 8, 0.18, 0.9],
+          [14, 9.1, 9, -0.18, 0.88],
+          [-5, 9.5, 6, 0.1, 0.86],
+        ];
+    const crossOffsets = isSunset ? [0] : [0, Math.PI * 0.44];
     for (const [bx, by, bz, ry, sc] of beamSpecs) {
-      // Crossed X-pair volumetric shafts so warm sunbeams glow cleanly from every viewing angle!
-      for (const crossOff of [0, Math.PI * 0.44]) {
+      for (const crossOff of crossOffsets) {
         const shaft = new THREE.Mesh(beamGeo, sunbeamMat);
         shaft.position.set(bx, by, bz);
         shaft.rotation.set(0.26, ry + crossOff, -0.42);
@@ -5981,6 +5993,10 @@ export function createArenaEnvironment(
         group.add(shaft);
       }
     }
+
+    // Only cast real-time shadows from outer-perimeter background park props on lighter arenas;
+    // on champions_dome (which has 6 enterable huts + 6 in-field pines), reserve shadow map budget for combat cover & players!
+    const castOuterPropShadows = !isSunset;
 
     // Rustic Timber Base Flagpoles + Cloth Team Banners at Blue (-X) and Red (+X) camps
     const buildCampBanner = (xPos: number, teamHex: number) => {
@@ -5998,7 +6014,7 @@ export function createArenaEnvironment(
       for (const pz of [-3.4, 3.4]) {
         const pMesh = new THREE.Mesh(poleG, barkMat);
         pMesh.position.set(xPos, 1.9, pz);
-        pMesh.castShadow = true;
+        pMesh.castShadow = castOuterPropShadows;
         group.add(pMesh);
       }
       const crossBeam = new THREE.Mesh(
@@ -6007,7 +6023,7 @@ export function createArenaEnvironment(
       );
       crossBeam.rotation.x = Math.PI * 0.5;
       crossBeam.position.set(xPos, 3.5, 0);
-      crossBeam.castShadow = true;
+      crossBeam.castShadow = castOuterPropShadows;
       group.add(crossBeam);
 
       const cloth = new THREE.Mesh(
@@ -6016,7 +6032,7 @@ export function createArenaEnvironment(
       );
       cloth.rotation.y = xPos < 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
       cloth.position.set(xPos + (xPos < 0 ? 0.08 : -0.08), 2.9, 0);
-      cloth.castShadow = true;
+      cloth.castShadow = castOuterPropShadows;
       group.add(cloth);
     };
     buildCampBanner(-innerW * 0.5 - 0.55, 0x0284c7);
@@ -6060,7 +6076,7 @@ export function createArenaEnvironment(
       bakeTransform(new THREE.BoxGeometry(0.11, 3.6, 0.11), [1.45, 1.35, 0], [-0.78, 0, 0])
     );
     const towerFrameMesh = new THREE.Mesh(trackGeo(mergePartGeos(towerTimberParts)), barkMat);
-    towerFrameMesh.castShadow = true;
+    towerFrameMesh.castShadow = castOuterPropShadows;
     towerFrameMesh.receiveShadow = true;
     towerGroup.add(towerFrameMesh);
 
@@ -6079,7 +6095,7 @@ export function createArenaEnvironment(
       bakeTransform(new THREE.BoxGeometry(0.08, 0.95, 3.15), [-1.48, 3.38, 0]),
     ];
     const towerDeckMesh = new THREE.Mesh(trackGeo(mergePartGeos(towerDeckParts)), crateMat);
-    towerDeckMesh.castShadow = true;
+    towerDeckMesh.castShadow = castOuterPropShadows;
     towerDeckMesh.receiveShadow = true;
     towerGroup.add(towerDeckMesh);
 
@@ -6089,7 +6105,7 @@ export function createArenaEnvironment(
       bakeTransform(new THREE.BoxGeometry(4.1, 0.1, 2.35), [0, 5.45, -0.94], [-0.28, 0, 0]),
     ];
     const towerRoofMesh = new THREE.Mesh(trackGeo(mergePartGeos(towerRoofParts)), roofMetalMat);
-    towerRoofMesh.castShadow = true;
+    towerRoofMesh.castShadow = castOuterPropShadows;
     towerGroup.add(towerRoofMesh);
 
     const ladderParts: THREE.BufferGeometry[] = [
@@ -6133,7 +6149,7 @@ export function createArenaEnvironment(
       // Corrugated main cargo body
       const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(length, height, width)), cMat);
       body.position.y = height * 0.5;
-      body.castShadow = true;
+      body.castShadow = castOuterPropShadows;
       body.receiveShadow = true;
       cGroup.add(body);
 
@@ -6187,13 +6203,13 @@ export function createArenaEnvironment(
       bakeTransform(new THREE.BoxGeometry(8.8, 0.14, 0.14), [0, 2.82, 1.75])
     );
     const pavSteelMesh = new THREE.Mesh(trackGeo(mergePartGeos(pavFrameParts)), darkSteelMat);
-    pavSteelMesh.castShadow = true;
+    pavSteelMesh.castShadow = castOuterPropShadows;
     pavGroup.add(pavSteelMesh);
 
     const pavRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.4, 0.1, 4.2)), roofMetalMat);
     pavRoof.position.set(0, 3.1, 0);
     pavRoof.rotation.x = 0.11;
-    pavRoof.castShadow = true;
+    pavRoof.castShadow = castOuterPropShadows;
     pavRoof.receiveShadow = true;
     pavGroup.add(pavRoof);
 
@@ -6240,7 +6256,7 @@ export function createArenaEnvironment(
       }
     }
     const blWoodMesh = new THREE.Mesh(trackGeo(mergePartGeos(blPlanks)), crateMat);
-    blWoodMesh.castShadow = true;
+    blWoodMesh.castShadow = castOuterPropShadows;
     blWoodMesh.receiveShadow = true;
     blGroup.add(blWoodMesh);
     blGroup.add(new THREE.Mesh(trackGeo(mergePartGeos(blSteel)), galvSteelMat));
@@ -6327,7 +6343,7 @@ export function createArenaEnvironment(
       ch.rotation.y = rotY;
       const walls = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), cabinWoodMat);
       walls.position.y = h * 0.5;
-      walls.castShadow = true;
+      walls.castShadow = castOuterPropShadows;
       walls.receiveShadow = true;
       ch.add(walls);
 
@@ -6343,7 +6359,7 @@ export function createArenaEnvironment(
       );
       roofCone.rotation.y = Math.PI * 0.25;
       roofCone.position.y = h + h * 0.24;
-      roofCone.castShadow = true;
+      roofCone.castShadow = castOuterPropShadows;
       ch.add(roofCone);
       group.add(ch);
     };
@@ -6382,7 +6398,7 @@ export function createArenaEnvironment(
       buildPicnicTableLocal(px, getValleyHeight(px, pz) - 0.02, pz, pry);
     }
     const picnicMesh = new THREE.Mesh(trackGeo(mergePartGeos(picnicTableParts)), crateMat);
-    picnicMesh.castShadow = true;
+    picnicMesh.castShadow = castOuterPropShadows;
     picnicMesh.receiveShadow = true;
     group.add(picnicMesh);
 
@@ -6407,7 +6423,7 @@ export function createArenaEnvironment(
         bakeTransform(new THREE.BoxGeometry(1.95, 0.34, 0.06), [0, 0.78, -0.22], [-0.14, 0, 0]),
       ]);
       const bWood = new THREE.Mesh(trackGeo(woodParts), benchMats[matIdx]);
-      bWood.castShadow = true;
+      bWood.castShadow = castOuterPropShadows;
       bWood.receiveShadow = true;
       bGrp.add(bWood);
       const bLegs = mergePartGeos([
@@ -6434,7 +6450,7 @@ export function createArenaEnvironment(
       const bin = new THREE.Mesh(binGeo, orangeBinMat);
       bin.position.set(bx, getValleyHeight(bx, bz) + 0.45, bz);
       bin.rotation.y = bry;
-      bin.castShadow = true;
+      bin.castShadow = castOuterPropShadows;
       bin.receiveShadow = true;
       group.add(bin);
     }
@@ -6546,20 +6562,19 @@ export function createArenaEnvironment(
       : [0xb4c8ac, 0x9eb898, 0xc2d4b4, 0x8ea88c, 0xa9be9f];
     const oakPalette = isSunset
       ? [0xc68f56, 0xb08a52, 0xd4a466, 0x9a8252]
-      : arena.id === 'woodland_fort'
-        ? [0x9eb884, 0xb2c48c, 0x8aa874, 0xa4b87c]
-        : [0xa6c486, 0xb8cf92, 0x92b278, 0xaec282];
+      : [0xa6c486, 0xb8cf92, 0x92b278, 0xaec282];
     const birchPalette = isSunset
       ? [0xdca864, 0xc89a58, 0xe0b672]
       : [0xc6d688, 0xb4ca7e, 0xd2dc92];
 
     // Ring 1 (Dense foreground treeline 4.5m–22m) + Ring 2 (Deep continuous forest wall 20m–84m)
-    const totalPines = 148;
+    const totalPines = isSunset ? 76 : 148;
+    const nearPineCount = isSunset ? 28 : 52;
     for (let i = 0; i < totalPines; i++) {
-      const isNear = i < 52;
+      const isNear = i < nearPineCount;
       const pos = sampleRingTreePos(
-        isNear ? i : i - 52,
-        isNear ? 52 : totalPines - 52,
+        isNear ? i : i - nearPineCount,
+        isNear ? nearPineCount : totalPines - nearPineCount,
         isNear ? 5.0 : 20.0,
         isNear ? 22.0 : 86.0
       );
@@ -6579,12 +6594,13 @@ export function createArenaEnvironment(
       });
     }
 
-    const totalOaks = 52;
+    const totalOaks = isSunset ? 22 : 52;
+    const nearOakCount = isSunset ? 10 : 20;
     for (let i = 0; i < totalOaks; i++) {
-      const isNear = i < 20;
+      const isNear = i < nearOakCount;
       const pos = sampleRingTreePos(
-        isNear ? i : i - 20,
-        isNear ? 20 : totalOaks - 20,
+        isNear ? i : i - nearOakCount,
+        isNear ? nearOakCount : totalOaks - nearOakCount,
         isNear ? 6.5 : 22.0,
         isNear ? 24.0 : 72.0
       );
@@ -6601,7 +6617,7 @@ export function createArenaEnvironment(
       });
     }
 
-    const totalBirches = 28;
+    const totalBirches = isSunset ? 12 : 28;
     for (let i = 0; i < totalBirches; i++) {
       const pos = sampleRingTreePos(i, totalBirches, 7.5, 42.0);
       if (!pos) continue;
@@ -6621,7 +6637,7 @@ export function createArenaEnvironment(
     const pineBranchLimbGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.075, 2.2, 6));
     const pineTierHeights = [4.15, 5.6, 7.0, 8.35, 9.55];
 
-    const buildPineBatch = (batch: typeof pinePositions, castTreeShadows: boolean, useWhitewash: boolean) => {
+    const buildPineBatch = (batch: typeof pinePositions, castTreeShadows: boolean, useWhitewash: boolean, isFarRing = false) => {
       if (batch.length === 0) return;
       const trunkInst = new THREE.InstancedMesh(
         pineTrunkGeo,
@@ -6631,19 +6647,22 @@ export function createArenaEnvironment(
       trunkInst.castShadow = castTreeShadows;
       trunkInst.receiveShadow = false;
 
-      const limbInst = useWhitewash
-        ? new THREE.InstancedMesh(pineBranchLimbGeo, barkMat, batch.length * 3)
-        : null;
+      const limbInst =
+        useWhitewash && !isSunset
+          ? new THREE.InstancedMesh(pineBranchLimbGeo, barkMat, batch.length * 3)
+          : null;
       if (limbInst) {
-        limbInst.castShadow = castTreeShadows;
+        limbInst.castShadow = false;
         limbInst.receiveShadow = false;
       }
 
-      const tierInsts = sharedPineTierGeos.map((g, k) => {
-        const im = new THREE.InstancedMesh(g, pineFoliageMat, batch.length);
-        im.castShadow = castTreeShadows && k < 3;
+      const activeTierIndices = isSunset && isFarRing ? [0, 2, 4] : [0, 1, 2, 3, 4];
+      const tierInsts = activeTierIndices.map((tierIdx) => {
+        const im = new THREE.InstancedMesh(sharedPineTierGeos[tierIdx], pineFoliageMat, batch.length);
+        // Never shadow-map alpha-tested foliage cards on heavy twilight map (major GPU win!)
+        im.castShadow = !isSunset && castTreeShadows && tierIdx < 3;
         im.receiveShadow = false;
-        return im;
+        return { im, tierIdx };
       });
 
       const tmpC = new THREE.Color();
@@ -6670,12 +6689,13 @@ export function createArenaEnvironment(
 
         tmpC.setHex(t.tint);
         for (let k = 0; k < tierInsts.length; k++) {
-          dummy.position.set(t.x, t.y + pineTierHeights[k] * t.scale, t.z);
-          dummy.rotation.set(t.leanX * 0.7, t.rot + k * 1.14, t.leanZ * 0.7);
+          const { im, tierIdx } = tierInsts[k];
+          dummy.position.set(t.x, t.y + pineTierHeights[tierIdx] * t.scale, t.z);
+          dummy.rotation.set(t.leanX * 0.7, t.rot + tierIdx * 1.14, t.leanZ * 0.7);
           dummy.scale.set(t.scale * t.widthScale, t.scale, t.scale * t.widthScale);
           dummy.updateMatrix();
-          tierInsts[k].setMatrixAt(i, dummy.matrix);
-          tierInsts[k].setColorAt(i, tmpC.clone().multiplyScalar(0.76 + k * 0.085));
+          im.setMatrixAt(i, dummy.matrix);
+          im.setColorAt(i, tmpC.clone().multiplyScalar(0.76 + tierIdx * 0.085));
         }
       }
 
@@ -6689,7 +6709,7 @@ export function createArenaEnvironment(
         group.add(limbInst);
       }
 
-      for (const im of tierInsts) {
+      for (const { im } of tierInsts) {
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.computeBoundingSphere();
@@ -6697,8 +6717,8 @@ export function createArenaEnvironment(
       }
     };
 
-    buildPineBatch(pinePositions.filter((p) => p.near), true, true);
-    buildPineBatch(pinePositions.filter((p) => !p.near), false, false);
+    buildPineBatch(pinePositions.filter((p) => p.near), !isSunset, true, false);
+    buildPineBatch(pinePositions.filter((p) => !p.near), false, false, true);
 
     // Build Sculpted 3D Volumetric Broadleaf Oaks & Beeches (zero flat intersecting squares!)
     const oakTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.52, 4.6, 8));
@@ -6776,7 +6796,7 @@ export function createArenaEnvironment(
       group.add(canopyInst);
     };
 
-    buildOakBatch(oakPositions.filter((o) => o.near), true);
+    buildOakBatch(oakPositions.filter((o) => o.near), !isSunset);
     buildOakBatch(oakPositions.filter((o) => !o.near), false);
 
     // Build Slender Silver Birches / Highland Poplars for authentic mixed-woodland realism
@@ -6831,11 +6851,12 @@ export function createArenaEnvironment(
       ? [0x8b9b4e, 0x74853e, 0x9e914c, 0x627738]
       : [0x789e48, 0x628a3a, 0x8aaf52, 0x527834];
 
+    const bunkerGrassCount = isSunset ? 1 : 2;
     for (const b of arena.bunkers) {
       const bx = toWorldX(b.x);
       const bz = toWorldZ(b.y);
       const br = Math.max(b.w, b.h) * WORLD_SCALE * 0.54;
-      for (let g = 0; g < 2; g++) {
+      for (let g = 0; g < bunkerGrassCount; g++) {
         const a = rand() * Math.PI * 2;
         const d = br + 0.14 + rand() * 0.68;
         const gx = bx + Math.cos(a) * d;
@@ -6852,10 +6873,12 @@ export function createArenaEnvironment(
       }
     }
 
-    for (let i = 0; i < 86; i++) {
+    const wildGrassCount = isSunset ? 38 : 86;
+    const outerGrassSplit = isSunset ? 26 : 58;
+    for (let i = 0; i < wildGrassCount; i++) {
       let gx: number;
       let gz: number;
-      if (i < 58) {
+      if (i < outerGrassSplit) {
         const side = i % 4;
         if (side < 2) {
           gx = (rand() - 0.5) * (innerW + 14);
@@ -6914,7 +6937,7 @@ export function createArenaEnvironment(
     const fernCardGeo = trackGeo(new THREE.PlaneGeometry(1.45, 1.05));
     fernCardGeo.translate(0, 0.46, 0);
 
-    const fernClusters = 52;
+    const fernClusters = isSunset ? 22 : 52;
     const fernInst = new THREE.InstancedMesh(fernCardGeo, fernMat, fernClusters * 2);
     const tmpC = new THREE.Color();
     let fIdx = 0;
@@ -6951,8 +6974,9 @@ export function createArenaEnvironment(
     // 3D Sculpted Multi-Lobe Forest Shrubs & Underbrush Thickets hugging the treeline (zero flat paper squares!)
     const shrubGeo = trackGeo(createOrganicCanopyClusterGeo(phaseSeed + 8.3, 0.48));
     const shrubSpots: Array<{ x: number; y: number; z: number; sc: number; rot: number; tint: number }> = [];
-    for (let i = 0; i < 64; i++) {
-      const pos = sampleRingTreePos(i, 64, 3.2, 22.0);
+    const shrubCount = isSunset ? 28 : 64;
+    for (let i = 0; i < shrubCount; i++) {
+      const pos = sampleRingTreePos(i, shrubCount, 3.2, 22.0);
       if (!pos) continue;
       const [sx, sz] = pos;
       shrubSpots.push({
@@ -6984,14 +7008,15 @@ export function createArenaEnvironment(
 
     // Scattered jagged natural mossy granite outcrops along embankments & forest edge
     const stoneGeo = trackGeo(createOrganicGraniteGeo(0.46, 1, phaseSeed + 4.1));
-    const stoneCount = 54;
+    const stoneCount = isSunset ? 26 : 54;
+    const stoneOuterSplit = isSunset ? 20 : 42;
     const stoneInst = new THREE.InstancedMesh(stoneGeo, mossyRockMat, stoneCount);
     stoneInst.receiveShadow = true;
     for (let i = 0; i < stoneCount; i++) {
       let rx: number;
       let rz: number;
       let sc: number;
-      if (i < 42) {
+      if (i < stoneOuterSplit) {
         const side = i % 4;
         if (side < 2) {
           rx = (rand() - 0.5) * (fieldW + 16);
@@ -7119,7 +7144,7 @@ export function createArenaEnvironment(
       map: softContactShadowTex,
       color: isAkdamar ? 0x100b07 : 0xffffff,
       transparent: true,
-      opacity: isSnow ? 0.96 : isAkdamar ? 0.95 : 0.84,
+      opacity: isSnow ? 0.56 : isAkdamar ? 0.95 : 0.84,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -7317,55 +7342,55 @@ export function createArenaEnvironment(
     trackTex(icyFrostMaps.roughnessMap);
   }
 
-  // Realistic forged iron, burlap sandbag, dark weathered timber, glass, glacial ice & Uludağ winter equipment materials
+  // Realistic forged iron, burlap sandbag, weathered timber, glass, glacial ice & soft light Uludağ winter materials
   const forgedSteelMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x262d36,
+      color: isSnow ? 0x90a1b2 : 0x262d36,
       bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
-      bumpScale: 0.018,
+      bumpScale: 0.016,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-      roughness: isSnow ? 0.62 : 0.44,
-      metalness: 0.82,
-      envMapIntensity: 1.25,
+      roughness: isSnow ? 0.6 : 0.44,
+      metalness: isSnow ? 0.38 : 0.82,
+      envMapIntensity: isSnow ? 0.85 : 1.25,
     })
   );
   const sandbagMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x9c8e78 : 0x8a795d,
+      color: isSnow ? 0xc2b6a2 : 0x8a795d,
       bumpMap: vinylBump,
-      bumpScale: 0.032,
+      bumpScale: 0.03,
       roughness: 0.94,
       metalness: 0.02,
     })
   );
   const darkTimberTrimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isSnow ? 0x463222 : 0x3b2d20,
+      color: isSnow ? 0xac957d : 0x3b2d20,
       map: barkTex,
       bumpMap: barkBump,
-      bumpScale: 0.038,
+      bumpScale: 0.032,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
       roughness: isSnow ? 0.88 : 0.86,
-      metalness: 0.04,
+      metalness: 0.03,
     })
   );
   const cabinWallMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: isSnow ? crateTex : logWallTex,
-      color: isSnow ? 0x927051 : 0xffffff,
+      color: isSnow ? 0xe4d9ca : 0xffffff,
       bumpMap: barkBump,
-      bumpScale: 0.042,
+      bumpScale: 0.034,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
       roughness: isSnow ? 0.86 : 0.86,
-      metalness: 0.04,
+      metalness: 0.03,
     })
   );
   const cabinFloorMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: crateTex,
-      color: 0x6f5741,
+      color: isSnow ? 0xb8a38c : 0x6f5741,
       bumpMap: barkBump,
-      bumpScale: 0.025,
+      bumpScale: 0.022,
       roughness: 0.9,
       metalness: 0.02,
     })
@@ -7373,13 +7398,13 @@ export function createArenaEnvironment(
   const alpineGraniteMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: mossyRockTex,
-      color: isSnow ? 0x67727e : 0xffffff,
+      color: isSnow ? 0xc2cdd8 : 0xffffff,
       bumpMap: rockBump,
-      bumpScale: 0.072,
+      bumpScale: 0.056,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-      roughness: isSnow ? 0.88 : 0.9,
-      metalness: 0.08,
-      envMapIntensity: isSnow ? 1.1 : 0.85,
+      roughness: isSnow ? 0.86 : 0.9,
+      metalness: 0.05,
+      envMapIntensity: isSnow ? 0.82 : 0.85,
     })
   );
   // High-FPS glossy semi-transparent glacial ice material (zero extra transmission render pass!)
@@ -7579,11 +7604,11 @@ export function createArenaEnvironment(
     new THREE.MeshStandardMaterial({
       map: snowplowBarrierTex,
       bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
-      bumpScale: 0.025,
+      bumpScale: 0.018,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-      roughness: 0.68,
-      metalness: 0.42,
-      envMapIntensity: 1.15,
+      roughness: 0.72,
+      metalness: 0.18,
+      envMapIntensity: 0.85,
     })
   );
   const skiCrateTex = isSnow ? trackTex(createSkiCrateTexture(anisotropy)) : null;
@@ -7591,10 +7616,10 @@ export function createArenaEnvironment(
     new THREE.MeshStandardMaterial({
       map: skiCrateTex ?? crateTex,
       bumpMap: barkBump,
-      bumpScale: 0.042,
+      bumpScale: 0.032,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-      roughness: isSnow ? 0.84 : 0.86,
-      metalness: 0.04,
+      roughness: isSnow ? 0.86 : 0.86,
+      metalness: 0.03,
     })
   );
   const frostedFuelRedTex = isSnow ? trackTex(createFrostedFuelDrumTexture(anisotropy, 'red')) : null;
@@ -7609,60 +7634,60 @@ export function createArenaEnvironment(
       new THREE.MeshStandardMaterial({
         map: frostedFuelRedTex ?? barrelRustTex,
         bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
-        bumpScale: 0.028,
+        bumpScale: 0.02,
         roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-        roughness: 0.62,
-        metalness: 0.54,
-        envMapIntensity: 1.2,
+        roughness: 0.7,
+        metalness: 0.24,
+        envMapIntensity: 0.88,
       })
     ),
     trackMat(
       new THREE.MeshStandardMaterial({
         map: frostedFuelYellowTex ?? barrelRustTex,
         bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
-        bumpScale: 0.028,
+        bumpScale: 0.02,
         roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-        roughness: 0.62,
-        metalness: 0.52,
-        envMapIntensity: 1.2,
+        roughness: 0.7,
+        metalness: 0.22,
+        envMapIntensity: 0.88,
       })
     ),
     trackMat(
       new THREE.MeshStandardMaterial({
         map: frostedFuelBlueTex ?? barrelBlueTex,
         bumpMap: icyFrostMaps ? icyFrostMaps.bumpMap : rockBump,
-        bumpScale: 0.028,
+        bumpScale: 0.02,
         roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
-        roughness: 0.62,
-        metalness: 0.54,
-        envMapIntensity: 1.2,
+        roughness: 0.7,
+        metalness: 0.24,
+        envMapIntensity: 0.88,
       })
     ),
   ];
   const frostedBarkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: barkTex,
-      color: isSnow ? 0xcbd5e1 : 0xffffff,
+      color: isSnow ? 0xe8eff6 : 0xffffff,
       bumpMap: barkBump,
-      bumpScale: 0.068,
+      bumpScale: 0.048,
       roughnessMap: icyFrostMaps ? icyFrostMaps.roughnessMap : null,
       roughness: isSnow ? 0.88 : 0.94,
-      metalness: 0.04,
+      metalness: 0.03,
     })
   );
   const skiPoleCapMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xff5a00,
-      roughness: 0.36,
-      metalness: 0.14,
+      color: 0xd98c64,
+      roughness: 0.48,
+      metalness: 0.08,
     })
   );
   const alpineSkiMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
-      roughness: 0.24,
-      metalness: 0.22,
-      envMapIntensity: 1.25,
+      color: 0x6eaad0,
+      roughness: 0.34,
+      metalness: 0.14,
+      envMapIntensity: 0.9,
     })
   );
   const brokenGlassMat = trackMat(
@@ -8163,10 +8188,12 @@ export function createArenaEnvironment(
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           addTrim(0.18, eaveH, 0.18, sx * (hw - 0.04), eaveH * 0.5, sz * (hd - 0.04));
-          // Stacked horizontal log corner projections for authentic alpine cabin craftsmanship
-          for (let ly = 0.24; ly < eaveH - 0.15; ly += 0.3) {
-            addTrim(0.28, 0.11, 0.11, sx * (hw + 0.03), ly, sz * (hd - 0.08));
-            addTrim(0.11, 0.11, 0.28, sx * (hw - 0.08), ly + 0.15, sz * (hd + 0.03));
+          // Stacked horizontal log corner projections (skipped on 6-hut twilight summit to cut triangle count)
+          if (!isSunset) {
+            for (let ly = 0.24; ly < eaveH - 0.15; ly += 0.3) {
+              addTrim(0.28, 0.11, 0.11, sx * (hw + 0.03), ly, sz * (hd - 0.08));
+              addTrim(0.11, 0.11, 0.28, sx * (hw - 0.08), ly + 0.15, sz * (hd + 0.03));
+            }
           }
         }
       }
@@ -8224,22 +8251,24 @@ export function createArenaEnvironment(
       }
 
       const trimMesh = new THREE.Mesh(trackGeo(mergePartGeos(trimParts)), darkTimberTrimMat);
-      trimMesh.castShadow = true;
+      trimMesh.castShadow = !isSunset;
       trimMesh.receiveShadow = true;
       bGroup.add(trimMesh);
 
       // 4. Non-Blocking Corner Broken-Glass Shards in Window Upper Corners (tactical realism without blocking sight/shots!)
-      const shardGeo = trackGeo(new THREE.BufferGeometry());
-      shardGeo.setAttribute(
-        'position',
-        new THREE.Float32BufferAttribute([0, 0, 0, 0.22, 0, 0, 0, -0.2, 0], 3)
-      );
-      shardGeo.computeVertexNormals();
-      for (const sz of [-1, 1]) {
-        const frontShard = new THREE.Mesh(shardGeo, brokenGlassMat);
-        frontShard.position.set(hw - wallT * 0.5, winTopH - 0.02, sz * (winHalfZ - 0.03));
-        frontShard.rotation.y = sz > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-        bGroup.add(frontShard);
+      if (!isSunset) {
+        const shardGeo = trackGeo(new THREE.BufferGeometry());
+        shardGeo.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute([0, 0, 0, 0.22, 0, 0, 0, -0.2, 0], 3)
+        );
+        shardGeo.computeVertexNormals();
+        for (const sz of [-1, 1]) {
+          const frontShard = new THREE.Mesh(shardGeo, brokenGlassMat);
+          frontShard.position.set(hw - wallT * 0.5, winTopH - 0.02, sz * (winHalfZ - 0.03));
+          frontShard.rotation.y = sz > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          bGroup.add(frontShard);
+        }
       }
 
       // 5. Interior Warm Cabin Wall Lantern (mounted high on rear-left timber beam for atmospheric depth)
@@ -8295,7 +8324,7 @@ export function createArenaEnvironment(
       for (const gx of [-hw, hw - wallT * 0.85]) {
         const gable = new THREE.Mesh(gableGeo, cabinWallMat);
         gable.position.set(gx, eaveH - 0.02, 0);
-        gable.castShadow = true;
+        gable.castShadow = !isSunset;
         gable.receiveShadow = true;
         bGroup.add(gable);
       }
@@ -9057,25 +9086,39 @@ export function createArenaEnvironment(
         trunk.receiveShadow = true;
         bGroup.add(trunk);
 
-        for (let br = 0; br < 2; br++) {
-          const bAng = bunkerIdx * 2.1 + br * 2.6;
-          const limb = new THREE.Mesh(
-            trackGeo(new THREE.CylinderGeometry(0.04, 0.085, 1.5, 6)),
-            barkMat
-          );
-          limb.position.set(Math.cos(bAng) * 0.55, 4.1 + br * 1.1, Math.sin(bAng) * 0.55);
-          limb.rotation.set(Math.sin(bAng) * 0.72, bAng, -Math.cos(bAng) * 0.72);
-          bGroup.add(limb);
+        if (!isSunset) {
+          for (let br = 0; br < 2; br++) {
+            const bAng = bunkerIdx * 2.1 + br * 2.6;
+            const limb = new THREE.Mesh(
+              trackGeo(new THREE.CylinderGeometry(0.04, 0.085, 1.5, 6)),
+              barkMat
+            );
+            limb.position.set(Math.cos(bAng) * 0.55, 4.1 + br * 1.1, Math.sin(bAng) * 0.55);
+            limb.rotation.set(Math.sin(bAng) * 0.72, bAng, -Math.cos(bAng) * 0.72);
+            bGroup.add(limb);
+          }
         }
 
         const canopyScale = 0.85 + (bunkerIdx % 3) * 0.1;
-        const canopyYs = [4.65, 6.2, 7.65, 8.95];
-        for (let k = 0; k < canopyYs.length; k++) {
-          const tier = new THREE.Mesh(sharedPineTierGeos[k + 1], pineFoliageMat);
-          tier.position.set(leanZ * -canopyYs[k], canopyYs[k], leanX * canopyYs[k]);
+        const canopySpecs: Array<[number, number]> = isSunset
+          ? [
+              [4.8, 1],
+              [6.65, 2],
+              [8.45, 4],
+            ]
+          : [
+              [4.65, 1],
+              [6.2, 2],
+              [7.65, 3],
+              [8.95, 4],
+            ];
+        for (let k = 0; k < canopySpecs.length; k++) {
+          const [cy, geoIdx] = canopySpecs[k];
+          const tier = new THREE.Mesh(sharedPineTierGeos[geoIdx], pineFoliageMat);
+          tier.position.set(leanZ * -cy, cy, leanX * cy);
           tier.rotation.y = bunkerIdx * 0.7 + k * 0.95;
           tier.scale.set(canopyScale, canopyScale * 0.92, canopyScale);
-          tier.castShadow = k < 2;
+          tier.castShadow = !isSunset && k < 2;
           bGroup.add(tier);
         }
         if (isSnow) addSnowBaseDrift(bGroup, bw * 1.4, bd * 1.4, true, bunkerIdx);

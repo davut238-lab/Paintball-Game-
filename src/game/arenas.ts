@@ -306,10 +306,10 @@ const TRAINING_YARD: ArenaDef = {
   bunkers: [
     // Center clearing: Wooden cable spools with brushwood camo, weathered drums & tire stack
     { id: 't_c1', kind: 'spool', x: 700, y: 420, w: 94, h: 52, rotation: 0.08, heightFactor: 20, tall: false },
-    { id: 't_c2', kind: 'hut', x: 700, y: 200, w: 82, h: 82, rotation: 0.12, heightFactor: 32, tall: true },
-    { id: 't_c3', kind: 'hut', x: 700, y: 640, w: 82, h: 82, rotation: -0.12, heightFactor: 32, tall: true },
-    { id: 't_c4', kind: 'tires', x: 700, y: 98, w: 96, h: 36, rotation: 0.04, heightFactor: 18, tall: false },
-    { id: 't_c5', kind: 'tires', x: 700, y: 742, w: 96, h: 36, rotation: -0.04, heightFactor: 18, tall: false },
+    { id: 't_c2', kind: 'hut', x: 700, y: 230, w: 82, h: 82, rotation: 0.12, heightFactor: 32, tall: true },
+    { id: 't_c3', kind: 'hut', x: 700, y: 610, w: 82, h: 82, rotation: -0.12, heightFactor: 32, tall: true },
+    { id: 't_c4', kind: 'tires', x: 700, y: 88, w: 96, h: 36, rotation: 0.04, heightFactor: 18, tall: false },
+    { id: 't_c5', kind: 'tires', x: 700, y: 752, w: 96, h: 36, rotation: -0.04, heightFactor: 18, tall: false },
 
     // Left (Blue) woodland clearing — paint-splattered plank shields, gabled huts, cable spools & steel drums
     { id: 't_l1', kind: 'shield', x: 280, y: 390, w: 34, h: 78, rotation: 0.12, heightFactor: 26, tall: true },
@@ -351,147 +351,10 @@ const TRAINING_YARD: ArenaDef = {
   ],
 };
 
-const PRO_SPEEDBALL: ArenaDef = {
-  id: 'pro_speedball',
-  levelNumber: 4,
-  name: '4. Makara & Çam Korusu',
-  difficultyLabel: 'Orta',
-  subtitle: 'Güneşli çam korusu · Kablo makaraları, lastik siperler, kulübeler ve tahta barikatlar',
-  targetScore: 25,
-  matchDurationSec: 300,
-  winGoldBonus: 140,
-  aiAimJitter: 0.11,
-  aiReactionTime: 0.34,
-  aiFireRateMult: 0.82,
-  aiSpeedMult: 0.94,
-  aiDodgeSkill: 0.35,
-  worldWidth: WORLD_WIDTH,
-  worldHeight: WORLD_HEIGHT,
-  theme: {
-    floorPrimary: '#5D5236',
-    floorStripe: '#50472E',
-    wallColor: '#1E2D22',
-    wallTop: '#2F4234',
-    wallBorder: '#141E17',
-    chalkLine: 'rgba(232, 224, 198, 0.16)',
-    bunkerFill: '#B2C07A',
-    bunkerTop: '#C4D28A',
-    bunkerStroke: '#463F30',
-    bunkerAccent: '#8CA154',
-    ambientShadow: 'rgba(10, 18, 10, 0.45)',
-    surfaceType: 'turf',
-  },
-  bunkers: [
-    { id: 'p_cx', kind: 'spool', x: 700, y: 420, w: 96, h: 56, rotation: 0.3, heightFactor: 20, tall: false },
-    { id: 'p_ct', kind: 'tires', x: 700, y: 185, w: 92, h: 40, rotation: 0, heightFactor: 20, tall: false },
-    { id: 'p_cb', kind: 'log', x: 700, y: 660, w: 116, h: 38, rotation: 0, heightFactor: 18, tall: false },
-
-    // Left
-    { id: 'p_lb', kind: 'hut', x: 285, y: 420, w: 84, h: 84, rotation: 0, heightFactor: 32, tall: true },
-    { id: 'p_ld1', kind: 'shield', x: 430, y: 215, w: 34, h: 78, rotation: -0.25, heightFactor: 26, tall: true },
-    { id: 'p_ld2', kind: 'barrel', x: 555, y: 135, w: 48, h: 48, heightFactor: 22, tall: false },
-    { id: 'p_lm', kind: 'spool', x: 495, y: 420, w: 78, h: 48, rotation: 0.18, heightFactor: 20, tall: false },
-    { id: 'p_ls1', kind: 'tires', x: 415, y: 615, w: 94, h: 38, rotation: 0.16, heightFactor: 18, tall: false },
-    { id: 'p_ls2', kind: 'shield', x: 550, y: 710, w: 34, h: 74, rotation: 0.12, heightFactor: 26, tall: true },
-
-    // Right
-    { id: 'p_rb', kind: 'hut', x: 1115, y: 420, w: 84, h: 84, rotation: Math.PI, heightFactor: 32, tall: true },
-    { id: 'p_rd1', kind: 'shield', x: 970, y: 215, w: 34, h: 78, rotation: 0.25, heightFactor: 26, tall: true },
-    { id: 'p_rd2', kind: 'barrel', x: 845, y: 135, w: 48, h: 48, heightFactor: 22, tall: false },
-    { id: 'p_rm', kind: 'spool', x: 905, y: 420, w: 78, h: 48, rotation: -0.18, heightFactor: 20, tall: false },
-    { id: 'p_rs1', kind: 'tires', x: 985, y: 615, w: 94, h: 38, rotation: -0.16, heightFactor: 18, tall: false },
-    { id: 'p_rs2', kind: 'shield', x: 850, y: 710, w: 34, h: 74, rotation: -0.12, heightFactor: 26, tall: true },
-
-    // Tall sunlit pine grove trees inside playfield
-    { id: 'p_tr1', kind: 'tree', x: 260, y: 185, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr2', kind: 'tree', x: 265, y: 655, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr3', kind: 'tree', x: 405, y: 340, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr4', kind: 'tree', x: 605, y: 280, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr5', kind: 'tree', x: 605, y: 555, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr6', kind: 'tree', x: 795, y: 280, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr7', kind: 'tree', x: 795, y: 555, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr8', kind: 'tree', x: 995, y: 500, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr9', kind: 'tree', x: 1140, y: 185, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'p_tr10', kind: 'tree', x: 1135, y: 655, w: 18, h: 18, heightFactor: 40, tall: true },
-  ],
-  powerUpSpawns: [
-    { x: 700, y: 305 },
-    { x: 700, y: 535 },
-    { x: 700, y: 740 },
-  ],
-};
-
-const WOODLAND_FORT: ArenaDef = {
-  id: 'woodland_fort',
-  levelNumber: 5,
-  name: '5. Orman Karargahı',
-  difficultyLabel: 'Orta-Zor',
-  subtitle: 'Sık çam ormanı · Kütük kulübeler, dev kaya geçitleri, variller ve kütük barikatlar',
-  targetScore: 25,
-  matchDurationSec: 300,
-  winGoldBonus: 180,
-  aiAimJitter: 0.088,
-  aiReactionTime: 0.28,
-  aiFireRateMult: 0.92,
-  aiSpeedMult: 0.98,
-  aiDodgeSkill: 0.45,
-  worldWidth: WORLD_WIDTH,
-  worldHeight: WORLD_HEIGHT,
-  theme: {
-    floorPrimary: '#5A4330',
-    floorStripe: '#4E3928',
-    wallColor: '#2B2218',
-    wallTop: '#423424',
-    wallBorder: '#1A130C',
-    chalkLine: 'rgba(216, 204, 180, 0.14)',
-    bunkerFill: '#56614A',
-    bunkerTop: '#6A765C',
-    bunkerStroke: '#1E291B',
-    bunkerAccent: '#84CC16',
-    ambientShadow: 'rgba(12, 16, 10, 0.5)',
-    surfaceType: 'woodland',
-  },
-  bunkers: [
-    { id: 'w_ct', kind: 'log', x: 700, y: 300, w: 116, h: 40, rotation: 0.06, heightFactor: 26, tall: true },
-    { id: 'w_cb', kind: 'log', x: 700, y: 540, w: 116, h: 40, rotation: -0.06, heightFactor: 26, tall: true },
-    { id: 'w_tt', kind: 'rock', x: 700, y: 135, w: 68, h: 68, heightFactor: 26, tall: true },
-    { id: 'w_tb', kind: 'rock', x: 700, y: 705, w: 68, h: 68, heightFactor: 26, tall: true },
-
-    // Left
-    { id: 'w_l1', kind: 'hut', x: 320, y: 260, w: 84, h: 84, rotation: -0.18, heightFactor: 32, tall: true },
-    { id: 'w_l2', kind: 'hut', x: 320, y: 580, w: 84, h: 84, rotation: 0.18, heightFactor: 32, tall: true },
-    { id: 'w_l3', kind: 'barrel', x: 485, y: 420, w: 52, h: 52, heightFactor: 22, tall: false },
-    { id: 'w_l4', kind: 'spool', x: 525, y: 195, w: 80, h: 48, rotation: 0.28, heightFactor: 19, tall: false },
-    { id: 'w_l5', kind: 'shield', x: 525, y: 645, w: 34, h: 78, rotation: -0.26, heightFactor: 26, tall: true },
-
-    // Right
-    { id: 'w_r1', kind: 'hut', x: 1080, y: 260, w: 84, h: 84, rotation: Math.PI + 0.18, heightFactor: 32, tall: true },
-    { id: 'w_r2', kind: 'hut', x: 1080, y: 580, w: 84, h: 84, rotation: Math.PI - 0.18, heightFactor: 32, tall: true },
-    { id: 'w_r3', kind: 'barrel', x: 915, y: 420, w: 52, h: 52, heightFactor: 22, tall: false },
-    { id: 'w_r4', kind: 'shield', x: 875, y: 195, w: 34, h: 78, rotation: -0.26, heightFactor: 26, tall: true },
-    { id: 'w_r5', kind: 'spool', x: 875, y: 645, w: 80, h: 48, rotation: -0.28, heightFactor: 19, tall: false },
-
-    // Deep forest pines inside the fort
-    { id: 'w_tr1', kind: 'tree', x: 245, y: 420, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr2', kind: 'tree', x: 420, y: 135, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr3', kind: 'tree', x: 420, y: 705, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr4', kind: 'tree', x: 590, y: 420, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr5', kind: 'tree', x: 810, y: 420, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr6', kind: 'tree', x: 980, y: 135, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr7', kind: 'tree', x: 980, y: 705, w: 18, h: 18, heightFactor: 40, tall: true },
-    { id: 'w_tr8', kind: 'tree', x: 1155, y: 420, w: 18, h: 18, heightFactor: 40, tall: true },
-  ],
-  powerUpSpawns: [
-    { x: 700, y: 420 },
-    { x: 560, y: 420 },
-    { x: 840, y: 420 },
-  ],
-};
-
 const CQB_HANGAR: ArenaDef = {
   id: 'cqb_hangar',
-  levelNumber: 6,
-  name: '6. Terk Edilmiş Depo',
+  levelNumber: 4,
+  name: '4. Terk Edilmiş Depo',
   difficultyLabel: 'Zor',
   subtitle: 'Kapalı depo koridorları · Beton bloklar, tahta sandıklar, lastik yığınları ve variller',
   targetScore: 28,
@@ -549,8 +412,8 @@ const CQB_HANGAR: ArenaDef = {
 
 const CHAMPIONS_DOME: ArenaDef = {
   id: 'champions_dome',
-  levelNumber: 7,
-  name: '7. Alacakaranlık Çam Zirvesi',
+  levelNumber: 5,
+  name: '5. Alacakaranlık Çam Zirvesi',
   difficultyLabel: 'Uzman',
   subtitle: 'Dağ zirvesinde gün batımı · Ahşap kulübeler, makaralar, kayalar ve yüksek çamlar',
   targetScore: 30,
@@ -580,10 +443,10 @@ const CHAMPIONS_DOME: ArenaDef = {
   bunkers: [
     // Master pine ridge diamond + tactical huts & cable spools
     { id: 'd_c1', kind: 'rock', x: 700, y: 420, w: 74, h: 74, heightFactor: 30, tall: true },
-    { id: 'd_c2', kind: 'hut', x: 700, y: 215, w: 82, h: 82, rotation: Math.PI * 0.5, heightFactor: 32, tall: true },
-    { id: 'd_c3', kind: 'hut', x: 700, y: 625, w: 82, h: 82, rotation: -Math.PI * 0.5, heightFactor: 32, tall: true },
-    { id: 'd_c4', kind: 'tires', x: 700, y: 105, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
-    { id: 'd_c5', kind: 'tires', x: 700, y: 735, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
+    { id: 'd_c2', kind: 'hut', x: 700, y: 238, w: 82, h: 82, rotation: Math.PI * 0.5, heightFactor: 32, tall: true },
+    { id: 'd_c3', kind: 'hut', x: 700, y: 602, w: 82, h: 82, rotation: -Math.PI * 0.5, heightFactor: 32, tall: true },
+    { id: 'd_c4', kind: 'tires', x: 700, y: 90, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
+    { id: 'd_c5', kind: 'tires', x: 700, y: 750, w: 104, h: 36, rotation: 0, heightFactor: 18, tall: false },
 
     // Left
     { id: 'd_l1', kind: 'shield', x: 280, y: 310, w: 34, h: 82, rotation: -0.22, heightFactor: 26, tall: true },
@@ -632,7 +495,7 @@ const BURSA_ULUDAG: ArenaDef = {
   aiAimJitter: 0.1,
   aiReactionTime: 0.31,
   aiFireRateMult: 0.86,
-  aiSpeedMult: 0.95,
+  aiSpeedMult: 1.16,
   aiDodgeSkill: 0.4,
   worldWidth: WORLD_WIDTH,
   worldHeight: WORLD_HEIGHT,
@@ -653,10 +516,10 @@ const BURSA_ULUDAG: ArenaDef = {
   bunkers: [
     // Center Uludağ ski-piste pass: Kar Siperi & Buz Blokları, Kayak Merkezi Güvenlik Ağı & Ahşap Kar Çiti, Karlı Çam Kütük Barikatları
     { id: 'u_c1', kind: 'rock', x: 700, y: 420, w: 76, h: 76, heightFactor: 21, tall: false },
-    { id: 'u_c2', kind: 'shield', x: 700, y: 205, w: 80, h: 30, rotation: 0.08, heightFactor: 22, tall: false },
-    { id: 'u_c3', kind: 'shield', x: 700, y: 635, w: 80, h: 30, rotation: -0.08, heightFactor: 22, tall: false },
-    { id: 'u_c4', kind: 'log', x: 700, y: 108, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
-    { id: 'u_c5', kind: 'log', x: 700, y: 732, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
+    { id: 'u_c2', kind: 'shield', x: 700, y: 242, w: 80, h: 30, rotation: 0.08, heightFactor: 22, tall: false },
+    { id: 'u_c3', kind: 'shield', x: 700, y: 598, w: 80, h: 30, rotation: -0.08, heightFactor: 22, tall: false },
+    { id: 'u_c4', kind: 'log', x: 700, y: 92, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
+    { id: 'u_c5', kind: 'log', x: 700, y: 748, w: 106, h: 36, rotation: 0, heightFactor: 19, tall: false },
 
     // Left (Blue) alpine ski slope — balanced mix of all 4 Uludağ cover models + 2 enterable windowed alpine cabins
     { id: 'u_l1', kind: 'tires', x: 290, y: 395, w: 36, h: 82, rotation: 0.14, heightFactor: 22, tall: false },
@@ -740,14 +603,14 @@ const AKDAMAR_VAN: ArenaDef = {
     { id: 'ak_l_shield_t', kind: 'shield', x: 455, y: 255, w: 44, h: 94, rotation: -0.18, heightFactor: 26, tall: false },
     { id: 'ak_l_shield_b', kind: 'shield', x: 455, y: 585, w: 34, h: 92, rotation: 0.18, heightFactor: 25, tall: false },
     { id: 'ak_l_crate', kind: 'crate', x: 560, y: 420, w: 62, h: 54, rotation: -0.14, heightFactor: 22, tall: false },
-    { id: 'ak_l_barrel', kind: 'barrel', x: 375, y: 655, w: 48, h: 48, heightFactor: 21, tall: false },
+    { id: 'ak_l_barrel', kind: 'barrel', x: 345, y: 688, w: 48, h: 48, heightFactor: 21, tall: false },
 
     // Right (Red) open plateau tactical cover (balanced mirror)
     { id: 'ak_r_sand_c', kind: 'log', x: 1085, y: 420, w: 38, h: 104, rotation: -0.05, heightFactor: 20, tall: false },
     { id: 'ak_r_shield_t', kind: 'shield', x: 945, y: 585, w: 44, h: 94, rotation: -0.18, heightFactor: 26, tall: false },
     { id: 'ak_r_shield_b', kind: 'shield', x: 945, y: 255, w: 34, h: 92, rotation: 0.18, heightFactor: 25, tall: false },
     { id: 'ak_r_crate', kind: 'crate', x: 840, y: 420, w: 62, h: 54, rotation: 0.14, heightFactor: 22, tall: false },
-    { id: 'ak_r_barrel', kind: 'barrel', x: 1025, y: 185, w: 48, h: 48, heightFactor: 21, tall: false },
+    { id: 'ak_r_barrel', kind: 'barrel', x: 1055, y: 152, w: 48, h: 48, heightFactor: 21, tall: false },
   ],
   powerUpSpawns: [
     { x: 700, y: 135 },
@@ -761,8 +624,6 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
   bursa_uludag: BURSA_ULUDAG,
   akdamar_van: AKDAMAR_VAN,
   training_yard: TRAINING_YARD,
-  pro_speedball: PRO_SPEEDBALL,
-  woodland_fort: WOODLAND_FORT,
   cqb_hangar: CQB_HANGAR,
   champions_dome: CHAMPIONS_DOME,
 };
@@ -771,8 +632,6 @@ export const ARENA_LIST: ArenaDef[] = [
   BURSA_ULUDAG,
   AKDAMAR_VAN,
   TRAINING_YARD,
-  PRO_SPEEDBALL,
-  WOODLAND_FORT,
   CQB_HANGAR,
   CHAMPIONS_DOME,
 ];

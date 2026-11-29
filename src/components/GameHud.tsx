@@ -37,7 +37,7 @@ const MaskIcon: React.FC<{ alive: boolean; team: 'blue' | 'red' }> = ({
   );
 };
 
-export const GameHud: React.FC<GameHudProps> = ({
+export const GameHud: React.FC<GameHudProps> = React.memo(({
   hud,
   muted,
   onToggleMute,
@@ -462,13 +462,38 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Clean single-line mode / tournament / online backfill summary */}
+          <div className="mt-1 text-[11px] font-medium text-slate-200/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] whitespace-nowrap">
+            {hud.gameMode === 'tournament' && hud.tournamentRoundLabel ? (
+              <span>{hud.tournamentRoundLabel}</span>
+            ) : hud.gameMode === 'training' ? (
+              <span>Antrenman · Ücretsiz Silah Deneme</span>
+            ) : hud.gameMode === 'online_hybrid' ? (
+              <span>
+                Hibrit Online · {hud.onlineHumanCount} Oyuncu · {hud.onlineBotCount} Akıllı Bot
+              </span>
+            ) : (
+              <span>
+                Botlar:{' '}
+                {hud.botDifficulty === 'pro'
+                  ? 'Turnuva Pro'
+                  : hud.botDifficulty === 'rookie'
+                    ? 'Çaylak'
+                    : 'Amatör'}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Right: Audio Mute & Pause Buttons */}
         <div className="pointer-events-auto justify-self-end flex items-center justify-end gap-2">
           <button
             type="button"
-            onClick={onToggleMute}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleMute();
+            }}
             aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-[#0A130E]/92 text-slate-200 transition-colors hover:border-white/30 hover:text-white active:scale-95 cursor-pointer"
           >
@@ -480,7 +505,10 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
           <button
             type="button"
-            onClick={onTogglePause}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onTogglePause();
+            }}
             aria-label="Oyunu duraklat"
             className="inline-flex h-11 min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#0A130E]/92 px-3 text-xs font-bold text-slate-100 transition-colors hover:border-white/30 hover:text-white active:scale-95 whitespace-nowrap cursor-pointer"
           >
@@ -490,9 +518,18 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      {/* Live Backfill Toast when a real player replaces a bot (or vice versa) */}
+      {hud.backfillNotice && (
+        <div className="absolute left-1/2 top-[88px] -translate-x-1/2 text-center">
+          <div className="rounded-lg border border-sky-400/35 bg-[#0A130E]/92 px-4 py-1.5 text-xs font-semibold text-sky-200 whitespace-nowrap">
+            {hud.backfillNotice}
+          </div>
+        </div>
+      )}
+
       {/* Arena Start Banner */}
       {hud.bannerText && (
-        <div className="absolute left-1/2 top-20 -translate-x-1/2 text-center">
+        <div className="absolute left-1/2 top-24 -translate-x-1/2 text-center">
           <div className="rounded-xl border border-white/12 bg-[#0A130E]/90 px-5 py-2">
             <div className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-white leading-none">
               {hud.bannerText}
@@ -645,4 +682,4 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
     </div>
   );
-};
+});

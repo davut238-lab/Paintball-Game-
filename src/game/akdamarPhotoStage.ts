@@ -2434,7 +2434,7 @@ export class AkdamarPhotoStage {
       winner === 'blue' ? ARENAS.akdamar_van.winGoldBonus : winner === 'draw' ? 70 : 45;
     const totalGold = this.sessionGoldEarned + matchBonusGold;
 
-    this.matchSummary = {
+    const summary = {
       winner,
       blueScore: this.blueScore,
       redScore: this.redScore,
@@ -2444,13 +2444,17 @@ export class AkdamarPhotoStage {
       goldEarned: totalGold,
       elimGold: this.sessionGoldEarned,
       matchBonusGold,
-      arenaId: 'akdamar_van',
+      arenaId: 'akdamar_van' as const,
+      gameMode: 'quick' as const,
+      botDifficulty: 'amateur' as const,
+      playerTeam: 'blue' as const,
     };
+    this.matchSummary = summary;
 
     paintballAudio.stopNatureAmbience();
     paintballAudio.stopActionMusic();
     paintballAudio.playMatchEnd(winner === 'blue');
-    this.onMatchComplete(this.matchSummary);
+    this.onMatchComplete(summary);
     this.emitHud();
   }
 
@@ -3198,6 +3202,14 @@ export class AkdamarPhotoStage {
     this.onHudUpdate({
       gameState: this.gameState,
       arenaId: 'akdamar_van',
+      gameMode: 'quick',
+      botDifficulty: 'amateur',
+      activeWeaponId: this.profile.equippedWeapon,
+      playerTeam: 'blue',
+      onlineHumanCount: 1,
+      onlineBotCount: 7,
+      tournamentRoundLabel: null,
+      backfillNotice: null,
       blueScore: this.blueScore,
       redScore: this.redScore,
       targetScore: this.targetScore,

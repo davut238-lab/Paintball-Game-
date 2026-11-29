@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Crosshair, RotateCw, Target, Wind } from 'lucide-react';
+import { ArrowDown, Crosshair, RotateCw, Target, Wind, Zap } from 'lucide-react';
 
 interface TouchControlsProps {
   isPhotoStage?: boolean;
@@ -10,12 +10,14 @@ interface TouchControlsProps {
   playerAlive: boolean;
   isAiming: boolean;
   isCrouching: boolean;
+  autoFire: boolean;
   onMoveJoystick: (dx: number, dy: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onTouchFire: (firing: boolean) => void;
   onStageTapAim?: (clientX: number, clientY: number, active: boolean) => void;
   onToggleAds: () => void;
   onToggleCrouch: () => void;
+  onToggleAutoFire: () => void;
   onReload: () => void;
   onSlide: () => void;
 }
@@ -32,7 +34,7 @@ interface StickState {
 const MAX_KNOB_PX = 38;
 const STICK_RADIUS_PX = 46;
 
-export const TouchControls: React.FC<TouchControlsProps> = ({
+export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   isPhotoStage = false,
   ammo,
   maxAmmo,
@@ -41,12 +43,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   playerAlive,
   isAiming,
   isCrouching,
+  autoFire,
   onMoveJoystick,
   onLookDelta,
   onTouchFire,
   onStageTapAim,
   onToggleAds,
   onToggleCrouch,
+  onToggleAutoFire,
   onReload,
   onSlide,
 }) => {
@@ -622,23 +626,42 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
             </button>
           </div>
 
-          {/* Cover / Crouch Button (SİPER) right beside Fire on bottom-right */}
-          <button
-            type="button"
-            data-hud-control="true"
-            {...makeTapHandler(onToggleCrouch)}
-            aria-label="Siper al"
-            className={`flex h-[68px] w-[68px] sm:h-[74px] sm:w-[74px] flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
-              isCrouching
-                ? 'border-sky-400 bg-sky-950/88 text-sky-200'
-                : 'border-white/30 bg-[#0A130E]/80 text-slate-100'
-            }`}
-          >
-            <ArrowDown className="h-5 w-5" />
-            <span className="text-[10px] font-extrabold tracking-wide leading-none mt-1">
-              SİPER
-            </span>
-          </button>
+          {/* Auto-Fire Toggle + Cover / Crouch Button (SİPER) right beside Fire on bottom-right */}
+          <div className="flex flex-col items-center gap-2">
+            <button
+              type="button"
+              data-hud-control="true"
+              {...makeTapHandler(onToggleAutoFire)}
+              aria-label={autoFire ? 'Otomatik ateşi kapat' : 'Otomatik ateşi aç'}
+              className={`flex h-11 w-11 sm:h-12 sm:w-12 flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+                autoFire
+                  ? 'border-emerald-400 bg-emerald-950/88 text-emerald-300'
+                  : 'border-white/20 bg-[#0A130E]/78 text-slate-400'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="text-[8px] font-extrabold tracking-wide leading-none mt-0.5">
+                {autoFire ? 'OTO' : 'MANUEL'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-hud-control="true"
+              {...makeTapHandler(onToggleCrouch)}
+              aria-label="Siper al"
+              className={`flex h-[68px] w-[68px] sm:h-[74px] sm:w-[74px] flex-col items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-none cursor-pointer ${
+                isCrouching
+                  ? 'border-sky-400 bg-sky-950/88 text-sky-200'
+                  : 'border-white/30 bg-[#0A130E]/80 text-slate-100'
+              }`}
+            >
+              <ArrowDown className="h-5 w-5" />
+              <span className="text-[10px] font-extrabold tracking-wide leading-none mt-1">
+                SİPER
+              </span>
+            </button>
+          </div>
 
           {/* Large Ergonomic Fire Button (hold to shoot, drag thumb to keep aiming!) */}
           <button
@@ -660,4 +683,4 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
     </>
   );
-};
+});
